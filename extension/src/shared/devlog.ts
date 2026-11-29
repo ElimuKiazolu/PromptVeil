@@ -14,6 +14,7 @@ import type {
   NetWriteResult,
 } from './net-protocol.ts';
 import type { VaultFailureCode } from './vault-protocol.ts';
+import type { NerErrorCode } from './ner-protocol.ts';
 import type { NoticeSurface } from '../core/notice/text.ts';
 
 export type DevEvent =
@@ -78,7 +79,9 @@ export type DevEvent =
   | 'pipeline.card-fallback'
   | 'pipeline.next-reading'
   | 'settings.loaded'
-  | 'settings.failed';
+  | 'settings.failed'
+  | 'ner.forbidden'
+  | 'ner.failed';
 
 export type DevReason =
   | 'editor-missing'
@@ -109,7 +112,8 @@ export type DevReason =
   | 'count-mismatch'
   | 'no-mappings'
   | 'decrypt-failed'
-  | 'no-match';
+  | 'no-match'
+  | NerErrorCode;
 
 const PREFIX = '[PromptVeil]';
 

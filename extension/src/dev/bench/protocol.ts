@@ -7,7 +7,8 @@ export const BENCH_PORT = 'promptveil-bench';
 export const BENCH_OFFSCREEN_PORT = 'promptveil-bench-offscreen';
 /** The offscreen document's page, relative to the extension root. */
 export const OFFSCREEN_PATH = '/offscreen-bench.html';
-export const MODEL_ID = 'onnx-community/distilbert-NER-ONNX';
+/** The model the extension ships (the bench measures the same files). */
+export { NER_MODEL_ID as MODEL_ID } from '../../shared/ner-model.ts';
 /** Warm runs per input, after one warm-up run. */
 export const WARM_RUNS = 20;
 

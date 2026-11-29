@@ -5,6 +5,7 @@ import {
   runCleanup,
   type MaintenanceDeps,
 } from '@/src/background/maintenance.ts';
+import { startNerService } from '@/src/background/ner-service.ts';
 import { registerVaultHandlers } from '@/src/background/vault-host.ts';
 import { startBenchOffscreenHost } from '@/src/dev/bench/background.ts';
 import { VaultError } from '@/src/core/vault/errors.ts';
@@ -38,11 +39,19 @@ export default defineBackground(() => {
   };
 
   // Listeners are registered at the top level, so the events wake the worker.
+  const messenger = createMessenger(PROTOCOL, browser.runtime);
   registerVaultHandlers({
-    messenger: createMessenger(PROTOCOL, browser.runtime),
+    messenger,
     vault,
     tabs: browser.tabs,
   });
+
+  // The NER development build only (wxt.config.ts): NER is not used by sends
+  // yet (P7.2), so other builds have no offscreen document or model. The
+  // mode is a build-time constant; other builds drop this branch.
+  if (import.meta.env.MODE === 'ner') {
+    startNerService(messenger, { extensionPages: ['ner-test.html'] });
+  }
 
   const cleanUp = (): void => {
     runCleanup(deps).catch(reportFailure);

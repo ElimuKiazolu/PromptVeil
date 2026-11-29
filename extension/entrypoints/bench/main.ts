@@ -76,22 +76,14 @@ function openStorage(): StorageLike | string {
 
 const lastError = (): string | undefined => browser.runtime.lastError?.message;
 
-/** null when a WebGPU adapter is available, otherwise the reason it is not. */
-async function webGpuUnavailable(): Promise<string | null> {
-  const gpu: unknown = Reflect.get(navigator, 'gpu');
-  if (typeof gpu !== 'object' || gpu === null) {
-    return 'WebGPU is not available in this browser';
-  }
-  const requestAdapter: unknown = Reflect.get(gpu, 'requestAdapter');
-  if (typeof requestAdapter !== 'function') {
-    return 'WebGPU is not available in this browser';
-  }
-  try {
-    const adapter: unknown = await Reflect.apply(requestAdapter, gpu, []);
-    return adapter ? null : 'no WebGPU adapter (GPU blocked or disabled)';
-  } catch (error) {
-    return `WebGPU adapter request failed: ${errorMessage(error)}`;
-  }
+/**
+ * Why WebGPU cannot be measured: ONNX Runtime is bundled in its WASM-only
+ * form (one wasm, no WebGPU code; see scripts/build-ner.ts).
+ */
+function webGpuUnavailable(): Promise<string | null> {
+  return Promise.resolve(
+    'not in this build: ONNX Runtime is bundled WASM-only',
+  );
 }
 
 function startWorker(): Worker {

@@ -26,6 +26,7 @@
     "models:fetch": "node scripts/fetch-models.ts",
     "bench:build": "wxt build --mode bench",
     "bench:build:nocoi": "wxt build --mode bench-nocoi",
+    "ner:build": "wxt build --mode ner",
     "bench:rules": "node scripts/bench-rules.ts",
     "generate:phone-shares": "node scripts/generate-phone-shares.ts && prettier --write src/core/detect/validators/phone-shares.generated.ts",
     "generate:wordlists": "node scripts/build-wordlists.ts",
@@ -65,5 +66,8 @@
     "vitest": "5.0.3",
     "web-ext": "10.7.0",
     "wxt": "0.21.4"
+  },
+  "overrides": {
+    "onnxruntime-web": "1.31.1"
   }
 }

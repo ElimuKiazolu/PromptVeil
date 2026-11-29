@@ -13,14 +13,15 @@
  * channel (src/net/channel.ts), because the page's world has no runtime API.
  *
  * Real values cross contexts only where the vault needs them (content
- * script → service worker, see vault-protocol.ts) and, in a later phase,
- * prompt text for NER (content → offscreen). Logs only ever name the
+ * script → service worker, see vault-protocol.ts) and for NER (content
+ * script → service worker → offscreen document, see ner-protocol.ts). Logs only ever name the
  * failure, never a payload.
  *
  * Notices are one-way messages from the service worker to the content
  * scripts of a tab (tabs.sendMessage); they carry no real values.
  */
 import { devlog } from './devlog.ts';
+import { NER_PROTOCOL, type NerProtocol } from './ner-protocol.ts';
 import { VAULT_PROTOCOL, type VaultProtocol } from './vault-protocol.ts';
 
 /** A shape check for data that arrived from another context. */
@@ -44,9 +45,12 @@ export type ProtocolSpec<P extends ProtocolShape<P>> = {
 };
 
 /** The extension's messages. Entries are added as features need them. */
-export type Protocol = VaultProtocol;
+export type Protocol = VaultProtocol & NerProtocol;
 
-export const PROTOCOL: ProtocolSpec<Protocol> = VAULT_PROTOCOL;
+export const PROTOCOL: ProtocolSpec<Protocol> = {
+  ...VAULT_PROTOCOL,
+  ...NER_PROTOCOL,
+};
 
 export type MessagingError =
   /** No reply within the timeout. */

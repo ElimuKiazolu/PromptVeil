@@ -361,8 +361,10 @@ describe('createMessenger', () => {
 });
 
 describe('production protocol', () => {
-  it('has the vault messages', () => {
+  it('has the vault and NER messages', () => {
     expect(Object.keys(PROTOCOL).sort()).toEqual([
+      'ner.detect',
+      'ner.warm',
       'vault.commit',
       'vault.load',
       'vault.migrate',

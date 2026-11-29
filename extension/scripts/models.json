@@ -1,34 +1,60 @@
 {
   "models": [
     {
-      "id": "onnx-community/distilbert-NER-ONNX",
-      "revision": "3a19fe9404a4469d91aa3d551558a97f68872f67",
-      "note": "Timing only. Repository declares no licence; base model dslim/distilbert-NER is Apache-2.0. Excluded from production builds until the licence decision.",
+      "id": "promptveil-ner-interim-1",
+      "release": {
+        "repo": "ElimuKiazolu/PromptVeil",
+        "tag": "ner-interim-1"
+      },
+      "note": "Interim NER model (D-015): dslim/distilbert-NER (Apache-2.0) converted to ONNX int8 by ml/convert/convert.py. Built only into the NER development build until P7.2.",
       "files": [
         {
+          "path": "onnx/model_quantized.onnx",
+          "asset": "model_quantized.onnx",
+          "size": 65850938,
+          "sha256": "94957552bc296b6c8b15c0125946b3da74800fddbd7dabb3f1459f45e597057c"
+        },
+        {
           "path": "config.json",
-          "size": 965,
-          "sha256": "f109facddb205dac712adf5877e4315fae62041bc0916fe808d92abdb594d1fe"
+          "asset": "config.json",
+          "size": 922,
+          "sha256": "2d21d1273fd388ca102cc0f3d281092f867261236ed4a4523215bfdd9b79746c"
         },
         {
           "path": "tokenizer.json",
+          "asset": "tokenizer.json",
           "size": 669021,
           "sha256": "cb26b43c98e8266ae3e99c2a583cf8315d73b33a17e6b20b4df7ff1f22392d34"
         },
         {
           "path": "tokenizer_config.json",
-          "size": 1335,
-          "sha256": "3c02f7e3bd40e2aca0235ca42256609fd0cd7d883226e17ddea667f1b1314665"
+          "asset": "tokenizer_config.json",
+          "size": 1395,
+          "sha256": "1a7aae4ca72c4e54af05880ea8351aeca1f3b681d8df587a901c5c96a75081b9"
         },
         {
           "path": "special_tokens_map.json",
-          "size": 695,
-          "sha256": "5d5b662e421ea9fac075174bb0688ee0d9431699900b90662acd44b2a350503a"
+          "asset": "special_tokens_map.json",
+          "size": 732,
+          "sha256": "5aa43c2f985a25296d5a5ce621c2f77376ca8091a47993c492fd5460b895b140"
         },
         {
-          "path": "onnx/model_quantized.onnx",
-          "size": 65772734,
-          "sha256": "9419a876387ff2bbe5f21ab7429c7bef93eac86c50353390d4d8fca6e4a210d8"
+          "path": "LICENSE",
+          "asset": "LICENSE",
+          "size": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        },
+        {
+          "path": "NOTICE",
+          "asset": "NOTICE",
+          "size": 777,
+          "sha256": "37fa7874dc8020d5f1d09cdc085aebc49c74f3e18e82c59c1b9f3981d1e567dd"
+        },
+        {
+          "path": "MODEL_CARD.md",
+          "asset": "MODEL_CARD.md",
+          "size": 2137,
+          "sha256": "8db680747ccf7cba3a4b8e378077792f8873e39623bea2183530f09b9f5ab6b8"
         }
       ]
     }

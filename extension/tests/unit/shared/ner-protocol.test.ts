@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest';
+import { NER_MAX_CHARS } from '@/src/shared/ner-constants.ts';
+import {
+  isNerPortEvent,
+  isNerPortRequest,
+  NER_PROTOCOL,
+} from '@/src/shared/ner-protocol.ts';
+import {
+  isNerWorkerEvent,
+  isNerWorkerInit,
+  isNerWorkerRequest,
+} from '@/src/offscreen/ner-worker-protocol.ts';
+
+const SPAN = { start: 0, end: 4, kind: 'person', score: 0.9 };
+const TIMINGS = { loadMs: 0, inferMs: 3 };
+
+describe('NER runtime messages', () => {
+  const detect = NER_PROTOCOL['ner.detect'];
+  const warm = NER_PROTOCOL['ner.warm'];
+
+  it('accepts text up to the limit and nothing else', () => {
+    expect(detect.request({ text: 'Dana' })).toBe(true);
+    expect(detect.request({ text: 'a'.repeat(NER_MAX_CHARS) })).toBe(true);
+    expect(detect.request({ text: 'a'.repeat(NER_MAX_CHARS + 1) })).toBe(false);
+    expect(detect.request({ text: 3 })).toBe(false);
+    expect(warm.request({})).toBe(true);
+    expect(warm.request({ x: 1 })).toBe(false);
+  });
+
+  it('checks responses: spans, counts, timings, failure codes', () => {
+    expect(
+      detect.response({
+        status: 'ok',
+        spans: [SPAN],
+        windows: 1,
+        tokens: 2,
+        timings: TIMINGS,
+      }),
+    ).toBe(true);
+    expect(
+      detect.response({
+        status: 'ok',
+        spans: [{ ...SPAN, end: 0 }],
+        windows: 1,
+        tokens: 2,
+        timings: TIMINGS,
+      }),
+    ).toBe(false);
+    expect(
+      detect.response({
+        status: 'ok',
+        spans: [{ ...SPAN, kind: 'date' }],
+        windows: 1,
+        tokens: 2,
+        timings: TIMINGS,
+      }),
+    ).toBe(false);
+    expect(
+      detect.response({
+        status: 'ok',
+        spans: [{ ...SPAN, score: 1.5 }],
+        windows: 1,
+        tokens: 2,
+        timings: TIMINGS,
+      }),
+    ).toBe(false);
+    expect(detect.response({ status: 'error', code: 'timeout' })).toBe(true);
+    expect(detect.response({ status: 'error', code: 'nope' })).toBe(false);
+    expect(
+      warm.response({
+        status: 'ok',
+        threads: 3,
+        crossOriginIsolated: true,
+        loadMs: 700,
+      }),
+    ).toBe(true);
+    expect(
+      warm.response({
+        status: 'ok',
+        threads: 0,
+        crossOriginIsolated: true,
+        loadMs: 700,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe('NER port and worker messages', () => {
+  it('checks port requests and events', () => {
+    expect(isNerPortRequest({ type: 'detect', id: 1, text: 'Dana' })).toBe(
+      true,
+    );
+    expect(isNerPortRequest({ type: 'warm', id: 1 })).toBe(true);
+    expect(isNerPortRequest({ type: 'detect', id: 1.5, text: 'Dana' })).toBe(
+      false,
+    );
+    expect(
+      isNerPortEvent({ type: 'ready', threads: 2, crossOriginIsolated: false }),
+    ).toBe(true);
+    expect(isNerPortEvent({ type: 'progress', loaded: true })).toBe(true);
+    expect(
+      isNerPortEvent({
+        type: 'detected',
+        id: 1,
+        spans: [SPAN],
+        windows: 1,
+        tokens: 1,
+        timings: TIMINGS,
+      }),
+    ).toBe(true);
+    expect(isNerPortEvent({ type: 'failed', id: 1, code: 'port-lost' })).toBe(
+      true,
+    );
+    expect(isNerPortEvent({ type: 'failed', id: 1, code: 'other' })).toBe(
+      false,
+    );
+    expect(isNerPortEvent({ type: 'crashed' })).toBe(false);
+  });
+
+  it('checks worker init, requests and events', () => {
+    const init = {
+      type: 'init',
+      modelBase: 'x/',
+      wasmBase: 'y/',
+      modelId: 'm',
+      threads: 1,
+    };
+    expect(isNerWorkerInit(init)).toBe(true);
+    expect(isNerWorkerInit({ ...init, modelBase: 'x' })).toBe(false);
+    expect(isNerWorkerInit({ ...init, threads: 0 })).toBe(false);
+    expect(isNerWorkerRequest({ type: 'warm', id: 0 })).toBe(true);
+    expect(isNerWorkerEvent({ type: 'crashed' })).toBe(true);
+    expect(isNerWorkerEvent({ type: 'warmed', id: 1, loadMs: -1 })).toBe(false);
+  });
+});
