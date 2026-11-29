@@ -86,7 +86,7 @@ export default defineConfig({
   },
   manifest: ({ mode }) => ({
     name: 'PromptVeil',
-    version: '0.1.0',
+    version: '0.5.0',
     description:
       'Masks personal data in prompts to AI chatbots with realistic stand-ins and restores it in the replies. Runs entirely on your device.',
     permissions: ['storage', 'unlimitedStorage', 'offscreen', 'alarms'],
