@@ -21,6 +21,9 @@ import {
   type NetReport,
 } from '@/src/shared/net-protocol.ts';
 
+/** How often the isolated side tells the net a check is still running. */
+export const VERIFY_HEARTBEAT_MS = 2_000;
+
 /** The isolated side's verdict on the user's text in a first-party write. */
 export interface VerifierResult {
   /** The text holds a value that should have been masked. */
@@ -269,17 +272,31 @@ export function startNetBridge(doc: Document = document): NetBridge {
       tell(request.category, null);
       return;
     }
-    current(request.texts, request.category).then(
-      (result) => {
-        answer(request.id, result);
-        tell(request.category, result);
-      },
-      (error: unknown) => {
-        devlog('net.failed', { error });
-        answer(request.id, BLOCK);
-        tell(request.category, null);
-      },
-    );
+    // A heartbeat while the check runs, so a slow but working check (the
+    // model on a long text) is waited for; the MAIN side blocks when it
+    // stops.
+    const heartbeat = setInterval(() => {
+      doc.dispatchEvent(
+        new CustomEvent(netChannelEvent(key, 'progress'), {
+          detail: JSON.stringify({ id: request.id }),
+        }),
+      );
+    }, VERIFY_HEARTBEAT_MS);
+    current(request.texts, request.category)
+      .then(
+        (result) => {
+          answer(request.id, result);
+          tell(request.category, result);
+        },
+        (error: unknown) => {
+          devlog('net.failed', { error });
+          answer(request.id, BLOCK);
+          tell(request.category, null);
+        },
+      )
+      .finally(() => {
+        clearInterval(heartbeat);
+      });
   });
   doc.addEventListener(NET_MAIN_HELLO, onHello);
   offer();

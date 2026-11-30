@@ -12,12 +12,23 @@
 import type { CountryCode } from '../../shared/country.ts';
 import type { Detection, EntityType } from '../../shared/entities.ts';
 import { createDraftAnalyzer } from '../draft/analyzer.ts';
+import { NER_MAX_BATCH_CHARS } from '../../shared/ner-constants.ts';
+import { createNerCache, type NerBatch, type NerCache } from './ner/cache.ts';
+import { mergeNer } from './ner/merge.ts';
+import { nerUnits } from './ner/units.ts';
+import type { NerSpan } from './ner/run.ts';
 import { normaliseReal } from './normal-form.ts';
+import {
+  createPublicNames,
+  parsePublicNameList,
+  type PublicNames,
+} from './public-names.ts';
 import {
   clearRuleCaches,
   rulesAnalysis,
   warmUpRules,
 } from './rules/analysis.ts';
+import { GLOBAL_RULES } from './rules/global.ts';
 import { COUNTRY_PACKS, enabledPacks } from './rules/packs/index.ts';
 import { createCheckpoint, type Checkpoint, type Yielder } from './schedule.ts';
 import {
@@ -34,7 +45,7 @@ import { localeForRegion, type LocaleId } from '../surrogate/words/locales.ts';
 import { createWordStore, type WordLoader } from '../surrogate/words/store.ts';
 
 /** Changes whenever the module's exports change shape. */
-export const DETECTION_API_VERSION = 7;
+export const DETECTION_API_VERSION = 8;
 
 export interface DetectionConfig {
   readonly homeRegions: readonly CountryCode[];
@@ -46,7 +57,49 @@ export interface DetectionConfig {
   readonly keepCity: boolean;
   /** Detect private and other local IP addresses (settings.maskPrivateIps). */
   readonly maskPrivateIps: boolean;
+  /** NER spans scoring at least this are confirmed (settings.nerThreshold). */
+  readonly nerThreshold: number;
+  /** Leave well-known public names unmasked (settings.keepPublicNames). */
+  readonly keepPublicNames: boolean;
 }
+
+/** What the detection module needs from the content script for NER. */
+export interface NerAccess {
+  /** Runs the model on unit texts (the extension's NER service). */
+  readonly batch: NerBatch;
+  /** Reads the bundled public-name list (public/lists/public-names.json). */
+  readonly loadPublicNames: () => Promise<unknown>;
+}
+
+/** One replacement the send pipeline made: [start, end) of the original became `text`. */
+export interface Rewrite {
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
+}
+
+let ruleLabels: ReadonlySet<string> | null = null;
+
+/**
+ * The rules' context words, and each word of a phrase ("ni" of "ni
+ * number"): labels of values ("NI", "CPF", "IBAN"), which the model may read
+ * as organisations and which are never names. Built on first use.
+ */
+function labelsOfRules(): ReadonlySet<string> {
+  ruleLabels ??= new Set(
+    [...GLOBAL_RULES, ...COUNTRY_PACKS.flatMap((pack) => pack.rules)].flatMap(
+      (rule) =>
+        (rule.context?.words ?? []).flatMap((phrase) => [
+          phrase,
+          ...phrase.split(' '),
+        ]),
+    ),
+  );
+  return ruleLabels;
+}
+
+/** Types found with the model's help. */
+const NER_TYPES: readonly EntityType[] = ['PERSON', 'ORG', 'ADDRESS'];
 
 /** The parts of a stand-in request that decide its word lists. */
 export type WordListRequest = Pick<
@@ -68,6 +121,13 @@ export interface DetectionRuntime {
   scan(text: string): Promise<Detection[]>;
   /** Forgets cached results (they hold real values). */
   clear(): void;
+  /**
+   * Tells the NER cache what the sentences of a masked prompt read like
+   * after the pipeline rewrote them, with the model's results for them (the
+   * rewritten values left out: they are stand-ins). The request safety net's
+   * check of the message then needs no second model run.
+   */
+  rememberRewrite(original: string, rewrites: readonly Rewrite[]): void;
   /** clear(), for good. */
   dispose(): void;
   /** Builds lookup tables and compiles patterns, yielding at the checkpoint. */
@@ -126,7 +186,36 @@ export function createDetection(
   config: DetectionConfig,
   yielder: Yielder,
   loadWord: WordLoader = noWordLists,
+  ner: NerAccess | null = null,
 ): DetectionRuntime {
+  const nerCache: NerCache | null =
+    ner === null
+      ? null
+      : createNerCache(ner.batch, { maxBatchChars: NER_MAX_BATCH_CHARS });
+  let publicNames: Promise<PublicNames | null> | null = null;
+  /**
+   * The public-name list, loaded once. If it cannot be read, no name counts
+   * as public (everything is masked, the safe side) and the next analysis
+   * tries again.
+   */
+  const publicNameList = (): Promise<PublicNames | null> => {
+    if (ner === null) return Promise.resolve(null);
+    if (publicNames !== null) return publicNames;
+    const loading: Promise<PublicNames | null> = ner
+      .loadPublicNames()
+      .then((value) =>
+        createPublicNames(
+          parsePublicNameList(value),
+          createCheckpoint(yielder),
+        ),
+      );
+    publicNames = loading.catch(() => {
+      if (publicNames === guarded) publicNames = null;
+      return null;
+    });
+    const guarded = publicNames;
+    return guarded;
+  };
   const words = createWordStore(loadWord, () => createCheckpoint(yielder));
   let current = config;
   const env = (): StandInEnvironment => ({
@@ -134,17 +223,50 @@ export function createDetection(
     preferredLocales: preferredLocales(current),
     keepCity: current.keepCity,
   });
+  const analysisFor = (settings: DetectionConfig) => {
+    const rules = rulesAnalysis({
+      homeRegions: settings.homeRegions,
+      preferredRegions: settings.preferredRegions,
+      entityTypes: settings.entityTypes,
+      packs: enabledPacks(COUNTRY_PACKS, settings.idPacks),
+      maskPrivateIps: settings.maskPrivateIps,
+    });
+    const usesNer = NER_TYPES.some((type) => settings.entityTypes.has(type));
+    return async (
+      text: string,
+      checkpoint: Checkpoint,
+      need: boolean,
+    ): Promise<Detection[]> => {
+      const found = await rules(text, checkpoint, need);
+      if (nerCache === null || !usesNer) return found;
+      // Any NER failure rejects: a Send or a write check then fails closed.
+      const spans = await nerCache.spans(text, need);
+      const names =
+        settings.keepPublicNames &&
+        spans.some(
+          (span) => span.kind === 'person' || span.kind === 'organisation',
+        )
+          ? await publicNameList()
+          : null;
+      return mergeNer(text, found, spans, {
+        threshold: settings.nerThreshold,
+        entityTypes: settings.entityTypes,
+        publicNames: names,
+        labels: labelsOfRules(),
+      });
+    };
+  };
   const analyzerFor = (settings: DetectionConfig, cacheSize?: number) =>
     createDraftAnalyzer({
-      analyse: rulesAnalysis({
-        homeRegions: settings.homeRegions,
-        preferredRegions: settings.preferredRegions,
-        entityTypes: settings.entityTypes,
-        packs: enabledPacks(COUNTRY_PACKS, settings.idPacks),
-        maskPrivateIps: settings.maskPrivateIps,
-      }),
+      analyse: analysisFor(settings),
       yielder,
-      onClear: clearRuleCaches,
+      onClear: () => {
+        clearRuleCaches();
+        nerCache?.clear();
+      },
+      onJoin: (text) => {
+        nerCache?.need(text);
+      },
       ...(cacheSize === undefined ? {} : { cacheSize }),
     });
   let analyzer = analyzerFor(config);
@@ -156,6 +278,9 @@ export function createDetection(
     clear: () => {
       analyzer.clear();
       scanner.clear();
+    },
+    rememberRewrite: (original, rewrites) => {
+      if (nerCache !== null) rememberRewrite(nerCache, original, rewrites);
     },
     dispose: () => {
       analyzer.dispose();
@@ -192,4 +317,64 @@ export function createDetection(
       previousScanner.clear();
     },
   };
+}
+
+/**
+ * Records, for each sentence of `original` whose model result is cached, the
+ * same result for the sentence as rewritten: spans after a rewrite move by
+ * the length it changed, spans touching a rewrite are left out (the value
+ * there is a stand-in now). A rewrite crossing a sentence's edge leaves that
+ * sentence out; its rewritten form simply runs the model when checked.
+ */
+function rememberRewrite(
+  cache: NerCache,
+  original: string,
+  rewrites: readonly Rewrite[],
+): void {
+  const sorted = [...rewrites].sort((a, b) => a.start - b.start);
+  for (const unit of nerUnits(original)) {
+    const spans = cache.cached(unit.text);
+    if (spans === undefined) continue;
+    const inside = sorted.filter(
+      (rewrite) => rewrite.start < unit.end && rewrite.end > unit.start,
+    );
+    if (inside.length === 0) continue;
+    if (inside.some((r) => r.start < unit.start || r.end > unit.end)) continue;
+    let text = '';
+    let cursor = unit.start;
+    for (const rewrite of inside) {
+      text += original.slice(cursor, rewrite.start) + rewrite.text;
+      cursor = rewrite.end;
+    }
+    text += original.slice(cursor, unit.end);
+    /** A unit offset in the rewritten unit. */
+    const shift = (at: number): number => {
+      let delta = 0;
+      for (const rewrite of inside) {
+        if (rewrite.end - unit.start <= at) {
+          delta += rewrite.text.length - (rewrite.end - rewrite.start);
+        }
+      }
+      return at + delta;
+    };
+    const moved: NerSpan[] = [];
+    for (const span of spans) {
+      const start = span.start + unit.start;
+      const end = span.end + unit.start;
+      if (inside.some((r) => r.start < end && start < r.end)) continue;
+      moved.push({ ...span, start: shift(span.start), end: shift(span.end) });
+    }
+    // Keyed exactly as nerUnits() cuts the rewritten text.
+    const units = nerUnits(text);
+    const [rewritten] = units;
+    if (rewritten === undefined || units.length !== 1) continue;
+    cache.remember(
+      rewritten.text,
+      moved.map((span) => ({
+        ...span,
+        start: span.start - rewritten.start,
+        end: span.end - rewritten.start,
+      })),
+    );
+  }
 }

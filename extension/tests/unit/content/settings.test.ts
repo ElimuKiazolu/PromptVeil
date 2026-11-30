@@ -35,12 +35,33 @@ describe('parsePipelineSettings', () => {
 
   it('switches off only types set to false, and only maskable ones count', () => {
     const settings = parsePipelineSettings({
-      entityTypes: { CARD: false, PHONE: true, PERSON: true, SECRET: 'no' },
+      entityTypes: { CARD: false, PHONE: true, DATE: true, SECRET: 'no' },
     });
     expect(settings.entityTypes.has('CARD')).toBe(false);
     expect(settings.entityTypes.has('PHONE')).toBe(true);
     expect(settings.entityTypes.has('SECRET')).toBe(true);
-    expect(settings.entityTypes.has('PERSON')).toBe(false);
+    // No stand-in generator: never masked, whatever the switch says.
+    expect(settings.entityTypes.has('DATE')).toBe(false);
+    // Names, organisations and addresses are masked live since P7.2.
+    expect(settings.entityTypes.has('PERSON')).toBe(true);
+    expect(settings.entityTypes.has('ORG')).toBe(true);
+    expect(settings.entityTypes.has('ADDRESS')).toBe(true);
+  });
+
+  it('reads the NER threshold (0–1) and the public-name switch', () => {
+    expect(DEFAULT_PIPELINE_SETTINGS.nerThreshold).toBe(0.6);
+    expect(DEFAULT_PIPELINE_SETTINGS.keepPublicNames).toBe(true);
+    expect(parsePipelineSettings({ nerThreshold: 0.8 }).nerThreshold).toBe(0.8);
+    expect(parsePipelineSettings({ nerThreshold: 1.5 }).nerThreshold).toBe(0.6);
+    expect(parsePipelineSettings({ nerThreshold: '0.7' }).nerThreshold).toBe(
+      0.6,
+    );
+    expect(
+      parsePipelineSettings({ keepPublicNames: false }).keepPublicNames,
+    ).toBe(false);
+    expect(parsePipelineSettings({ keepPublicNames: 0 }).keepPublicNames).toBe(
+      true,
+    );
   });
 
   it('falls back field by field on malformed values', () => {

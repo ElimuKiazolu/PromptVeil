@@ -15,6 +15,9 @@
  *   month first, full or 3-letter month, day with or without padding or an
  *   ordinal (12march1990, march121990, 12thmar1990, ...). Dates written
  *   with month names in other languages are not covered.
+ * - ADDRESS: the compact form as written, of its first part (house number
+ *   and street, up to the first comma or line break) and of each postcode in
+ *   it, so a request carrying only the street or the postcode is caught.
  * - Every other type: the compact form of the value as written.
  *
  * Forms shorter than MIN_FORM_LENGTH are left out.
@@ -25,6 +28,7 @@ import { compactForm, MIN_FORM_LENGTH } from './compact.ts';
 import { expandIpv6, parseIpv6 } from '../detect/validators/ip.ts';
 import { pad, parseIsoDate } from '../dates/calendar.ts';
 import { monthName } from '../dates/months.ts';
+import { FORMATS } from '../addresses/vocabulary.ts';
 
 function nationalNumber(normalised: string): string {
   const digits = normalised.replace(/\D/gu, '');
@@ -40,6 +44,22 @@ function ipForms(real: string, normalised: string): string[] {
   const v6 = normalised.includes(':') ? parseIpv6(normalised) : null;
   if (v6 !== null) forms.push(expandIpv6(v6));
   return forms.map(compactForm);
+}
+
+/** The address, its street part and its postcodes. */
+function addressForms(real: string): string[] {
+  const forms = [
+    compactForm(real),
+    compactForm(real.split(/[,\n]/u)[0] ?? real),
+  ];
+  for (const format of Object.values(FORMATS)) {
+    for (const match of real.matchAll(
+      new RegExp(format.postcode.source, format.postcode.flags),
+    )) {
+      forms.push(compactForm(match[0]));
+    }
+  }
+  return forms;
 }
 
 function englishOrdinal(day: number): string {
@@ -87,6 +107,8 @@ export function netForms(
         ? ipForms(real, normalised)
         : type === 'DOB'
           ? birthDateForms(real, normalised)
-          : [compactForm(real)];
+          : type === 'ADDRESS'
+            ? addressForms(real)
+            : [compactForm(real)];
   return [...new Set(forms)].filter((form) => form.length >= MIN_FORM_LENGTH);
 }

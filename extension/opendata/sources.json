@@ -226,6 +226,32 @@
           "bytes": 103130
         }
       ]
+    },
+    {
+      "id": "wikidata-public",
+      "title": "Wikidata (QLever mirror of the Wikidata dump)",
+      "publisher": "Wikimedia Foundation and Wikidata contributors; queried through QLever (University of Freiburg)",
+      "page": "https://www.wikidata.org/",
+      "licence": "CC0 1.0 Universal (public domain dedication)",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "Data from Wikidata (CC0)",
+      "use": "well-known public people (humans with at least 40 sitelinks) and organisations (at least 20 sitelinks, places excluded) that are left unmasked: English labels and aliases",
+      "files": [
+        {
+          "name": "public-people.tsv",
+          "qlever": "public-people.rq",
+          "retrieved": "2026-11-30",
+          "sha256": "f98ca378992ea42726c042271fbe66cd628074ac0c293ed9d80d11004d105517",
+          "bytes": 4824885
+        },
+        {
+          "name": "public-organisations.tsv",
+          "qlever": "public-organisations.rq",
+          "retrieved": "2026-11-30",
+          "sha256": "6eec7086fb198227934af7830dc5e8a7dff93376dc4675c46e1625460f5d9a7c",
+          "bytes": 7453146
+        }
+      ]
     }
   ],
   "skipped": [
@@ -243,5 +269,6 @@
     "nl.json": "102f94a6fab1202c68bc136c6aae1e009354db7543a403b8a0d73e698715b839",
     "sv.json": "2ac9e91803b8cd54dafc8bc0414f040fe8f2907b0e5643d0ceaec95d96e1186b",
     "ja.json": "fb74d37714a2da20ab897c6687eb1e66019877b1d08c67b275badf757460ae08"
-  }
+  },
+  "publicNames": "70cad1c4c381df2c5185712d9f89de879830f41a163e1fda254022ef8cf50819"
 }

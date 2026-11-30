@@ -7,13 +7,17 @@
  *   npm run e2e -- --only a,b        only these checks (ids)
  *   npm run e2e -- --no-build        reuse .output/chrome-mv3-e2e
  *   npm run e2e -- --list            print the checks
+ *   npm run e2e -- --log <file>      also write every dev-log line of the
+ *                                    run to <file> (codes and counts only)
  *
  * The audit always runs last. Exit code 0 only when every check passed.
  */
+import { writeFileSync } from 'node:fs';
 import { auditCheck } from './checks/audit.ts';
 import type { Check } from './checks/common.ts';
 import { liveFixChecks } from './checks/live-fixes.ts';
 import { maskingChecks } from './checks/masking.ts';
+import { nerChecks } from './checks/ner.ts';
 import { newChatChecks } from './checks/new-chat.ts';
 import { noticeChecks } from './checks/notices.ts';
 import { sessionChecks } from './checks/session.ts';
@@ -31,6 +35,7 @@ const CHECKS: readonly Check[] = [
   ...noticeChecks,
   ...liveFixChecks,
   ...newChatChecks,
+  ...nerChecks,
 ];
 
 interface Options {
@@ -38,6 +43,8 @@ interface Options {
   readonly only: ReadonlySet<string> | null;
   readonly build: boolean;
   readonly list: boolean;
+  /** Where to write the run's dev-log lines, if anywhere. */
+  readonly log: string | null;
 }
 
 function parseOptions(args: readonly string[]): Options {
@@ -66,6 +73,7 @@ function parseOptions(args: readonly string[]): Options {
     only,
     build: !args.includes('--no-build'),
     list: args.includes('--list'),
+    log: valueOf('--log'),
   };
 }
 
@@ -129,6 +137,14 @@ try {
 } finally {
   await harness.close();
   await site.close();
+  if (options.log !== null) {
+    writeFileSync(
+      options.log,
+      harness.logs.lines
+        .map((line) => `${line.source} ${line.text}`)
+        .join('\n'),
+    );
+  }
 }
 
 const failed = results.filter((r) => !r.ok);

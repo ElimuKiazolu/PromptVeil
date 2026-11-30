@@ -32,6 +32,8 @@ function runtime() {
       idPacks: {},
       keepCity: true,
       maskPrivateIps: false,
+      nerThreshold: 0.6,
+      keepPublicNames: true,
     },
     immediate,
   );

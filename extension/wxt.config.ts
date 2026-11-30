@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defaultClientConditions } from 'vite';
@@ -22,8 +22,8 @@ const DETECTION_MODULE = 'detection.js';
 /** Pages that exist only in benchmark builds (the NER benchmark). */
 const BENCH_ENTRYPOINTS = new Set(['bench', 'offscreen-bench']);
 
-/** Pages that exist only in the NER development build. */
-const NER_ENTRYPOINTS = new Set(['ner-test']);
+/** Pages that exist only in development builds (the NER test page). */
+const DEV_ENTRYPOINTS = new Set(['ner-test']);
 
 /**
  * Benchmark builds: `npm run bench:build` (cross-origin isolated, so
@@ -37,15 +37,28 @@ const BENCH_MODES: Partial<Record<string, { crossOriginIsolated: boolean }>> = {
   'bench-nocoi': { crossOriginIsolated: false },
 };
 
-/**
- * The NER development build (`npm run ner:build`, .output/chrome-mv3-ner):
- * the NER service, its offscreen document, the model and a test page. Other
- * builds get none of them until NER is wired into sends (P7.2).
- */
-const NER_MODE = 'ner';
+/** NFR4: the package, and the model in it, stay under these sizes. */
+const MAX_PACKAGE_BYTES = 100 * 1000 * 1000;
+const MAX_MODEL_BYTES = 70 * 1000 * 1000;
 
-const withModel = (mode: string): boolean =>
-  mode === NER_MODE || BENCH_MODES[mode] !== undefined;
+/** The model files a build must contain (scripts/models.json pins them). */
+const MODEL_FILES = [
+  'onnx/model_quantized.onnx',
+  'config.json',
+  'tokenizer.json',
+  'tokenizer_config.json',
+  'special_tokens_map.json',
+];
+
+/** Bytes under a folder (recursive). */
+function folderBytes(dir: string): number {
+  let total = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    total += entry.isDirectory() ? folderBytes(path) : statSync(path).size;
+  }
+  return total;
+}
 
 /** Count of .wasm files under a folder (recursive). */
 function wasmFiles(dir: string): string[] {
@@ -91,7 +104,7 @@ export default defineConfig({
         const name = entrypoints[i]?.name ?? '';
         const drop =
           (BENCH_ENTRYPOINTS.has(name) && !BENCH_MODES[mode]) ||
-          (NER_ENTRYPOINTS.has(name) && mode !== NER_MODE);
+          (DEV_ENTRYPOINTS.has(name) && mode === 'production');
         if (drop) entrypoints.splice(i, 1);
       }
     },
@@ -104,16 +117,14 @@ export default defineConfig({
         relativeDest: DETECTION_MODULE,
         contents: await buildDetectionModule(mode),
       });
-      // Model files only where NER runs; only the shipped model's folder.
+      // Only the shipped model's folder (other models fetched for
+      // comparisons stay out of the package).
       for (let i = files.length - 1; i >= 0; i -= 1) {
         // Paths use the platform separator (backslashes on Windows).
         const dest = files[i]?.relativeDest.replace(/\\/g, '/') ?? '';
         if (!dest.startsWith('models/')) continue;
-        if (!withModel(mode) || !dest.startsWith(`models/${NER_MODEL_ID}/`)) {
-          files.splice(i, 1);
-        }
+        if (!dest.startsWith(`models/${NER_MODEL_ID}/`)) files.splice(i, 1);
       }
-      if (!withModel(mode)) return;
       for (const name of NER_ORT_FILES) {
         files.push({
           absoluteSrc: fileURLToPath(
@@ -125,7 +136,6 @@ export default defineConfig({
           relativeDest: `ort/${name}`,
         });
       }
-      if (mode !== NER_MODE) return;
       const ner = await buildNerAssets(mode);
       files.push(
         { relativeDest: NER_WORKER_FILE, contents: ner.worker },
@@ -134,12 +144,35 @@ export default defineConfig({
       );
     },
     // One ONNX Runtime wasm at most in any build: a second copy would add
-    // 14–27 MB to the package for nothing.
+    // 14–27 MB to the package for nothing. The model must be there (sends
+    // fail closed without it) and the package within NFR4.
     'build:done': (wxt) => {
-      const found = wasmFiles(wxt.config.outDir);
+      const outDir = wxt.config.outDir;
+      const found = wasmFiles(outDir);
       if (found.length > 1) {
         throw new Error(
           `build contains ${found.length.toString()} .wasm files, expected at most 1: ${found.join(', ')}`,
+        );
+      }
+      const modelDir = join(outDir, 'models', NER_MODEL_ID);
+      const missing = MODEL_FILES.filter(
+        (file) => !existsSync(join(modelDir, file)),
+      );
+      if (missing.length > 0) {
+        throw new Error(
+          `the NER model is missing from the build (${missing.join(', ')}): run \`npm run models:fetch\` first`,
+        );
+      }
+      const modelBytes = folderBytes(modelDir);
+      if (modelBytes > MAX_MODEL_BYTES) {
+        throw new Error(
+          `model is ${modelBytes.toString()} bytes, over the ${MAX_MODEL_BYTES.toString()}-byte limit (NFR4)`,
+        );
+      }
+      const packageBytes = folderBytes(outDir);
+      if (packageBytes > MAX_PACKAGE_BYTES) {
+        throw new Error(
+          `package is ${packageBytes.toString()} bytes, over the ${MAX_PACKAGE_BYTES.toString()}-byte limit (NFR4)`,
         );
       }
     },
@@ -160,7 +193,7 @@ export default defineConfig({
     // browser session, so pages cannot use them to detect the extension.
     web_accessible_resources: [
       {
-        resources: [DETECTION_MODULE, 'data/*.json'],
+        resources: [DETECTION_MODULE, 'data/*.json', 'lists/*.json'],
         matches: ['https://chatgpt.com/*'],
         use_dynamic_url: true,
       },

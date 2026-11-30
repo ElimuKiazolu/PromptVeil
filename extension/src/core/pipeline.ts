@@ -1,6 +1,7 @@
 /**
  * The send pipeline: replaces each confirmed detection in a prompt with its
- * stand-in (TR §3, outbound, rules only until the NER model and Review).
+ * stand-in (TR §3, outbound: rules, then the NER model's names and
+ * addresses, until Review).
  *
  * detect (settings: types, packs, home regions) → confirmed items of the
  * masked types, each distinct value once → vault prepare → generate (sliced,
@@ -9,7 +10,10 @@
  * the send is blocked and the prompt stays as it was.
  *
  * "Possible" detections are not masked until the Review panel (P9); they are
- * counted in the report.
+ * counted in the report. Well-known public names (`kept`) are left as
+ * written and counted, unless the same value was masked earlier in the
+ * conversation: a value masked once is always masked, or the request safety
+ * net would stop the request that carries it.
  *
  * TR-S3 checks made here (the vault checks stored stand-ins and stored real
  * values): a stand-in must not equal any value detected in the prompt (of
@@ -51,6 +55,7 @@ import type { Checkpoint } from './detect/schedule.ts';
 import { isSpikeStandIn } from './spike-standin.ts';
 import { emailDomain, emailMatchesPerson } from './names/email-links.ts';
 import { nameParts } from './names/parts.ts';
+import { publicNameKey } from './detect/public-names.ts';
 import type {
   PersonLink,
   StandIn,
@@ -63,6 +68,9 @@ export const MAX_STAND_IN_ATTEMPTS = 20;
 
 /** Types with stand-in generators: the types masked live. */
 export const MASKABLE_TYPES: ReadonlySet<EntityType> = new Set<EntityType>([
+  'PERSON',
+  'ORG',
+  'ADDRESS',
   'DOB',
   'EMAIL',
   'PHONE',
@@ -220,6 +228,23 @@ export interface PipelineReport {
    * stand-in (e.g. an 18-digit number masked as an ID, not a card).
    */
   nextReadings: number;
+  /** Well-known public names left as written. */
+  kept: number;
+}
+
+/**
+ * True when a kept detection's value was masked before in the conversation
+ * (same type, same name once titles, case and accents are set aside).
+ */
+export function maskedBefore(
+  detection: Detection,
+  issued: readonly IssuedValue[],
+): boolean {
+  const key = publicNameKey(detection.value);
+  return issued.some(
+    (value) =>
+      value.type === detection.type && publicNameKey(value.real) === key,
+  );
 }
 
 /**
@@ -227,16 +252,19 @@ export interface PipelineReport {
  * type that is not already a stand-in (issued in this conversation, or the
  * email stand-in format of an earlier page load). The request safety net's
  * message check uses the same rule, so it blocks exactly what a send would
- * have masked.
+ * have masked. A kept public name counts only when `wasMasked` says it was
+ * masked before in the conversation.
  */
 export function needsMasking(
   detection: Detection,
   types: ReadonlySet<EntityType>,
   isIssued: (value: string) => boolean,
+  wasMasked: (detection: Detection) => boolean = () => false,
 ): boolean {
   return (
     types.has(detection.type) &&
     detection.status === 'confirmed' &&
+    (detection.kept === undefined || wasMasked(detection)) &&
     !isIssued(detection.value) &&
     !isSpikeStandIn(detection.value)
   );
@@ -619,6 +647,19 @@ export interface PipelineOptions {
    * peek), so a Send of the same draft needs only the commit.
    */
   peek?: (items: readonly MaskItem[]) => Promise<void>;
+  /**
+   * Told how a masked prompt was rewritten (spans of the original and their
+   * replacements), so the NER results of its sentences carry over to the
+   * rewritten text.
+   */
+  rewritten?: (original: string, rewrites: readonly Rewrite[]) => void;
+}
+
+/** [start, end) of the original prompt was replaced by `text`. */
+export interface Rewrite {
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
 }
 
 export interface Pipeline {
@@ -730,11 +771,23 @@ export function createPipeline(options: PipelineOptions): Pipeline {
     const others = new Map<string, Detection[]>();
     let possible = 0;
     let ambiguousDates = 0;
+    let kept = 0;
+    const issued = options.issued?.() ?? [];
+    const wasMasked = (detection: Detection): boolean =>
+      maskedBefore(detection, issued);
     for (const detection of detections) {
       if (types.has(detection.type) && detection.status === 'possible') {
         possible += 1;
       }
-      if (!needsMasking(detection, types, isIssued)) continue;
+      if (
+        types.has(detection.type) &&
+        detection.status === 'confirmed' &&
+        detection.kept !== undefined &&
+        !wasMasked(detection)
+      ) {
+        kept += 1;
+      }
+      if (!needsMasking(detection, types, isIssued, wasMasked)) continue;
       const item: MaskItem = {
         type: detection.type,
         subtype: detection.subtype,
@@ -751,7 +804,7 @@ export function createPipeline(options: PipelineOptions): Pipeline {
       }
       spans.push({ detection, key });
     }
-    return { spans, items, others, possible, ambiguousDates };
+    return { spans, items, others, possible, ambiguousDates, kept };
   };
 
   const prepare = async (text: string): Promise<void> => {
@@ -767,7 +820,7 @@ export function createPipeline(options: PipelineOptions): Pipeline {
     const started = clock();
     const detections = await detect(text);
     const rules = clock() - started;
-    const { spans, items, others, possible, ambiguousDates } =
+    const { spans, items, others, possible, ambiguousDates, kept } =
       await collect(detections);
     const timings: PipelineTimings = {
       rules,
@@ -785,6 +838,7 @@ export function createPipeline(options: PipelineOptions): Pipeline {
         ambiguousDates,
         cardFallbacks: 0,
         nextReadings: 0,
+        kept,
       });
       return text;
     }
@@ -853,14 +907,20 @@ export function createPipeline(options: PipelineOptions): Pipeline {
     // One pass over the prompt, whatever the number of replacements.
     let out = '';
     let cursor = 0;
+    const rewrites: Rewrite[] = [];
     for (const { detection, key } of spans) {
       const standIn = byKey.get(key);
       if (standIn === undefined) throw new RangeError('missing stand-in');
-      out +=
-        text.slice(cursor, detection.start) +
-        replacementFor(detection, standIn, masked);
+      const replacement = replacementFor(detection, standIn, masked);
+      out += text.slice(cursor, detection.start) + replacement;
+      rewrites.push({
+        start: detection.start,
+        end: detection.end,
+        text: replacement,
+      });
       cursor = detection.end;
     }
+    options.rewritten?.(text, rewrites);
     timings.total = clock() - started;
     options.report?.({
       timings,
@@ -869,6 +929,7 @@ export function createPipeline(options: PipelineOptions): Pipeline {
       ambiguousDates,
       cardFallbacks: counts.fallbacks,
       nextReadings,
+      kept,
     });
     return out + text.slice(cursor);
   };

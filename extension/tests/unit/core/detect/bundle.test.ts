@@ -11,7 +11,7 @@ const immediate: Yielder = { now: () => 0, yieldNow: () => Promise.resolve() };
 
 describe('detection module entry', () => {
   it('has the interface version the content script checks', () => {
-    expect(DETECTION_API_VERSION).toBe(7);
+    expect(DETECTION_API_VERSION).toBe(8);
   });
 
   it('detects with the configured types and packs, honouring idPacks', async () => {
@@ -23,6 +23,8 @@ describe('detection module entry', () => {
         idPacks: { BR: false },
         keepCity: true,
         maskPrivateIps: false,
+        nerThreshold: 0.6,
+        keepPublicNames: true,
       },
       immediate,
     );
@@ -50,6 +52,8 @@ describe('detection module entry', () => {
         idPacks: {},
         keepCity: true,
         maskPrivateIps: false,
+        nerThreshold: 0.6,
+        keepPublicNames: true,
       },
       immediate,
     );
@@ -74,6 +78,8 @@ describe('detection module entry', () => {
         idPacks: {},
         keepCity: true,
         maskPrivateIps: false,
+        nerThreshold: 0.6,
+        keepPublicNames: true,
       },
       immediate,
     );
@@ -96,6 +102,8 @@ describe('detection module entry', () => {
         idPacks: {},
         keepCity: true,
         maskPrivateIps: false,
+        nerThreshold: 0.6,
+        keepPublicNames: true,
       },
       immediate,
     );
@@ -124,6 +132,8 @@ describe('stand-in engine in the detection module', () => {
         idPacks: {},
         keepCity: true,
         maskPrivateIps: false,
+        nerThreshold: 0.6,
+        keepPublicNames: true,
       },
       immediate,
       diskWordLoader,

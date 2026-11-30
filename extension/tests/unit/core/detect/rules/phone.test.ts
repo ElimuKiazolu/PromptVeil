@@ -158,6 +158,23 @@ describe('ranking of foreign readings', () => {
     expect(verdict.alternatives.map((a) => a.country)).toContain('AF');
   });
 
+  it('ranks a reading in an informative cell before one in a permissive cell: a UK mobile with an en-US browser is GB, not DE', async () => {
+    // libphonenumber's example UK mobile, also a valid German fixed-line
+    // number; DE@11 is permissive (most 11-digit runs are valid there).
+    for (const preferredRegions of [[], ['US']] as CountryCode[][]) {
+      const verdict = await PHONE_RULE.validate('07400 123456', {
+        ...env(['US']),
+        preferredRegions,
+      });
+      if (!verdict.valid) throw new Error('expected a valid number');
+      expect(verdict.country).toBe('GB');
+      expect(verdict.alternatives.map((a) => a.country)).toContain('DE');
+    }
+    // Home DE still reads it as German.
+    const home = await PHONE_RULE.validate('07400 123456', env(['DE']));
+    expect(home.valid && home.country).toBe('DE');
+  });
+
   it('ranks browser-language regions after home regions', async () => {
     const verdict = await PHONE_RULE.validate('06 12 34 56 78', {
       ...env(['US']),

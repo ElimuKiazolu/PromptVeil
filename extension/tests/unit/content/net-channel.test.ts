@@ -6,7 +6,11 @@ import {
 } from '@/src/content/net-bridge.ts';
 import type { StandInMapping } from '@/src/core/restore/index.ts';
 import { startMainChannel } from '@/src/net/channel.ts';
-import { installNetGuard, VERIFY_TIMEOUT_MS } from '@/src/net/guard.ts';
+import {
+  installNetGuard,
+  VERIFY_MAX_MS,
+  VERIFY_TIMEOUT_MS,
+} from '@/src/net/guard.ts';
 import {
   documentAtStart,
   fakeWindow,
@@ -16,6 +20,7 @@ import {
 import {
   NET_KEY_OFFER,
   NET_MAIN_HELLO,
+  netChannelEvent,
   type NetAddition,
   type NetCategory,
   type NetReport,
@@ -44,6 +49,7 @@ function handlers() {
     setTimer: (handler: () => void, ms: number) => {
       setTimeout(handler, ms);
     },
+    now: () => performance.now(),
   };
 }
 
@@ -203,6 +209,62 @@ describe('handshake between the isolated script and the MAIN-world net', () => {
         l.endsWith('net.blocked tier=2 category=other transport=beacon'),
       ),
     ).toBe(true);
+  });
+});
+
+describe('verify timing on the MAIN side', () => {
+  /** A MAIN channel whose key is offered by hand: no isolated side answers. */
+  function silentChannel() {
+    const doc = documentAtStart();
+    const channel = startMainChannel(doc, handlers());
+    doc.dispatchEvent(new CustomEvent(NET_KEY_OFFER, { detail: VALID_KEY }));
+    const progress = (id: number): void => {
+      doc.dispatchEvent(
+        new CustomEvent(netChannelEvent(VALID_KEY, 'progress'), {
+          detail: JSON.stringify({ id }),
+        }),
+      );
+    };
+    return { channel, progress };
+  }
+
+  it('blocks when no heartbeat comes within the stall limit', async () => {
+    vi.useFakeTimers();
+    try {
+      const { channel } = silentChannel();
+      let outcome: unknown = null;
+      void channel
+        .verify(['hello'], 'message', { stallMs: 1000, maxMs: 60_000 })
+        .then((value) => (outcome = value));
+      await vi.advanceTimersByTimeAsync(999);
+      expect(outcome).toBeNull();
+      await vi.advanceTimersByTimeAsync(2);
+      expect(outcome).toEqual({ block: true, possible: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps waiting while heartbeats come, and blocks at the hard cap', async () => {
+    vi.useFakeTimers();
+    try {
+      const { channel, progress } = silentChannel();
+      let outcome: unknown = null;
+      void channel
+        .verify(['hello'], 'message', { stallMs: 1000, maxMs: 5000 })
+        .then((value) => (outcome = value));
+      for (let i = 0; i < 4; i += 1) {
+        await vi.advanceTimersByTimeAsync(900);
+        progress(0);
+      }
+      expect(outcome).toBeNull();
+      // A heartbeat for another request changes nothing.
+      progress(7);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(outcome).toEqual({ block: true, possible: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -393,7 +455,7 @@ describe('installNetGuard', () => {
     expect([...sent, ...env.sent]).toEqual([]);
   });
 
-  it('blocks a fetch message request when no verdict comes in time', async () => {
+  it('waits for a check that keeps sending heartbeats, up to the hard cap', async () => {
     vi.useFakeTimers();
     try {
       const { win, sent, bridge } = setUpGuard();
@@ -402,12 +464,16 @@ describe('installNetGuard', () => {
         method: 'POST',
         body: messageBody('hello'),
       });
-      const outcome = request.then(
-        () => 'sent',
-        () => 'blocked',
+      let outcome = 'waiting';
+      request.then(
+        () => (outcome = 'sent'),
+        () => (outcome = 'blocked'),
       );
-      await vi.advanceTimersByTimeAsync(VERIFY_TIMEOUT_MS);
-      expect(await outcome).toBe('blocked');
+      // Well past the stall limit: the isolated side is still working.
+      await vi.advanceTimersByTimeAsync(VERIFY_TIMEOUT_MS * 3);
+      expect(outcome).toBe('waiting');
+      await vi.advanceTimersByTimeAsync(VERIFY_MAX_MS);
+      expect(outcome).toBe('blocked');
       expect(sent).toEqual([]);
     } finally {
       vi.useRealTimers();

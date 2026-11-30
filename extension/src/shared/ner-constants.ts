@@ -40,3 +40,13 @@ export const NER_LOAD_STALL_MS = 60_000;
 
 /** One window's inference (≥ 4 × the slowest 300-word p95, 6.6 s). */
 export const NER_WINDOW_STALL_MS = 30_000;
+
+/**
+ * Most characters of sentences sent to the model in one request. Sentences
+ * asked for while a request runs wait for the next one; keeping requests
+ * short keeps a Send from waiting behind a long pre-pass batch.
+ */
+export const NER_MAX_BATCH_CHARS = 8_000;
+
+/** Most sentences in one request. */
+export const NER_MAX_TEXTS = 1_000;

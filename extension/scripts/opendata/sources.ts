@@ -12,6 +12,8 @@ export const OPENDATA = fileURLToPath(
 );
 export const RAW = join(OPENDATA, 'raw');
 export const EXTRACTED = join(OPENDATA, 'extracted');
+/** The extracted public-name list (scripts/public-names.ts), apart from the word lists. */
+export const PUBLIC_NAMES = join(OPENDATA, 'public-names', 'public-names.json');
 const MANIFEST = join(OPENDATA, 'sources.json');
 
 export interface SourceFile {
@@ -24,6 +26,12 @@ export interface SourceFile {
   query?: string;
   /** Labels of the name items of this count result (queries/labels.rq). */
   labelsOf?: string;
+  /**
+   * A query in opendata/queries/ for the QLever Wikidata mirror (for
+   * queries the Wikidata query service cannot finish within its time
+   * limit), saved as tab-separated values.
+   */
+  qlever?: string;
   retrieved: string | null;
   sha256: string | null;
   bytes: number | null;
@@ -47,6 +55,8 @@ export interface Sources {
   skipped: { id: string; title: string; reason: string }[];
   /** Extracted file name → SHA-256 of its contents. */
   extracted: Record<string, string>;
+  /** SHA-256 of opendata/public-names/public-names.json. */
+  publicNames?: string;
 }
 
 export function readSources(): Sources {

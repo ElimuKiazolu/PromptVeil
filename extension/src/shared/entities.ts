@@ -109,7 +109,15 @@ export interface Detection {
   status: DetectionStatus;
   /** Other readings of an ambiguous value, most likely first; empty otherwise. */
   alternatives: readonly DetectionAlternative[];
+  /**
+   * Found but deliberately left as written: a well-known public name
+   * (settings.keepPublicNames). Masked anyway when the same value was masked
+   * earlier in the conversation.
+   */
+  kept?: KeptReason;
 }
+
+export type KeptReason = 'public-name';
 
 /** AES-GCM ciphertext of a real value. */
 export interface EncryptedValue {

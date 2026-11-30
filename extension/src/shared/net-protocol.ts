@@ -15,7 +15,9 @@
  *
  * First-party writes sent with fetch are also verified by the isolated side:
  * the net sends the user's text ('verify') and waits for a verdict
- * ('verdict'); no verdict in time blocks the request.
+ * ('verdict'); while the check runs the isolated side sends a heartbeat
+ * ('progress'). No heartbeat for a while, or no verdict within a hard cap,
+ * blocks the request.
  */
 import { HASH_KEY_PATTERN } from '@/src/core/net/hash.ts';
 
@@ -23,7 +25,7 @@ export const NET_MAIN_HELLO = 'promptveil:net-main-hello';
 export const NET_KEY_OFFER = 'promptveil:net-key-offer';
 
 export type NetChannelMessage =
-  'ready' | 'add' | 'report' | 'verify' | 'verdict';
+  'ready' | 'add' | 'report' | 'verify' | 'verdict' | 'progress';
 
 export function netChannelEvent(
   key: string,
@@ -68,6 +70,11 @@ export interface NetVerifyRequest {
   texts: string[];
   /** The write's surface, so a blocked write can be explained. */
   category: NetCategory;
+}
+
+/** The isolated side is still checking request `id`. */
+export interface NetProgress {
+  id: number;
 }
 
 export interface NetVerdict {
@@ -152,6 +159,17 @@ export function parseVerifyRequest(detail: unknown): NetVerifyRequest | null {
   const { category } = record;
   if (texts === null || !isCategory(category)) return null;
   return { id: record.id as number, texts, category };
+}
+
+export function parseProgress(detail: unknown): NetProgress | null {
+  const record = parseObject(detail);
+  if (
+    record === null ||
+    !isWholeNumber(record.id, 0, Number.MAX_SAFE_INTEGER)
+  ) {
+    return null;
+  }
+  return { id: record.id as number };
 }
 
 export function parseVerdict(detail: unknown): NetVerdict | null {

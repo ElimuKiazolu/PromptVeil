@@ -12,7 +12,7 @@ import type {
   Protocol,
 } from '@/src/shared/messaging.ts';
 import { NER_OFFSCREEN_PAGE } from '@/src/shared/ner-model.ts';
-import type { NerFailure } from '@/src/shared/ner-protocol.ts';
+import type { NerErrorCode, NerFailure } from '@/src/shared/ner-protocol.ts';
 import { createNerHost, NER_IDLE_ALARM, type NerHost } from './ner-host.ts';
 import { senderSite, VAULT_SITE_TABS } from './sites.ts';
 
@@ -21,6 +21,11 @@ const FORBIDDEN: NerFailure = { status: 'error', code: 'forbidden' };
 export interface NerServiceOptions {
   /** Extension pages (besides site tabs) that may use NER, e.g. a test page. */
   readonly extensionPages?: readonly string[];
+  /**
+   * Development builds only: a failure to answer detect requests with
+   * instead of running the model (browser checks of fail-closed sends).
+   */
+  readonly forcedFailure?: () => NerErrorCode | null;
 }
 
 export function startNerService(
@@ -84,7 +89,11 @@ export function startNerService(
       devlog('ner.forbidden');
       return FORBIDDEN;
     }
-    const result = await host.detect(request.text);
+    const forced = options.forcedFailure?.() ?? null;
+    const result =
+      forced === null
+        ? await host.detect(request.texts)
+        : ({ status: 'error', code: forced } satisfies NerFailure);
     if (result.status === 'error')
       devlog('ner.failed', { reason: result.code });
     return result;

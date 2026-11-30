@@ -1,0 +1,15 @@
+# Well-known people: humans with at least 40 Wikipedia and other Wikimedia
+# sitelinks, with their English label (alias 0) and English aliases (alias 1).
+# Run on the QLever Wikidata mirror (the Wikidata query service times out).
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wikibase: <http://wikiba.se/ontology#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+SELECT ?item ?n ?alias ?name WHERE {
+  ?item wdt:P31 wd:Q5; wikibase:sitelinks ?n .
+  FILTER(?n >= 40)
+  { ?item rdfs:label ?name . FILTER(LANG(?name) = "en") BIND(0 AS ?alias) }
+  UNION
+  { ?item skos:altLabel ?name . FILTER(LANG(?name) = "en") BIND(1 AS ?alias) }
+} ORDER BY ?item ?alias ?name

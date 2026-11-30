@@ -118,7 +118,7 @@ describe('startNerDocument', () => {
     const { open, workers, doc } = setup();
     const p = open();
     expect(workers).toHaveLength(0);
-    p.send({ type: 'detect', id: 1, text: 'Dana' });
+    p.send({ type: 'detect', id: 1, texts: ['Dana'] });
     const worker = workers[0];
     expect(worker?.received).toEqual([
       {
@@ -128,7 +128,7 @@ describe('startNerDocument', () => {
         modelId: 'm',
         threads: 3,
       },
-      { type: 'detect', id: 1, text: 'Dana' },
+      { type: 'detect', id: 1, texts: ['Dana'] },
     ]);
     expect(doc.inFlight()).toBe(1);
     worker?.emit('message', { type: 'progress', loaded: true });
@@ -136,14 +136,21 @@ describe('startNerDocument', () => {
     worker?.emit('message', {
       type: 'detected',
       id: 1,
-      spans: [],
+      results: [{ spans: [] }],
       windows: 1,
       tokens: 1,
       timings,
     });
     expect(p.sent.slice(1)).toEqual([
       { type: 'progress', loaded: true },
-      { type: 'detected', id: 1, spans: [], windows: 1, tokens: 1, timings },
+      {
+        type: 'detected',
+        id: 1,
+        results: [{ spans: [] }],
+        windows: 1,
+        tokens: 1,
+        timings,
+      },
     ]);
     expect(doc.inFlight()).toBe(0);
   });
@@ -151,7 +158,7 @@ describe('startNerDocument', () => {
   it('ignores malformed requests', () => {
     const { open, workers } = setup();
     const p = open();
-    p.send({ type: 'detect', id: -1, text: 'Dana' });
+    p.send({ type: 'detect', id: -1, texts: ['Dana'] });
     p.send({ type: 'unknown', id: 1 });
     expect(workers).toHaveLength(0);
   });
@@ -159,7 +166,7 @@ describe('startNerDocument', () => {
   it('fails in-flight requests when the worker crashes and starts a new one next time', () => {
     const { open, workers } = setup();
     const p = open();
-    p.send({ type: 'detect', id: 1, text: 'Dana' });
+    p.send({ type: 'detect', id: 1, texts: ['Dana'] });
     p.send({ type: 'warm', id: 2 });
     workers[0]?.emit('error');
     expect(workers[0]?.terminated).toBe(true);

@@ -81,7 +81,12 @@ export type DevEvent =
   | 'settings.loaded'
   | 'settings.failed'
   | 'ner.forbidden'
-  | 'ner.failed';
+  | 'ner.failed'
+  | 'ner.batch'
+  | 'ner.warmed'
+  | 'ner.warm-failed'
+  | 'pipeline.kept'
+  | 'public-names.failed';
 
 export type DevReason =
   | 'editor-missing'

@@ -12,6 +12,7 @@ import { VaultError } from '@/src/core/vault/errors.ts';
 import { createVaultService } from '@/src/core/vault/service.ts';
 import { devlog } from '@/src/shared/devlog.ts';
 import { createMessenger, PROTOCOL } from '@/src/shared/messaging.ts';
+import type { NerErrorCode } from '@/src/shared/ner-protocol.ts';
 
 function reportFailure(error: unknown): void {
   devlog('vault.failed', {
@@ -46,12 +47,19 @@ export default defineBackground(() => {
     tabs: browser.tabs,
   });
 
-  // The NER development build only (wxt.config.ts): NER is not used by sends
-  // yet (P7.2), so other builds have no offscreen document or model. The
-  // mode is a build-time constant; other builds drop this branch.
-  if (import.meta.env.MODE === 'ner') {
-    startNerService(messenger, { extensionPages: ['ner-test.html'] });
-  }
+  // NER for the content scripts (offscreen document and model worker).
+  // Development builds also serve their NER test page and can be told to
+  // fail NER requests (promptveilDev.nerFail, browser checks).
+  let forcedNerFailure: NerErrorCode | null = null;
+  startNerService(
+    messenger,
+    import.meta.env.DEV
+      ? {
+          extensionPages: ['ner-test.html'],
+          forcedFailure: () => forcedNerFailure,
+        }
+      : {},
+  );
 
   const cleanUp = (): void => {
     runCleanup(deps).catch(reportFailure);
@@ -82,6 +90,10 @@ export default defineBackground(() => {
     Object.assign(globalThis, {
       promptveilDev: {
         deleteAll: () => deleteEverything(deps).then((state) => state.status),
+        /** Fails every NER request with `code` until called with null. */
+        nerFail: (code: NerErrorCode | null) => {
+          forcedNerFailure = code;
+        },
         cleanUp: () =>
           runCleanup(deps).then((result) => ({
             conversations: result.conversations.length,

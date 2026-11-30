@@ -1,8 +1,9 @@
-Open data in the stand-in word lists
+Open data in PromptVeil
 
-The names, places and street names PromptVeil uses for stand-ins come from
-the sources below. They are selected and shortened (most frequent or most
-populous first), not otherwise changed.
+The names, places and street names PromptVeil uses for stand-ins, and the
+list of well-known public people and organisations it leaves unmasked,
+come from the sources below. They are selected and shortened (most
+frequent, most populous or most notable first), not otherwise changed.
 
 Faker (https://fakerjs.dev): name, company and address lists of every
 locale. MIT License, see Faker-MIT.txt.
@@ -46,5 +47,12 @@ Wikidata (query service), Wikimedia Foundation and Wikidata contributors
 https://www.wikidata.org/
 Used for: family names of British, Brazilian and Singaporean people; given names of Brazilian and Singaporean people and of Malay and Tamil speakers; Singapore legal forms; Brazilian street types.
 Retrieved: 2026-11-20.
+Data from Wikidata (CC0).
+Licence: CC0 1.0 Universal (public domain dedication) (https://creativecommons.org/publicdomain/zero/1.0/), see CC0-1.0.txt.
+
+Wikidata (QLever mirror of the Wikidata dump), Wikimedia Foundation and Wikidata contributors; queried through QLever (University of Freiburg)
+https://www.wikidata.org/
+Used for: well-known public people (humans with at least 40 sitelinks) and organisations (at least 20 sitelinks, places excluded) that are left unmasked: English labels and aliases.
+Retrieved: 2026-11-30.
 Data from Wikidata (CC0).
 Licence: CC0 1.0 Universal (public domain dedication) (https://creativecommons.org/publicdomain/zero/1.0/), see CC0-1.0.txt.

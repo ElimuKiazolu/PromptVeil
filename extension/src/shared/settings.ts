@@ -25,6 +25,12 @@ export interface Settings {
   nerThreshold: number;
   /** Keep the city (and country) of an address unchanged in its stand-in. */
   keepCity: boolean;
+  /**
+   * Leave well-known public people and organisations unmasked (bundled
+   * list), unless the text says the person is private or the name was
+   * masked earlier in the conversation.
+   */
+  keepPublicNames: boolean;
   /** Mask private, loopback and other local IP addresses too (TR §4.2). */
   maskPrivateIps: boolean;
   riskMeter: { enabled: boolean; confirmOnHigh: boolean };
@@ -83,6 +89,7 @@ export const DEFAULT_SETTINGS = {
   },
   nerThreshold: 0.6,
   keepCity: true,
+  keepPublicNames: true,
   maskPrivateIps: false,
   riskMeter: { enabled: true, confirmOnHigh: true },
   retentionDays: 30,

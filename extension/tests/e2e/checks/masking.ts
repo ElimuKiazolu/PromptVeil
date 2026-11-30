@@ -286,11 +286,12 @@ export const maskingChecks: readonly Check[] = [
           );
         if (!m) return null;
         const [, phone = '', nino = '', cpf = '', card = '', iban = ''] = m;
-        // The prompt writes the phone with +44, so its stand-in does too.
-        const national = phone.replace(/^\+44 /, '');
+        // The prompt writes the phone nationally; the reply writes its
+        // stand-in internationally.
+        const national = phone.replace(/^0/, '');
         return {
           text: [
-            `Phone 0${national} or 0044 ${national}.`,
+            `Phone +44 ${national} or 0044 ${national}.`,
             `NI ${nino.toLowerCase()}.`,
             `CPF ${cpf.replace(/\D/g, '')}.`,
             `Card ${card.replaceAll(' ', '-')}, the card ending in ${card.slice(-4)}.`,
@@ -300,10 +301,10 @@ export const maskingChecks: readonly Check[] = [
       };
       return withReplies(h, handler, () =>
         withTabs(async (track) => {
-          // Written with +44, it reads as a UK number whatever the home
-          // region (written nationally, 07400 123456 is also a valid
-          // German number, and an en-US browser reads it as one).
-          const phone = real(`+44 ${PUBLISHED.phone.slice(1)}`);
+          // Written nationally, 07400 123456 is also a valid German number;
+          // since P7.2 an en-US browser reads it as British (the German
+          // reading is in a permissive cell), so a +44 rewrite restores.
+          const phone = real(PUBLISHED.phone);
           const nino = real(PUBLISHED.nino);
           const cpf = real(PUBLISHED.cpf);
           const card = real(PUBLISHED.card);
@@ -315,8 +316,8 @@ export const maskingChecks: readonly Check[] = [
             { newChat: true },
           );
           await tab.waitForText([
-            `0${phone.slice(4)}`,
-            `0044 ${phone.slice(4)}`,
+            `+44 ${phone.slice(1)}`,
+            `0044 ${phone.slice(1)}`,
             nino.toLowerCase(),
             cpf.replace(/\D/g, ''),
             card.replaceAll(' ', '-'),

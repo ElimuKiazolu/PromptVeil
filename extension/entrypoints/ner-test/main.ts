@@ -1,5 +1,6 @@
 /**
- * Dev-only NER test page (`npm run ner:build` only). Sends text through the
+ * NER test page (development builds only: `npm run build:devlogs`, the dev
+ * server, the browser checks). Sends text through the
  * production path (service worker → offscreen document → worker) and shows
  * what the model found: kind, score, the span's offsets and its text, plus
  * windows, tokens and timings. A benchmark button runs the fixed 50/150/300
@@ -42,7 +43,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
 async function detect(text: string): Promise<NerDetected> {
   const result = await messenger.send(
     'ner.detect',
-    { text },
+    { texts: [text] },
     { timeoutMs: REQUEST_TIMEOUT_MS },
   );
   if (!result.ok) throw new Error(`messaging: ${result.error}`);
@@ -65,7 +66,7 @@ function renderSpans(text: string, detected: NerDetected): HTMLElement {
     head.append(el('th', 'pr-3 font-medium', label));
   }
   table.append(head);
-  for (const span of detected.spans) {
+  for (const span of detected.results[0]?.spans ?? []) {
     const row = el('tr', '');
     row.append(
       el('td', 'pr-3', span.kind),
@@ -165,7 +166,7 @@ function main(): void {
     const start = performance.now();
     void detect(text)
       .then((detected) => {
-        status.textContent = `${detected.spans.length.toString()} spans · ${detected.windows.toString()} windows · ${detected.tokens.toString()} tokens · load ${detected.timings.loadMs.toFixed(0)} ms · inference ${detected.timings.inferMs.toFixed(0)} ms · round trip ${(performance.now() - start).toFixed(0)} ms`;
+        status.textContent = `${(detected.results[0]?.spans.length ?? 0).toString()} spans · ${detected.windows.toString()} windows · ${detected.tokens.toString()} tokens · load ${detected.timings.loadMs.toFixed(0)} ms · inference ${detected.timings.inferMs.toFixed(0)} ms · round trip ${(performance.now() - start).toFixed(0)} ms`;
         output.replaceChildren(renderSpans(text, detected));
       })
       .catch(fail)

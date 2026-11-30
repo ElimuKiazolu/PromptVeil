@@ -12,9 +12,11 @@
  * Results hold real values: memory only, a few entries, wiped by clear()
  * (page hidden) and dispose() (instance torn down).
  *
- * The analysis function is the extension point: rules now; the NER model
- * (P7) adds its sentence-keyed work inside the same function, so typing,
- * paste and Send share one cache and one cancellation path.
+ * The analysis function is the extension point: the rules, then the NER
+ * model's sentence-keyed work (core/detect/ner/cache.ts), so typing, paste
+ * and Send share one cache and one cancellation path. It is told whether a
+ * Send waits for the run (`need`), and `onJoin` reports a Send joining a
+ * pre-pass run, so work it queued is no longer given up for a newer draft.
  */
 import {
   createCheckpoint,
@@ -22,13 +24,20 @@ import {
   type Yielder,
 } from '../detect/schedule.ts';
 
-export type Analyse<R> = (text: string, checkpoint: Checkpoint) => Promise<R>;
+export type Analyse<R> = (
+  text: string,
+  checkpoint: Checkpoint,
+  /** True when a Send (not only a pre-pass) waits for this run. */
+  need: boolean,
+) => Promise<R>;
 
 export interface DraftAnalyzerOptions<R> {
   analyse: Analyse<R>;
   yielder: Yielder;
   /** Called by clear() and dispose(), e.g. to wipe validator caches. */
   onClear?: () => void;
+  /** A Send joined the pre-pass run for this text. */
+  onJoin?: (text: string) => void;
   /** Results kept, most recent first out last. */
   cacheSize?: number;
   sliceMs?: number;
@@ -66,6 +75,7 @@ export function createDraftAnalyzer<R>({
   analyse,
   yielder,
   onClear,
+  onJoin,
   cacheSize = DEFAULT_CACHE_SIZE,
   sliceMs,
 }: DraftAnalyzerOptions<R>): DraftAnalyzer<R> {
@@ -94,7 +104,7 @@ export function createDraftAnalyzer<R>({
       text,
       controller,
       needed,
-      promise: analyse(text, checkpoint).then(
+      promise: analyse(text, checkpoint, needed).then(
         (result) => {
           runs.delete(run);
           // A result that finished after clear() must not come back.
@@ -155,6 +165,7 @@ export function createDraftAnalyzer<R>({
       if (hit !== undefined) return Promise.resolve(hit.result);
       for (const run of runs) {
         if (run.text === text) {
+          if (!run.needed) onJoin?.(text);
           run.needed = true;
           return run.promise;
         }

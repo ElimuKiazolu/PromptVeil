@@ -16,11 +16,12 @@ const LICENCE_FILES: Readonly<Record<string, string>> = {
 
 export function creditsText(sources: Sources): string {
   const lines = [
-    'Open data in the stand-in word lists',
+    'Open data in PromptVeil',
     '',
-    'The names, places and street names PromptVeil uses for stand-ins come from',
-    'the sources below. They are selected and shortened (most frequent or most',
-    'populous first), not otherwise changed.',
+    'The names, places and street names PromptVeil uses for stand-ins, and the',
+    'list of well-known public people and organisations it leaves unmasked,',
+    'come from the sources below. They are selected and shortened (most',
+    'frequent, most populous or most notable first), not otherwise changed.',
     '',
     'Faker (https://fakerjs.dev): name, company and address lists of every',
     'locale. MIT License, see Faker-MIT.txt.',

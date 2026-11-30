@@ -44,6 +44,21 @@ describe('netForms', () => {
     expect(forms('CARD', '4111 1111 1111 1111')).toEqual(['4111111111111111']);
   });
 
+  it('covers an address as a whole, its street part and its postcode', () => {
+    // A fictional address.
+    expect(forms('ADDRESS', '12 Baker Street, London NW1 6XE')).toEqual([
+      '12bakerstreetlondonnw16xe',
+      '12bakerstreet',
+      'nw16xe',
+    ]);
+  });
+
+  it('covers whole names and organisations; short names stay out', () => {
+    expect(forms('PERSON', 'Dana Whitfield')).toEqual(['danawhitfield']);
+    expect(forms('ORG', 'Acme Logistics Ltd')).toEqual(['acmelogisticsltd']);
+    expect(forms('PERSON', 'Li Na')).toEqual([]);
+  });
+
   it(`leaves out forms shorter than ${MIN_FORM_LENGTH.toString()}`, () => {
     expect(forms('SECRET', 'pw-12')).toEqual([]);
   });

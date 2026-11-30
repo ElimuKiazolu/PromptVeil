@@ -29,3 +29,16 @@ jobs:
         run: npm run format:check
       - name: Test
         run: npm test
+      # The NER model is not in the repository: it comes from the model's
+      # GitHub release, checked against the sizes and SHA-256 pinned in
+      # scripts/models.json (cached by that file's contents).
+      - name: Cache model files
+        uses: actions/cache@v4
+        with:
+          path: extension/public/models
+          key: models-${{ hashFiles('extension/scripts/models.json') }}
+      - name: Fetch model files
+        run: npm run models:fetch
+      # Fails without the model, with more than one .wasm, or over NFR4.
+      - name: Build
+        run: npm run build

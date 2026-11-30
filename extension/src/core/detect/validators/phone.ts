@@ -33,6 +33,7 @@ import {
   mayAccept,
   type RegionIndex,
 } from './phone-regions.ts';
+import { isPermissivePhoneCell } from './phone-shares.ts';
 
 export type PhoneType = PhoneNumberType;
 
@@ -192,7 +193,12 @@ const KNOWN_TYPES: ReadonlySet<PhoneType> = new Set<PhoneType>([
  *    ("06 12 34 56 78" is how France writes it, not Afghanistan);
  * 5. the main region of the calling code (US for +1, GB for +44);
  * 6. a known number type (mobile or fixed line);
- * 7. alphabetical by region.
+ * 7. a region whose cell for the input's digit count is not permissive
+ *    (phone-shares: validity there says something), before one where most
+ *    random digit runs are valid: "07400 123456" is valid in GB and DE, but
+ *    DE@11 is permissive (79 % of random runs valid, GB@11 3 %), so it reads
+ *    as GB;
+ * 8. alphabetical by region.
  */
 function rankCandidates(
   candidates: readonly PhoneCandidate[],
@@ -201,6 +207,7 @@ function rankCandidates(
   preferredRegions: readonly CountryCode[],
 ): PhoneCandidate[] {
   const written = /\D/u.test(raw.trim()) ? groupLengths(raw) : null;
+  const digitCount = raw.replace(/\D/gu, '').length;
   const position = (
     list: readonly CountryCode[],
     country: CountryCode | null,
@@ -223,6 +230,10 @@ function rankCandidates(
       ? 0
       : 1,
     candidate.type !== null && KNOWN_TYPES.has(candidate.type) ? 0 : 1,
+    candidate.country !== null &&
+    isPermissivePhoneCell(candidate.country, digitCount)
+      ? 1
+      : 0,
   ];
   const keys = new Map(
     candidates.map((candidate) => [candidate, key(candidate)]),

@@ -106,6 +106,12 @@ export interface VaultSessionOptions {
   randomUUID: () => string;
   /** Told how each conversation load ended (diagnostics). */
   onLoaded?: (outcome: LoadOutcome) => void;
+  /**
+   * Called whenever the tab forgets the conversation's real values (another
+   * conversation, deleted values, page hidden, dispose), so caches that hold
+   * text from it (draft and NER results) are dropped too.
+   */
+  onForget?: () => void;
 }
 
 export interface VaultSession {
@@ -431,6 +437,7 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
   };
 
   const forget = (): void => {
+    options.onForget?.();
     if (byStandIn.size === 0) return;
     byStandIn.clear();
     publish();

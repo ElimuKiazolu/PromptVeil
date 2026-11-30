@@ -49,6 +49,19 @@ function pathOf(name: string): PublicPath | null {
     : null;
 }
 
+/**
+ * The bundled list of well-known public names (see
+ * core/detect/public-names.ts), read on first need.
+ */
+export async function loadPublicNames(): Promise<unknown> {
+  const response = await fetch(
+    browser.runtime.getURL('/lists/public-names.json'),
+  );
+  if (!response.ok) throw new WordListLoadError();
+  const data: unknown = await response.json();
+  return data;
+}
+
 export async function loadWordList(name: string): Promise<unknown> {
   const path = pathOf(name);
   if (path === null) throw new WordListLoadError();

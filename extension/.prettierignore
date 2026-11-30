@@ -6,3 +6,4 @@ package-lock.json
 public
 tests/fixtures/sites
 opendata/extracted/
+opendata/public-names/

@@ -25,6 +25,7 @@ import {
   NerTooLongError,
   runNer,
   type NerModel,
+  type NerSpan,
 } from '../core/detect/ner/run.ts';
 import type { NerErrorCode } from '../shared/ner-protocol.ts';
 import {
@@ -228,17 +229,25 @@ self.addEventListener('message', (event: MessageEvent<unknown>) => {
       }
       const { loaded: ready, loadMs } = await timedLoad();
       const start = performance.now();
-      const result = await runNer(data.text, ready.model, {
-        onWindow: () => {
-          post({ type: 'progress', loaded: true });
-        },
-      });
+      const results: { spans: NerSpan[] }[] = [];
+      let windows = 0;
+      let tokens = 0;
+      for (const text of data.texts) {
+        const result = await runNer(text, ready.model, {
+          onWindow: () => {
+            post({ type: 'progress', loaded: true });
+          },
+        });
+        results.push({ spans: [...result.spans] });
+        windows += result.windows;
+        tokens += result.tokens;
+      }
       post({
         type: 'detected',
         id: data.id,
-        spans: result.spans,
-        windows: result.windows,
-        tokens: result.tokens,
+        results,
+        windows,
+        tokens,
         timings: { loadMs, inferMs: performance.now() - start },
       });
     } catch (error) {

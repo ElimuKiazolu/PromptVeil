@@ -3,13 +3,13 @@
  * this extension's code in one document, but data still crosses as plain
  * messages, so each side checks shapes.
  */
-import { NER_MAX_CHARS } from '../shared/ner-constants.ts';
 import {
   isNerErrorCode,
-  isNerSpan,
+  isNerTexts,
+  isNerTextResult,
   isNerTimings,
   type NerErrorCode,
-  type NerSpanMessage,
+  type NerTextResult,
   type NerTimings,
 } from '../shared/ner-protocol.ts';
 
@@ -25,7 +25,11 @@ export interface NerWorkerInit {
 
 export type NerWorkerRequest =
   | { readonly type: 'warm'; readonly id: number }
-  | { readonly type: 'detect'; readonly id: number; readonly text: string };
+  | {
+      readonly type: 'detect';
+      readonly id: number;
+      readonly texts: readonly string[];
+    };
 
 export type NerWorkerEvent =
   | { readonly type: 'progress'; readonly loaded: boolean }
@@ -33,7 +37,7 @@ export type NerWorkerEvent =
   | {
       readonly type: 'detected';
       readonly id: number;
-      readonly spans: readonly NerSpanMessage[];
+      readonly results: readonly NerTextResult[];
       readonly windows: number;
       readonly tokens: number;
       readonly timings: NerTimings;
@@ -71,11 +75,7 @@ export function isNerWorkerInit(value: unknown): value is NerWorkerInit {
 export function isNerWorkerRequest(value: unknown): value is NerWorkerRequest {
   if (!isRecord(value) || !isId(value.id)) return false;
   if (value.type === 'warm') return true;
-  return (
-    value.type === 'detect' &&
-    typeof value.text === 'string' &&
-    value.text.length <= NER_MAX_CHARS
-  );
+  return value.type === 'detect' && isNerTexts(value.texts);
 }
 
 export function isNerWorkerEvent(value: unknown): value is NerWorkerEvent {
@@ -90,8 +90,8 @@ export function isNerWorkerEvent(value: unknown): value is NerWorkerEvent {
     case 'detected':
       return (
         isId(value.id) &&
-        Array.isArray(value.spans) &&
-        value.spans.every(isNerSpan) &&
+        Array.isArray(value.results) &&
+        value.results.every(isNerTextResult) &&
         isId(value.windows) &&
         isId(value.tokens) &&
         isNerTimings(value.timings)

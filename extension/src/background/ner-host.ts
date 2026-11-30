@@ -58,7 +58,7 @@ export interface NerHostDeps {
 }
 
 export interface NerHost {
-  detect(text: string): Promise<NerDetected | NerFailure>;
+  detect(texts: readonly string[]): Promise<NerDetected | NerFailure>;
   warm(): Promise<NerWarmed | NerFailure>;
   /** Called on the idle alarm. */
   checkIdle(): Promise<void>;
@@ -230,12 +230,15 @@ export function createNerHost(deps: NerHostDeps): NerHost {
   };
 
   return {
-    detect: async (text) => {
-      const event = await request((id) => ({ type: 'detect', id, text }));
+    detect: async (texts) => {
+      const event = await request((id) => ({ type: 'detect', id, texts }));
       if (event.type === 'detected') {
+        if (event.results.length !== texts.length) {
+          return { status: 'error', code: 'inference-failed' };
+        }
         return {
           status: 'ok',
-          spans: event.spans,
+          results: event.results,
           windows: event.windows,
           tokens: event.tokens,
           timings: event.timings,

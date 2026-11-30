@@ -17,6 +17,7 @@ function fakeRuntime(): DetectionRuntime {
     prepare: () => Promise.resolve(),
     scan: (text) => detectEmailsOnly(text),
     clear: vi.fn(),
+    rememberRewrite: vi.fn(),
     dispose: vi.fn(),
     warmUp: () => Promise.resolve(),
     normalise: (detection) => detection.value.toLowerCase(),
@@ -28,7 +29,7 @@ function fakeRuntime(): DetectionRuntime {
 
 function fakeModule(runtime: DetectionRuntime): DetectionModuleApi {
   return {
-    DETECTION_API_VERSION: 7,
+    DETECTION_API_VERSION: 8,
     createDetection: () => runtime,
   };
 }
@@ -75,6 +76,8 @@ describe('createLazyDetection', () => {
             idPacks: {},
             keepCity: true,
             maskPrivateIps: false,
+            nerThreshold: 0.6,
+            keepPublicNames: true,
           },
           { now: () => 0, yieldNow: () => Promise.resolve() },
         ),

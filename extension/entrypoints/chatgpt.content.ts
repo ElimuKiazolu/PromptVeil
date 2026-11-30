@@ -9,8 +9,9 @@ import {
   type PipelineSettings,
 } from '@/src/content/settings.ts';
 import { vaultLifecycle } from '@/src/content/vault-lifecycle.ts';
+import { createNerClient } from '@/src/content/ner-client.ts';
 import { createVaultSession } from '@/src/content/vault-session.ts';
-import { loadWordList } from '@/src/content/word-lists.ts';
+import { loadPublicNames, loadWordList } from '@/src/content/word-lists.ts';
 import {
   createUnrestoredCheck,
   type LoadOutcome,
@@ -24,7 +25,11 @@ import {
   checkUserTexts,
   type WriteCheckOptions,
 } from '@/src/core/net/write-check.ts';
-import { createPipeline, needsMasking } from '@/src/core/pipeline.ts';
+import {
+  createPipeline,
+  maskedBefore,
+  needsMasking,
+} from '@/src/core/pipeline.ts';
 import {
   regionsFromLanguages,
   type CountryCode,
@@ -87,7 +92,13 @@ export default defineContentScript({
       idPacks: from.idPacks,
       keepCity: from.keepCity,
       maskPrivateIps: from.maskPrivateIps,
+      nerThreshold: from.nerThreshold,
+      keepPublicNames: from.keepPublicNames,
     });
+    // One messenger for the vault and NER requests (both to the service
+    // worker, which checks that they come from this site's tab).
+    const messenger = createMessenger(PROTOCOL, browser.runtime);
+    const ner = createNerClient(messenger, () => performance.now());
     const detection = createLazyDetection({
       // The module is set up with the stored settings, so it waits for them.
       load: async () => {
@@ -99,6 +110,7 @@ export default defineContentScript({
           detectionConfig(current, languageRegions),
           yielder,
           loadWordList,
+          { batch: ner.batch, loadPublicNames },
         ),
     });
     settings.subscribe((next) => {
@@ -109,9 +121,13 @@ export default defineContentScript({
     // conversation's in memory while the page shows it.
     const session = createVaultSession({
       adapter,
-      messenger: createMessenger(PROTOCOL, browser.runtime),
+      messenger,
       beforePublish: (mappings) => {
         net.sync(mappings);
+      },
+      // Draft and NER results hold text of the conversation the tab leaves.
+      onForget: () => {
+        detection.current()?.clear();
       },
       randomUUID: () => crypto.randomUUID(),
       // Development builds: explain stand-ins left on screen after a load.
@@ -146,6 +162,11 @@ export default defineContentScript({
       isIssued: (value) => session.isIssued(value),
       issued: () => session.issued(),
       peek: (items) => session.peek(items),
+      // The model's results for the rewritten sentences, for the message
+      // check of the request that carries them.
+      rewritten: (original, rewrites) => {
+        detection.current()?.rememberRewrite(original, rewrites);
+      },
       entityTypes: () => current.entityTypes,
       checkpoint: () => createCheckpoint(yielder, { signal: ctx.signal }),
       clock: () => performance.now(),
@@ -156,8 +177,11 @@ export default defineContentScript({
         ambiguousDates,
         cardFallbacks,
         nextReadings,
+        kept,
       }) => {
         devlog('pipeline.timing', { count: masked, timings });
+        // Well-known public names left as written (counts only).
+        if (kept > 0) devlog('pipeline.kept', { count: kept });
         // Not masked until the Review panel (P9); counted only.
         if (possible > 0) devlog('pipeline.possible', { count: possible });
         // Day and month read in the home region's order (counts only).
@@ -182,8 +206,11 @@ export default defineContentScript({
       return {
         scan: (text) => runtime.scan(text),
         needsMasking: (found) =>
-          needsMasking(found, current.entityTypes, (value) =>
-            session.isIssued(value),
+          needsMasking(
+            found,
+            current.entityTypes,
+            (value) => session.isIssued(value),
+            (kept) => maskedBefore(kept, session.issued()),
           ),
         isMaskedType: (found) => current.entityTypes.has(found.type),
       };
@@ -257,6 +284,19 @@ export default defineContentScript({
         },
       },
     });
+
+    // The model loads when the user first focuses or types in a composer,
+    // so the first Send does not wait for it (and a visit without writing
+    // never loads it).
+    const warmNer = (event: Event): void => {
+      if (adapter.composerFor(event.target) !== null) ner.warm();
+    };
+    for (const type of ['focusin', 'input'] as const) {
+      window.addEventListener(type, warmNer, {
+        capture: true,
+        signal: ctx.signal,
+      });
+    }
 
     // At idle: load the module, then build its lookup tables in slices, so
     // neither the page's start nor the first Send pays for them.

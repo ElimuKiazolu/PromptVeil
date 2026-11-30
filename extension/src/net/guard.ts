@@ -24,8 +24,19 @@ import {
 } from './request.ts';
 import { originalFunction, wrapNetwork, type NetWindow } from './wrappers.ts';
 
-/** Longest wait for the isolated side's verdict on a write's user text. */
+/**
+ * Longest wait without a heartbeat from the isolated side while it checks a
+ * write's user text (it sends one every VERIFY_HEARTBEAT_MS while working;
+ * the model's own stall limits end a stuck check with a block there).
+ */
 export const VERIFY_TIMEOUT_MS = 10_000;
+
+/**
+ * Longest wait for a verdict however the check progresses: long texts the
+ * model has not seen (a large document card checked for the first time on
+ * the target laptop) are slow, but a request held longer is blocked.
+ */
+export const VERIFY_MAX_MS = 120_000;
 
 /** The body as the dev log describes it: json, gzip-json, binary, none, … */
 function bodyKind(body: BodyContent, write: WriteDescription): string {
@@ -110,6 +121,7 @@ export function installNetGuard(
     setTimer(handler, ms) {
       Reflect.apply(setTimer, win, [handler, ms]);
     },
+    now: () => now.call(win.performance),
   });
 
   /**
@@ -163,11 +175,10 @@ export function installNetGuard(
     write: WriteDescription,
   ): Promise<boolean> => {
     const started = now.call(win.performance);
-    const outcome = await channel.verify(
-      write.user,
-      write.surface,
-      VERIFY_TIMEOUT_MS,
-    );
+    const outcome = await channel.verify(write.user, write.surface, {
+      stallMs: VERIFY_TIMEOUT_MS,
+      maxMs: VERIFY_MAX_MS,
+    });
     const ms = now.call(win.performance) - started;
     channel.report({ event: 'net.verified', ms, block: outcome.block });
     if (outcome.block) {

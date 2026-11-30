@@ -6,10 +6,13 @@
  *   npm run opendata:fetch               download and verify
  *   npm run opendata:fetch -- --update   download, then record the new
  *                                         checksums, sizes and dates
+ *   … -- --only <source id>               only that source's files
  *
  * Wikidata files are query results: the count queries are in
  * opendata/queries/, and each "labelsOf" file is the labels query
- * (queries/labels.rq) for the name items of its count result. A source that
+ * (queries/labels.rq) for the name items of its count result; "qlever"
+ * files are queries run on the QLever Wikidata mirror (same data, CC0), for
+ * queries the Wikidata query service cannot finish. A source that
  * changes (GeoNames is updated daily, Wikidata continuously) fails the check
  * until refreshed with --update and reviewed.
  */
@@ -27,6 +30,8 @@ import {
 const USER_AGENT =
   'PromptVeil-wordlists/1.0 (development build script; no runtime use)';
 const update = process.argv.includes('--update');
+const onlyIndex = process.argv.indexOf('--only');
+const only = onlyIndex === -1 ? null : (process.argv[onlyIndex + 1] ?? null);
 const today = new Date().toISOString().slice(0, 10);
 
 const sha256 = (bytes: Uint8Array): string =>
@@ -74,6 +79,18 @@ function sparql(query: string): Promise<Buffer> {
   });
 }
 
+/** A query on the QLever Wikidata mirror, as tab-separated values. */
+function qlever(query: string): Promise<Buffer> {
+  const body = new URLSearchParams({ query }).toString();
+  return download('https://qlever.dev/api/wikidata', {
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'text/tab-separated-values',
+    },
+    body,
+  });
+}
+
 /** The labels query for the name items of a count result. */
 function labelsQuery(countResult: Buffer): string {
   const parsed = JSON.parse(countResult.toString('utf8')) as {
@@ -109,6 +126,9 @@ async function bytesOf(
   if (file.query !== undefined) {
     return sparql(readFileSync(join(OPENDATA, 'queries', file.query), 'utf8'));
   }
+  if (file.qlever !== undefined) {
+    return qlever(readFileSync(join(OPENDATA, 'queries', file.qlever), 'utf8'));
+  }
   if (file.labelsOf !== undefined) {
     return sparql(labelsQuery(readFileSync(join(dir, file.labelsOf))));
   }
@@ -118,6 +138,7 @@ async function bytesOf(
 const sources = readSources();
 let failures = 0;
 for (const source of sources.sources) {
+  if (only !== null && source.id !== only) continue;
   const dir = join(RAW, source.id);
   mkdirSync(dir, { recursive: true });
   for (const file of source.files) {

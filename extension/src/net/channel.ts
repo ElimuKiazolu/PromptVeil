@@ -5,6 +5,7 @@ import {
   isValidKey,
   netChannelEvent,
   parseAddition,
+  parseProgress,
   parseVerdict,
   type NetAddition,
   type NetCategory,
@@ -26,12 +27,13 @@ export interface MainChannel {
   report(report: NetReport): void;
   /**
    * Asks the isolated side whether the user's text may be sent. Blocks
-   * without an answer within `timeoutMs`, or before the handshake.
+   * before the handshake, when no heartbeat (or verdict) comes for
+   * `stallMs`, or without a verdict within `maxMs`.
    */
   verify(
     texts: readonly string[],
     category: NetCategory,
-    timeoutMs: number,
+    limits: { stallMs: number; maxMs: number },
   ): Promise<VerifyOutcome>;
 }
 
@@ -40,6 +42,14 @@ export interface MainChannelHandlers {
   onAdd(addition: NetAddition): void;
   /** Captured before page scripts run, so the page cannot stop a timeout. */
   setTimer(handler: () => void, ms: number): void;
+  /** Monotonic ms clock, captured likewise. */
+  now(): number;
+}
+
+interface Waiting {
+  readonly settle: (outcome: VerifyOutcome) => void;
+  /** When the last heartbeat (or the request) was seen. */
+  last: number;
 }
 
 /**
@@ -63,7 +73,7 @@ export function startMainChannel(
 
   let key: string | null = null;
   let nextId = 0;
-  const pending = new Map<number, (outcome: VerifyOutcome) => void>();
+  const pending = new Map<number, Waiting>();
 
   const onAdd = (event: Event): void => {
     if (!(event instanceof CustomEventCtor)) return;
@@ -75,9 +85,16 @@ export function startMainChannel(
     if (!(event instanceof CustomEventCtor)) return;
     const verdict = parseVerdict(event.detail);
     if (!verdict) return;
-    const settle = pending.get(verdict.id);
+    const waiting = pending.get(verdict.id);
     pending.delete(verdict.id);
-    settle?.({ block: verdict.block, possible: verdict.possible });
+    waiting?.settle({ block: verdict.block, possible: verdict.possible });
+  };
+
+  const onProgress = (event: Event): void => {
+    if (!(event instanceof CustomEventCtor)) return;
+    const progress = parseProgress(event.detail);
+    const waiting = progress === null ? undefined : pending.get(progress.id);
+    if (waiting !== undefined) waiting.last = handlers.now();
   };
 
   const onOffer = (event: Event): void => {
@@ -89,6 +106,7 @@ export function startMainChannel(
     removeListener.call(doc, NET_KEY_OFFER, onOffer);
     addListener.call(doc, netChannelEvent(offered, 'add'), onAdd);
     addListener.call(doc, netChannelEvent(offered, 'verdict'), onVerdict);
+    addListener.call(doc, netChannelEvent(offered, 'progress'), onProgress);
     handlers.onKey(offered);
     dispatch.call(doc, new CustomEventCtor(netChannelEvent(offered, 'ready')));
   };
@@ -109,15 +127,29 @@ export function startMainChannel(
         }),
       );
     },
-    verify(texts, category, timeoutMs) {
+    verify(texts, category, { stallMs, maxMs }) {
       if (key === null) return Promise.resolve(NO_ANSWER);
       const id = nextId;
       nextId += 1;
+      const started = handlers.now();
       const answer = new Promise<VerifyOutcome>((resolve) => {
-        pending.set(id, resolve);
-        handlers.setTimer(() => {
-          if (pending.delete(id)) resolve(NO_ANSWER);
-        }, timeoutMs);
+        const waiting: Waiting = { settle: resolve, last: started };
+        pending.set(id, waiting);
+        const check = (): void => {
+          if (pending.get(id) !== waiting) return;
+          const now = handlers.now();
+          const stalled = now - waiting.last >= stallMs;
+          if (stalled || now - started >= maxMs) {
+            pending.delete(id);
+            resolve(NO_ANSWER);
+            return;
+          }
+          handlers.setTimer(
+            check,
+            Math.min(stallMs - (now - waiting.last), maxMs - (now - started)),
+          );
+        };
+        handlers.setTimer(check, Math.min(stallMs, maxMs));
       });
       dispatch.call(
         doc,

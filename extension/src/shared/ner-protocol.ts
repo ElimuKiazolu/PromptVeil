@@ -2,8 +2,9 @@
  * NER messages.
  *
  * Runtime messages (content script or the dev test page → service worker):
- * - `ner.detect {text}` → spans (offsets, kind, score) or a failure code.
- *   The reply never repeats the text.
+ * - `ner.detect {texts}` → for each text its spans (offsets, kind, score),
+ *   or a failure code. The texts are sentences (core/detect/ner/units.ts);
+ *   the reply never repeats them.
  * - `ner.warm {}` → the model is loaded (or why not).
  *
  * The service worker relays requests to the offscreen document over a port
@@ -13,7 +14,12 @@
  * `NerPortEvent` (offscreen → service worker).
  */
 import type { ProtocolSpec } from './messaging.ts';
-import { NER_KINDS, NER_MAX_CHARS, type NerKind } from './ner-constants.ts';
+import {
+  NER_KINDS,
+  NER_MAX_CHARS,
+  NER_MAX_TEXTS,
+  type NerKind,
+} from './ner-constants.ts';
 
 export const NER_PORT = 'promptveil-ner';
 
@@ -22,7 +28,7 @@ export const NER_ERROR_CODES = [
   'unavailable',
   /** The sender may not use NER. */
   'forbidden',
-  /** The text is longer than NER_MAX_CHARS. */
+  /** The texts are longer than NER_MAX_CHARS together, or too many. */
   'too-long',
   /** The offscreen document could not be created or reached. */
   'offscreen-failed',
@@ -56,9 +62,15 @@ export interface NerTimings {
   readonly inferMs: number;
 }
 
+/** The spans of one text of a request (offsets in that text). */
+export interface NerTextResult {
+  readonly spans: readonly NerSpanMessage[];
+}
+
 export interface NerDetected {
   readonly status: 'ok';
-  readonly spans: readonly NerSpanMessage[];
+  /** One per text, in order. */
+  readonly results: readonly NerTextResult[];
   readonly windows: number;
   readonly tokens: number;
   readonly timings: NerTimings;
@@ -78,7 +90,7 @@ export interface NerWarmed {
 
 export interface NerProtocol {
   'ner.detect': {
-    request: { text: string };
+    request: { texts: readonly string[] };
     response: NerDetected | NerFailure;
   };
   'ner.warm': {
@@ -132,12 +144,31 @@ export function isNerTimings(value: unknown): value is NerTimings {
   );
 }
 
+export function isNerTextResult(value: unknown): value is NerTextResult {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.spans) &&
+    value.spans.every(isNerSpan)
+  );
+}
+
+/** Texts one request may carry: at most NER_MAX_TEXTS, NER_MAX_CHARS together. */
+export function isNerTexts(value: unknown): value is readonly string[] {
+  if (!Array.isArray(value) || value.length > NER_MAX_TEXTS) return false;
+  let chars = 0;
+  for (const text of value as unknown[]) {
+    if (typeof text !== 'string') return false;
+    chars += text.length;
+  }
+  return chars <= NER_MAX_CHARS;
+}
+
 export function isNerDetected(value: unknown): value is NerDetected {
   return (
     isRecord(value) &&
     value.status === 'ok' &&
-    Array.isArray(value.spans) &&
-    value.spans.every(isNerSpan) &&
+    Array.isArray(value.results) &&
+    value.results.every(isNerTextResult) &&
     isCount(value.windows) &&
     isCount(value.tokens) &&
     isNerTimings(value.timings)
@@ -157,10 +188,8 @@ function isWarmed(value: unknown): value is NerWarmed {
 
 export const NER_PROTOCOL: ProtocolSpec<NerProtocol> = {
   'ner.detect': {
-    request: (value): value is { text: string } =>
-      isRecord(value) &&
-      typeof value.text === 'string' &&
-      value.text.length <= NER_MAX_CHARS,
+    request: (value): value is { texts: readonly string[] } =>
+      isRecord(value) && isNerTexts(value.texts),
     response: (value): value is NerDetected | NerFailure =>
       isNerDetected(value) || isFailure(value),
   },
@@ -175,7 +204,11 @@ export const NER_PROTOCOL: ProtocolSpec<NerProtocol> = {
 /** Service worker → offscreen document. */
 export type NerPortRequest =
   | { readonly type: 'warm'; readonly id: number }
-  | { readonly type: 'detect'; readonly id: number; readonly text: string };
+  | {
+      readonly type: 'detect';
+      readonly id: number;
+      readonly texts: readonly string[];
+    };
 
 /** Offscreen document → service worker. */
 export type NerPortEvent =
@@ -195,7 +228,7 @@ export type NerPortEvent =
   | {
       readonly type: 'detected';
       readonly id: number;
-      readonly spans: readonly NerSpanMessage[];
+      readonly results: readonly NerTextResult[];
       readonly windows: number;
       readonly tokens: number;
       readonly timings: NerTimings;
@@ -209,11 +242,7 @@ export type NerPortEvent =
 export function isNerPortRequest(value: unknown): value is NerPortRequest {
   if (!isRecord(value) || !isCount(value.id)) return false;
   if (value.type === 'warm') return true;
-  return (
-    value.type === 'detect' &&
-    typeof value.text === 'string' &&
-    value.text.length <= NER_MAX_CHARS
-  );
+  return value.type === 'detect' && isNerTexts(value.texts);
 }
 
 export function isNerPortEvent(value: unknown): value is NerPortEvent {
@@ -232,8 +261,8 @@ export function isNerPortEvent(value: unknown): value is NerPortEvent {
     case 'detected':
       return (
         isCount(value.id) &&
-        Array.isArray(value.spans) &&
-        value.spans.every(isNerSpan) &&
+        Array.isArray(value.results) &&
+        value.results.every(isNerTextResult) &&
         isCount(value.windows) &&
         isCount(value.tokens) &&
         isNerTimings(value.timings)

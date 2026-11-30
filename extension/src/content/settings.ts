@@ -21,6 +21,10 @@ export interface PipelineSettings {
   readonly keepCity: boolean;
   /** Private and other local IP addresses are masked too. */
   readonly maskPrivateIps: boolean;
+  /** NER spans scoring at least this are confirmed (TR-N6). */
+  readonly nerThreshold: number;
+  /** Well-known public names stay unmasked. */
+  readonly keepPublicNames: boolean;
 }
 
 const KEYS = [
@@ -29,6 +33,8 @@ const KEYS = [
   'homeRegions',
   'keepCity',
   'maskPrivateIps',
+  'nerThreshold',
+  'keepPublicNames',
 ] as const;
 
 export interface SettingsStorageLike {
@@ -94,6 +100,16 @@ export function parsePipelineSettings(
       typeof stored.maskPrivateIps === 'boolean'
         ? stored.maskPrivateIps
         : DEFAULT_SETTINGS.maskPrivateIps,
+    nerThreshold:
+      typeof stored.nerThreshold === 'number' &&
+      stored.nerThreshold >= 0 &&
+      stored.nerThreshold <= 1
+        ? stored.nerThreshold
+        : DEFAULT_SETTINGS.nerThreshold,
+    keepPublicNames:
+      typeof stored.keepPublicNames === 'boolean'
+        ? stored.keepPublicNames
+        : DEFAULT_SETTINGS.keepPublicNames,
   };
 }
 

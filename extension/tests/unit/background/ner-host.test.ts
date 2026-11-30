@@ -143,27 +143,27 @@ const TIMINGS = { loadMs: 12, inferMs: 34 };
 describe('createNerHost', () => {
   it('creates the document once, relays a request and returns its spans', async () => {
     const { host, doc, last } = setup();
-    const pending = host.detect('Dana');
+    const pending = host.detect(['Dana']);
     await flush();
     expect(doc.created).toBe(1);
-    expect(doc.requests).toEqual([{ type: 'detect', id: 1, text: 'Dana' }]);
+    expect(doc.requests).toEqual([{ type: 'detect', id: 1, texts: ['Dana'] }]);
     last()?.emit({
       type: 'detected',
       id: 1,
-      spans: [SPAN],
+      results: [{ spans: [SPAN] }],
       windows: 1,
       tokens: 1,
       timings: TIMINGS,
     });
     expect(await pending).toEqual({
       status: 'ok',
-      spans: [SPAN],
+      results: [{ spans: [SPAN] }],
       windows: 1,
       tokens: 1,
       timings: TIMINGS,
     });
     // A second request reuses the document and the port.
-    const second = host.detect('Li');
+    const second = host.detect(['Li']);
     await flush();
     expect(doc.created).toBe(1);
     expect(doc.ports).toHaveLength(1);
@@ -187,7 +187,7 @@ describe('createNerHost', () => {
   it('retries the connection while the new document starts, then fails', async () => {
     const { host, doc, clock, last } = setup();
     doc.listening = false;
-    const pending = host.detect('Dana');
+    const pending = host.detect(['Dana']);
     await clock.advance(500);
     expect(doc.ports.length).toBeGreaterThan(2);
     doc.listening = true;
@@ -195,7 +195,7 @@ describe('createNerHost', () => {
     last()?.emit({
       type: 'detected',
       id: 1,
-      spans: [],
+      results: [{ spans: [] }],
       windows: 1,
       tokens: 1,
       timings: TIMINGS,
@@ -204,14 +204,14 @@ describe('createNerHost', () => {
 
     const failing = setup();
     failing.doc.listening = false;
-    const never = failing.host.detect('Dana');
+    const never = failing.host.detect(['Dana']);
     await failing.clock.advance(NER_OFFSCREEN_START_MS + 1000);
     expect(await never).toEqual({ status: 'error', code: 'offscreen-failed' });
   });
 
   it('waits as long as the worker makes progress, and times out when it stalls', async () => {
     const { host, doc, clock, last } = setup();
-    const pending = host.detect('long text');
+    const pending = host.detect(['long text']);
     await flush();
     // Loading: the long limit applies.
     await clock.advance(NER_LOAD_STALL_MS - 1000);
@@ -229,8 +229,8 @@ describe('createNerHost', () => {
 
   it('fails pending requests when the document goes away', async () => {
     const { host, last } = setup();
-    const a = host.detect('Dana');
-    const b = host.detect('Li');
+    const a = host.detect(['Dana']);
+    const b = host.detect(['Li']);
     await flush();
     last()?.drop();
     expect(await a).toEqual({ status: 'error', code: 'port-lost' });
@@ -239,12 +239,12 @@ describe('createNerHost', () => {
 
   it('ignores events for unknown requests and malformed events', async () => {
     const { host, last } = setup();
-    const pending = host.detect('Dana');
+    const pending = host.detect(['Dana']);
     await flush();
     last()?.emit({
       type: 'detected',
       id: 99,
-      spans: [],
+      results: [{ spans: [] }],
       windows: 0,
       tokens: 0,
       timings: TIMINGS,
@@ -256,13 +256,13 @@ describe('createNerHost', () => {
 
   it('closes the document after idle time with no supported tab open', async () => {
     const { host, doc, clock, alarms, last } = setup({ tabs: false });
-    const pending = host.detect('Dana');
+    const pending = host.detect(['Dana']);
     await flush();
     expect(alarms.started).toBe(1);
     last()?.emit({
       type: 'detected',
       id: 1,
-      spans: [],
+      results: [{ spans: [] }],
       windows: 1,
       tokens: 1,
       timings: TIMINGS,
@@ -278,12 +278,12 @@ describe('createNerHost', () => {
 
   it('keeps the document while a supported tab is open', async () => {
     const { host, doc, clock, last } = setup({ tabs: true });
-    const pending = host.detect('Dana');
+    const pending = host.detect(['Dana']);
     await flush();
     last()?.emit({
       type: 'detected',
       id: 1,
-      spans: [],
+      results: [{ spans: [] }],
       windows: 1,
       tokens: 1,
       timings: TIMINGS,

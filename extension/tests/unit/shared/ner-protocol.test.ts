@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NER_MAX_CHARS } from '@/src/shared/ner-constants.ts';
+import { NER_MAX_CHARS, NER_MAX_TEXTS } from '@/src/shared/ner-constants.ts';
 import {
   isNerPortEvent,
   isNerPortRequest,
@@ -18,11 +18,26 @@ describe('NER runtime messages', () => {
   const detect = NER_PROTOCOL['ner.detect'];
   const warm = NER_PROTOCOL['ner.warm'];
 
-  it('accepts text up to the limit and nothing else', () => {
-    expect(detect.request({ text: 'Dana' })).toBe(true);
-    expect(detect.request({ text: 'a'.repeat(NER_MAX_CHARS) })).toBe(true);
-    expect(detect.request({ text: 'a'.repeat(NER_MAX_CHARS + 1) })).toBe(false);
-    expect(detect.request({ text: 3 })).toBe(false);
+  it('accepts texts up to the limits and nothing else', () => {
+    expect(detect.request({ texts: ['Dana'] })).toBe(true);
+    expect(detect.request({ texts: [] })).toBe(true);
+    expect(detect.request({ texts: ['a'.repeat(NER_MAX_CHARS)] })).toBe(true);
+    // The limit is on all texts together.
+    expect(
+      detect.request({
+        texts: [
+          'a'.repeat(NER_MAX_CHARS / 2),
+          'a'.repeat(NER_MAX_CHARS / 2 + 1),
+        ],
+      }),
+    ).toBe(false);
+    expect(
+      detect.request({
+        texts: Array.from({ length: NER_MAX_TEXTS + 1 }, () => 'a'),
+      }),
+    ).toBe(false);
+    expect(detect.request({ texts: [3] })).toBe(false);
+    expect(detect.request({ text: 'Dana' })).toBe(false);
     expect(warm.request({})).toBe(true);
     expect(warm.request({ x: 1 })).toBe(false);
   });
@@ -31,7 +46,7 @@ describe('NER runtime messages', () => {
     expect(
       detect.response({
         status: 'ok',
-        spans: [SPAN],
+        results: [{ spans: [SPAN] }],
         windows: 1,
         tokens: 2,
         timings: TIMINGS,
@@ -40,7 +55,7 @@ describe('NER runtime messages', () => {
     expect(
       detect.response({
         status: 'ok',
-        spans: [{ ...SPAN, end: 0 }],
+        results: [{ spans: [{ ...SPAN, end: 0 }] }],
         windows: 1,
         tokens: 2,
         timings: TIMINGS,
@@ -49,7 +64,7 @@ describe('NER runtime messages', () => {
     expect(
       detect.response({
         status: 'ok',
-        spans: [{ ...SPAN, kind: 'date' }],
+        results: [{ spans: [{ ...SPAN, kind: 'date' }] }],
         windows: 1,
         tokens: 2,
         timings: TIMINGS,
@@ -58,7 +73,7 @@ describe('NER runtime messages', () => {
     expect(
       detect.response({
         status: 'ok',
-        spans: [{ ...SPAN, score: 1.5 }],
+        results: [{ spans: [{ ...SPAN, score: 1.5 }] }],
         windows: 1,
         tokens: 2,
         timings: TIMINGS,
@@ -87,11 +102,14 @@ describe('NER runtime messages', () => {
 
 describe('NER port and worker messages', () => {
   it('checks port requests and events', () => {
-    expect(isNerPortRequest({ type: 'detect', id: 1, text: 'Dana' })).toBe(
+    expect(isNerPortRequest({ type: 'detect', id: 1, texts: ['Dana'] })).toBe(
       true,
     );
+    expect(isNerPortRequest({ type: 'detect', id: 1, text: 'Dana' })).toBe(
+      false,
+    );
     expect(isNerPortRequest({ type: 'warm', id: 1 })).toBe(true);
-    expect(isNerPortRequest({ type: 'detect', id: 1.5, text: 'Dana' })).toBe(
+    expect(isNerPortRequest({ type: 'detect', id: 1.5, texts: ['Dana'] })).toBe(
       false,
     );
     expect(
@@ -102,7 +120,7 @@ describe('NER port and worker messages', () => {
       isNerPortEvent({
         type: 'detected',
         id: 1,
-        spans: [SPAN],
+        results: [{ spans: [SPAN] }],
         windows: 1,
         tokens: 1,
         timings: TIMINGS,
