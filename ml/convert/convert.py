@@ -1,7 +1,8 @@
 """Converts dslim/distilbert-NER (Apache-2.0) to an int8 ONNX model for the
 extension: ONNX export with Optimum, dynamic int8 quantisation with ONNX
-Runtime, a parity check of the int8 model against the fp32 export, and a
-manifest of the release files (sizes and SHA-256).
+Runtime, a parity report of the int8 model against the fp32 export, and a
+manifest of the release files (sizes and SHA-256). The accuracy gate for a
+release is eval_conll.py (entity F1 on CoNLL-2003, int8 against fp32).
 
 Export and quantisation only; nothing is trained. Run from this folder:
 
@@ -34,11 +35,10 @@ BASE_MODEL = "dslim/distilbert-NER"
 BASE_REVISION = "dfa2838a127384aabb82ed7719e16dab84c42a2a"
 # The opset the earlier, working q8 model used in ONNX Runtime Web.
 OPSET = 14
-# Parity gate (see parity()): the extension masks spans scoring at least
-# this (TR-N6); int8 must not change any word label fp32 is this sure of.
+# Parity report (see parity()): the extension masks spans scoring at least
+# this (TR-N6); the report counts word labels fp32 is this sure of that int8
+# changes.
 CONFIDENCE_THRESHOLD = 0.6
-# And the share of tokens whose int8 label equals the fp32 label.
-MIN_TOKEN_AGREEMENT = 0.98
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "out"
@@ -136,12 +136,13 @@ def softmax(logits: np.ndarray) -> np.ndarray:
 
 
 def parity(fp32: Path, int8: Path) -> dict[str, object]:
-    """int8 against fp32 on the parity texts.
+    """int8 against fp32 on the parity texts (fictional sentences).
 
-    Gate: no word (its first piece, which decides the word's label in the
-    extension) whose fp32 label scores at least the masking threshold may get
-    another label, and token agreement stays at least MIN_TOKEN_AGREEMENT.
-    Differences below the threshold are "possible" detections either way.
+    A quick report, not the release gate: label agreement per token and per
+    word (its first piece, which decides the word's label in the extension),
+    and the words whose fp32 label scores at least the masking threshold but
+    whose int8 label differs. Thirteen sentences are too few to accept or
+    reject a model; eval_conll.py measures entity F1 on CoNLL-2003 for that.
     """
     texts = json.loads((HERE / "parity_texts.json").read_text("utf-8"))
     tokenizer = AutoTokenizer.from_pretrained(SOURCE)
@@ -180,7 +181,6 @@ def parity(fp32: Path, int8: Path) -> dict[str, object]:
         "confident_word_changes": confident_changed,
         "entity_starts": entities,
         "max_probability_difference": round(max_diff, 4),
-        "passed": confident_changed == 0 and agreement >= MIN_TOKEN_AGREEMENT,
     }
 
 
@@ -209,8 +209,6 @@ def main() -> None:
     int8 = quantise(fp32)
     check = parity(fp32, int8)
     print(json.dumps({"parity": check}, indent=2))
-    if not check["passed"]:
-        raise SystemExit("int8 model differs from the fp32 export beyond the gate")
     manifest = {
         "base_model": BASE_MODEL,
         "base_revision": BASE_REVISION,

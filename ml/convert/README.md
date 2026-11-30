@@ -20,11 +20,25 @@ torch from the PyTorch index). The script:
    against PyTorch);
 3. quantises it with ONNX Runtime: MatMul weights int8 per output channel,
    then the embedding tables uint8 (`out/stage/`);
-4. compares int8 with fp32 on `parity_texts.json` (fictional sentences) and
-   stops if the gate in `parity()` fails;
+4. reports how int8 agrees with fp32 on `parity_texts.json` (fictional
+   sentences);
 5. assembles `out/release/` (exactly the release files: model, config,
    tokenizer, `LICENSE`, `NOTICE`, `MODEL_CARD.md`) and `out/manifest.json`
    (sizes and SHA-256).
+
+## Accuracy gate
+
+`eval_conll.py` measures entity-level precision, recall and F1 of the fp32
+export and the int8 model on CoNLL-2003 English (conlleval / seqeval default
+scoring) and fails when int8 loses more than 0.5 F1 points on the test set:
+
+```sh
+.venv/Scripts/python eval_conll.py --data <folder with test.txt> --split test
+```
+
+CoNLL-2003 is used for evaluation only and is never committed or shipped;
+keep it outside the repository or under `out/`. Its source and terms are in
+`release/MODEL_CARD.md`.
 
 `out/` is not committed. The release files go to the GitHub release
 `ner-interim-1`; `npm run models:fetch` in `extension/` downloads and checks
