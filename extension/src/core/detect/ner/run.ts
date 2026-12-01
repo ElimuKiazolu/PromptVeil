@@ -7,20 +7,20 @@
  * (Transformers.js) and in tests (fakes). Every failure throws; the caller
  * blocks rather than send text whose names were not checked.
  */
-import { alignTokens, type TokenSpan } from './align';
+import { alignTokens, type TokenSpan } from './align.ts';
 import {
   decodeEntities,
   type DecodedEntity,
   type TokenPrediction,
-} from './decode';
-import type { NerKind, ParsedLabel } from './labels';
-import { NER_MAX_CHARS } from '../../../shared/ner-constants';
-import { sentenceBoundaries } from './sentences';
+} from './decode.ts';
+import type { NerKind, ParsedLabel } from './labels.ts';
+import { NER_MAX_CHARS } from '../../../shared/ner-constants.ts';
+import { sentenceBoundaries } from './sentences.ts';
 import {
   DEFAULT_WINDOW_OPTIONS,
   planWindows,
   type WindowOptions,
-} from './windows';
+} from './windows.ts';
 
 export interface NerModel {
   readonly labels: readonly ParsedLabel[];

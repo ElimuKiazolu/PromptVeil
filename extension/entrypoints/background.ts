@@ -51,12 +51,14 @@ export default defineBackground(() => {
   // Development builds also serve their NER test page and can be told to
   // fail NER requests (promptveilDev.nerFail, browser checks).
   let forcedNerFailure: NerErrorCode | null = null;
-  startNerService(
+  let nerThreads: number | null = null;
+  const ner = startNerService(
     messenger,
     import.meta.env.DEV
       ? {
           extensionPages: ['ner-test.html'],
           forcedFailure: () => forcedNerFailure,
+          threads: () => nerThreads,
         }
       : {},
   );
@@ -93,6 +95,14 @@ export default defineBackground(() => {
         /** Fails every NER request with `code` until called with null. */
         nerFail: (code: NerErrorCode | null) => {
           forcedNerFailure = code;
+        },
+        /**
+         * Restarts NER with `threads` threads (null: the normal rule), for
+         * the target-device measurements.
+         */
+        nerThreads: async (threads: number | null) => {
+          nerThreads = threads;
+          await ner.close();
         },
         cleanUp: () =>
           runCleanup(deps).then((result) => ({

@@ -11,7 +11,7 @@
  * context from each other, which gives them `contextTokens` of overlap.
  * Windows never start or end inside a word (a "##" piece).
  */
-import type { TokenSpan } from './align';
+import type { TokenSpan } from './align.ts';
 
 export interface NerWindow {
   /** Token indexes [start, end) fed to the model. */

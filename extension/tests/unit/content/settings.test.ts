@@ -49,12 +49,12 @@ describe('parsePipelineSettings', () => {
   });
 
   it('reads the NER threshold (0–1) and the public-name switch', () => {
-    expect(DEFAULT_PIPELINE_SETTINGS.nerThreshold).toBe(0.6);
+    expect(DEFAULT_PIPELINE_SETTINGS.nerThreshold).toBe(0.4);
     expect(DEFAULT_PIPELINE_SETTINGS.keepPublicNames).toBe(true);
     expect(parsePipelineSettings({ nerThreshold: 0.8 }).nerThreshold).toBe(0.8);
-    expect(parsePipelineSettings({ nerThreshold: 1.5 }).nerThreshold).toBe(0.6);
+    expect(parsePipelineSettings({ nerThreshold: 1.5 }).nerThreshold).toBe(0.4);
     expect(parsePipelineSettings({ nerThreshold: '0.7' }).nerThreshold).toBe(
-      0.6,
+      0.4,
     );
     expect(
       parsePipelineSettings({ keepPublicNames: false }).keepPublicNames,

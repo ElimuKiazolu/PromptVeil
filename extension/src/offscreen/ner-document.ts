@@ -165,12 +165,21 @@ export function startNerDocument(deps: NerDocumentDeps): NerDocument {
  * Threads for ONNX Runtime: one less than the CPU threads (the page and the
  * browser keep one), at most 4, and 1 without cross-origin isolation
  * (SharedArrayBuffer is needed for more). Provisional until the Celeron run.
+ * `requested` (development builds' thread comparisons) replaces the rule,
+ * up to the CPU threads, still 1 without isolation.
  */
 export function nerThreads(
   hardwareConcurrency: number,
   isolated: boolean,
+  requested: number | null = null,
 ): number {
   if (!isolated) return 1;
+  if (requested !== null) {
+    const cores = Number.isFinite(hardwareConcurrency)
+      ? Math.floor(hardwareConcurrency)
+      : 1;
+    return Math.min(Math.max(1, cores), Math.max(1, Math.floor(requested)));
+  }
   const cores = Number.isFinite(hardwareConcurrency)
     ? Math.floor(hardwareConcurrency)
     : 1;

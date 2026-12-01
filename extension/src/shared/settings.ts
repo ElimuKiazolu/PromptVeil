@@ -87,7 +87,7 @@ export const DEFAULT_SETTINGS = {
     FR: true,
     DE: true,
   },
-  nerThreshold: 0.6,
+  nerThreshold: 0.4,
   keepCity: true,
   keepPublicNames: true,
   maskPrivateIps: false,

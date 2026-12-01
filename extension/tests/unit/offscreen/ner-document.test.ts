@@ -222,4 +222,11 @@ describe('nerThreads', () => {
     expect(nerThreads(16, false)).toBe(1);
     expect(nerThreads(Number.NaN, true)).toBe(1);
   });
+
+  it('takes a requested count (measurements) up to the CPU threads, still 1 without isolation', () => {
+    expect(nerThreads(4, true, 2)).toBe(2);
+    expect(nerThreads(4, true, 4)).toBe(4);
+    expect(nerThreads(4, true, 8)).toBe(4);
+    expect(nerThreads(4, false, 3)).toBe(1);
+  });
 });

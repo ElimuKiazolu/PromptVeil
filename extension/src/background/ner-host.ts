@@ -62,6 +62,8 @@ export interface NerHost {
   warm(): Promise<NerWarmed | NerFailure>;
   /** Called on the idle alarm. */
   checkIdle(): Promise<void>;
+  /** Closes the document now (its requests fail with port-lost). */
+  close(): Promise<void>;
 }
 
 type Settled = Extract<
@@ -264,6 +266,7 @@ export function createNerHost(deps: NerHostDeps): NerHost {
         code: event.type === 'failed' ? event.code : 'port-lost',
       };
     },
+    close,
     checkIdle: async () => {
       if (!(await deps.hasDocument())) {
         deps.stopIdleAlarm();

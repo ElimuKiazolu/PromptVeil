@@ -10,8 +10,8 @@
  *   after a short word ("J.", "Jr.", "Ltd."), which belongs to it.
  * - The score is the mean of the words' probabilities.
  */
-import { isPunctuation, type TokenSpan } from './align';
-import type { NerKind, ParsedLabel } from './labels';
+import { isPunctuation, type TokenSpan } from './align.ts';
+import type { NerKind, ParsedLabel } from './labels.ts';
 
 export interface TokenPrediction {
   /** Index into the model's label list. */

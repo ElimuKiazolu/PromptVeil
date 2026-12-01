@@ -87,7 +87,7 @@ describe('DEFAULT_SETTINGS', () => {
       pausedUntil: null,
       mode: 'review',
       homeRegions: [],
-      nerThreshold: 0.6,
+      nerThreshold: 0.4,
       keepCity: true,
       retentionDays: 30,
       restoreTooltips: true,

@@ -26,6 +26,8 @@ export interface NerServiceOptions {
    * instead of running the model (browser checks of fail-closed sends).
    */
   readonly forcedFailure?: () => NerErrorCode | null;
+  /** Development builds only: the thread count new documents use. */
+  readonly threads?: () => number | null;
 }
 
 export function startNerService(
@@ -42,13 +44,21 @@ export function startNerService(
     hasDocument: async () => {
       const contexts = await browser.runtime.getContexts({
         contextTypes: ['OFFSCREEN_DOCUMENT'],
-        documentUrls: [pageUrl],
       });
-      return contexts.length > 0;
+      return contexts.some(
+        (context) =>
+          context.documentUrl === pageUrl ||
+          context.documentUrl?.startsWith(`${pageUrl}?`) === true,
+      );
     },
     createDocument: () =>
       browser.offscreen.createDocument({
-        url: pageUrl,
+        url: (() => {
+          const threads = options.threads?.() ?? null;
+          return threads === null
+            ? pageUrl
+            : `${pageUrl}?threads=${threads.toString()}`;
+        })(),
         reasons: ['WORKERS'],
         justification: 'Runs the on-device model that finds names in prompts.',
       }),

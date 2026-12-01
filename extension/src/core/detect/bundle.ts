@@ -14,7 +14,7 @@ import type { Detection, EntityType } from '../../shared/entities.ts';
 import { createDraftAnalyzer } from '../draft/analyzer.ts';
 import { NER_MAX_BATCH_CHARS } from '../../shared/ner-constants.ts';
 import { createNerCache, type NerBatch, type NerCache } from './ner/cache.ts';
-import { mergeNer } from './ner/merge.ts';
+import { mergeNer, type RuleLabels } from './ner/merge.ts';
 import { nerUnits } from './ner/units.ts';
 import type { NerSpan } from './ner/run.ts';
 import { normaliseReal } from './normal-form.ts';
@@ -78,23 +78,23 @@ export interface Rewrite {
   readonly text: string;
 }
 
-let ruleLabels: ReadonlySet<string> | null = null;
+let ruleLabels: RuleLabels | null = null;
 
 /**
  * The rules' context words, and each word of a phrase ("ni" of "ni
  * number"): labels of values ("NI", "CPF", "IBAN"), which the model may read
  * as organisations and which are never names. Built on first use.
  */
-function labelsOfRules(): ReadonlySet<string> {
-  ruleLabels ??= new Set(
-    [...GLOBAL_RULES, ...COUNTRY_PACKS.flatMap((pack) => pack.rules)].flatMap(
-      (rule) =>
-        (rule.context?.words ?? []).flatMap((phrase) => [
-          phrase,
-          ...phrase.split(' '),
-        ]),
-    ),
-  );
+function labelsOfRules(): RuleLabels {
+  if (ruleLabels !== null) return ruleLabels;
+  const phrases = [
+    ...GLOBAL_RULES,
+    ...COUNTRY_PACKS.flatMap((pack) => pack.rules),
+  ].flatMap((rule) => rule.context?.words ?? []);
+  ruleLabels = {
+    words: new Set(phrases.flatMap((phrase) => [phrase, ...phrase.split(' ')])),
+    phrases: [...new Set(phrases.filter((phrase) => phrase.includes(' ')))],
+  };
   return ruleLabels;
 }
 

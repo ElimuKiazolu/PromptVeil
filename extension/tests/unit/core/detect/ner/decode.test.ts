@@ -71,9 +71,11 @@ describe('labels', () => {
     expect(entityTypeOf('misc')).toBeNull();
   });
 
-  it('uses the TR-N6 threshold of 0.6', () => {
-    expect(nerStatus(0.6)).toBe('confirmed');
-    expect(nerStatus(0.5999)).toBe('possible');
+  it('uses the calibrated threshold (0.40) and possible band (from 0.30)', () => {
+    expect(nerStatus(0.4)).toBe('confirmed');
+    expect(nerStatus(0.3999)).toBe('possible');
+    expect(nerStatus(0.3)).toBe('possible');
+    expect(nerStatus(0.2999)).toBeNull();
   });
 });
 

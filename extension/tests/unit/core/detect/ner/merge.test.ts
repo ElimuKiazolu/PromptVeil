@@ -66,6 +66,20 @@ describe('mergeNer', () => {
     ]);
   });
 
+  it('drops spans below the possible band', () => {
+    const text = 'Dana Whitfield met Ola Brennan.';
+    const found = mergeNer(
+      text,
+      [],
+      [
+        span(text, 'Dana Whitfield', 'person', 0.35),
+        span(text, 'Ola Brennan', 'person', 0.29),
+      ],
+      { threshold: 0.4, entityTypes: ALL, publicNames: null },
+    );
+    expect(summary(found)).toEqual(['PERSON:possible:Dana Whitfield']);
+  });
+
   it('lets rules win: a span overlapping a rule finding is dropped', () => {
     const text = 'Write to dana.whitfield@example.com today.';
     const found = mergeNer(
@@ -99,25 +113,56 @@ describe('mergeNer', () => {
     ]);
   });
 
-  it('drops a name or organisation that is only a label of a rule value', () => {
+  const LABELS = {
+    words: new Set(['ni', 'ni number', 'number', 'cpf', 'union', 'unionpay']),
+    phrases: ['ni number'],
+  };
+
+  it('drops a label word used as a label: next to a rule value, or in a longer phrase', () => {
     // The model reads "NI" in "NI number" as an organisation.
-    const text = 'NI number AB 12 34 56 C, CPF too, for Dana Whitfield.';
+    const text = 'NI number AB 12 34 56 C and my CPF 390.533.447-05.';
+    const nino = {
+      ...emailRule(text, 'AB 12 34 56 C'),
+      type: 'NATIONAL_ID' as const,
+    };
+    const cpf = {
+      ...emailRule(text, '390.533.447-05'),
+      type: 'NATIONAL_ID' as const,
+    };
+    const found = mergeNer(
+      text,
+      [nino, cpf],
+      [span(text, 'NI', 'organisation'), span(text, 'CPF', 'organisation')],
+      { threshold: 0.4, entityTypes: ALL, publicNames: null, labels: LABELS },
+    );
+    expect(found.map((d) => d.type)).toEqual(['NATIONAL_ID', 'NATIONAL_ID']);
+    // The phrase alone, with no value after it, still reads as a label.
+    const phrase = 'Where do I find my NI number?';
+    expect(
+      mergeNer(phrase, [], [span(phrase, 'NI', 'organisation')], {
+        threshold: 0.4,
+        entityTypes: ALL,
+        publicNames: null,
+        labels: LABELS,
+      }),
+    ).toEqual([]);
+  });
+
+  it('keeps a label word used as a name: "I work at Union, a charity in Leeds"', () => {
+    const text = 'I work at Union, a charity in Leeds, with Dana Whitfield.';
     const found = mergeNer(
       text,
       [],
       [
-        span(text, 'NI', 'organisation'),
-        span(text, 'CPF', 'organisation'),
+        span(text, 'Union', 'organisation'),
         span(text, 'Dana Whitfield', 'person'),
       ],
-      {
-        threshold: 0.6,
-        entityTypes: ALL,
-        publicNames: null,
-        labels: new Set(['ni', 'ni number', 'cpf']),
-      },
+      { threshold: 0.4, entityTypes: ALL, publicNames: null, labels: LABELS },
     );
-    expect(summary(found)).toEqual(['PERSON:confirmed:Dana Whitfield']);
+    expect(summary(found)).toEqual([
+      'ORG:confirmed:Union',
+      'PERSON:confirmed:Dana Whitfield',
+    ]);
   });
 
   it('detects only the types switched on, and never MISC', () => {

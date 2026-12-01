@@ -10,6 +10,8 @@ import { nerThreads, startNerDocument } from './ner-document.ts';
 const root = browser.runtime.getURL('/');
 const inExtension = (path: string): string => new URL(path, root).href;
 const isolated = self.crossOriginIsolated;
+// Set only by development builds' service worker (thread comparisons).
+const requested = Number(new URL(location.href).searchParams.get('threads'));
 
 startNerDocument({
   runtime: {
@@ -23,7 +25,11 @@ startNerDocument({
     modelBase: inExtension('models/'),
     wasmBase: inExtension('ort/'),
     modelId: NER_MODEL_ID,
-    threads: nerThreads(navigator.hardwareConcurrency, isolated),
+    threads: nerThreads(
+      navigator.hardwareConcurrency,
+      isolated,
+      Number.isInteger(requested) && requested > 0 ? requested : null,
+    ),
   },
   crossOriginIsolated: isolated,
 });

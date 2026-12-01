@@ -34,7 +34,9 @@
     "generate:street-words": "node scripts/generate-street-words.ts && prettier --write src/core/addresses/street-words.generated.ts",
     "build:devlogs": "node scripts/build-devlogs.ts",
     "opendata:public-names": "node scripts/opendata/public-names.ts",
-    "generate:public-names": "node scripts/generate-public-names.ts"
+    "generate:public-names": "node scripts/generate-public-names.ts",
+    "measure:target": "node scripts/measure-target.ts",
+    "calibrate:ner": "node scripts/calibrate-ner.ts"
   },
   "dependencies": {
     "@fontsource/instrument-sans": "5.3.0",

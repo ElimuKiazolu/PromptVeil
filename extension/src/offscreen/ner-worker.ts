@@ -14,13 +14,11 @@ import {
   AutoModelForTokenClassification,
   AutoTokenizer,
   env,
-  Tensor,
   type PreTrainedModel,
   type PreTrainedTokenizer,
 } from '@huggingface/transformers';
 import { NerAlignmentError } from '../core/detect/ner/align.ts';
-import type { TokenPrediction } from '../core/detect/ner/decode.ts';
-import { NerLabelError, parseLabels } from '../core/detect/ner/labels.ts';
+import { NerLabelError } from '../core/detect/ner/labels.ts';
 import {
   NerTooLongError,
   runNer,
@@ -28,6 +26,7 @@ import {
   type NerSpan,
 } from '../core/detect/ner/run.ts';
 import type { NerErrorCode } from '../shared/ner-protocol.ts';
+import { createNerModel, NerLoadError } from './ner-model.ts';
 import {
   isNerWorkerInit,
   isNerWorkerRequest,
@@ -39,14 +38,6 @@ const post = (event: NerWorkerEvent): void => {
   self.postMessage(event);
 };
 
-class NerLoadError extends Error {
-  override readonly name = 'NerLoadError';
-}
-
-class NerInferenceError extends Error {
-  override readonly name = 'NerInferenceError';
-}
-
 function errorCode(error: unknown): NerErrorCode {
   if (error instanceof NerLoadError || error instanceof NerLabelError)
     return 'load-failed';
@@ -57,31 +48,6 @@ function errorCode(error: unknown): NerErrorCode {
 
 interface Loaded {
   readonly model: NerModel;
-}
-
-function labelList(model: PreTrainedModel): string[] {
-  const id2label: unknown = Reflect.get(model.config, 'id2label');
-  if (typeof id2label !== 'object' || id2label === null) {
-    throw new NerLoadError('model has no labels');
-  }
-  const entries = Object.entries(id2label);
-  const labels: string[] = [];
-  for (const [index, label] of entries) {
-    const i = Number(index);
-    if (!Number.isInteger(i) || i < 0 || typeof label !== 'string') {
-      throw new NerLoadError('model labels are malformed');
-    }
-    labels[i] = label;
-  }
-  if (labels.length !== entries.length)
-    throw new NerLoadError('model labels have gaps');
-  return labels;
-}
-
-function tokenId(tokenizer: PreTrainedTokenizer, token: string): number {
-  const id: unknown = tokenizer.convert_tokens_to_ids(token);
-  if (typeof id !== 'number') throw new NerLoadError('special token missing');
-  return id;
 }
 
 async function load(init: NerWorkerInit): Promise<Loaded> {
@@ -111,80 +77,7 @@ async function load(init: NerWorkerInit): Promise<Loaded> {
   } catch (error) {
     throw new NerLoadError(error instanceof Error ? error.name : 'load failed');
   }
-  const labels = parseLabels(labelList(model));
-  const cls = tokenId(tokenizer, '[CLS]');
-  const sep = tokenId(tokenizer, '[SEP]');
-
-  const classify = async (
-    pieces: readonly string[],
-  ): Promise<TokenPrediction[]> => {
-    const ids: unknown = tokenizer.convert_tokens_to_ids([...pieces]);
-    if (
-      !Array.isArray(ids) ||
-      ids.length !== pieces.length ||
-      !ids.every((id) => typeof id === 'number')
-    ) {
-      throw new NerInferenceError('token ids missing');
-    }
-    const all = [cls, ...ids, sep];
-    const inputIds = new Tensor(
-      'int64',
-      BigInt64Array.from(all, (id) => BigInt(id)),
-      [1, all.length],
-    );
-    const attention = new Tensor(
-      'int64',
-      new BigInt64Array(all.length).fill(1n),
-      [1, all.length],
-    );
-    const output: unknown = await model({
-      input_ids: inputIds,
-      attention_mask: attention,
-    });
-    const logits: unknown =
-      typeof output === 'object' && output !== null
-        ? Reflect.get(output, 'logits')
-        : null;
-    if (!(logits instanceof Tensor) || logits.dims.length !== 3) {
-      throw new NerInferenceError('no logits');
-    }
-    const [, length, width] = logits.dims;
-    const data = logits.data;
-    if (
-      length !== all.length ||
-      width !== labels.length ||
-      !(data instanceof Float32Array)
-    ) {
-      throw new NerInferenceError('unexpected logits shape');
-    }
-    const predictions: TokenPrediction[] = [];
-    // Rows 1 … n: the pieces (row 0 is [CLS], the last row [SEP]).
-    for (let row = 1; row <= pieces.length; row += 1) {
-      const offset = row * width;
-      let best = 0;
-      let max = -Infinity;
-      for (let c = 0; c < width; c += 1) {
-        const value = data[offset + c] ?? -Infinity;
-        if (value > max) {
-          max = value;
-          best = c;
-        }
-      }
-      let sum = 0;
-      for (let c = 0; c < width; c += 1)
-        sum += Math.exp((data[offset + c] ?? -Infinity) - max);
-      predictions.push({ label: best, score: 1 / sum });
-    }
-    return predictions;
-  };
-
-  return {
-    model: {
-      labels,
-      tokenize: (text) => tokenizer.tokenize(text),
-      classify,
-    },
-  };
+  return { model: createNerModel(tokenizer, model) };
 }
 
 let init: NerWorkerInit | null = null;
