@@ -75,7 +75,7 @@ describe('entity types', () => {
     };
     expect(detection.subtype).toBe('UK_NINO');
     expectTypeOf<Detection['source']>().toEqualTypeOf<
-      'rule' | 'ner' | 'custom' | 'manual'
+      'rule' | 'ner' | 'dictionary' | 'carried' | 'custom' | 'manual'
     >();
   });
 });

@@ -138,12 +138,10 @@ describe('checkUserTexts', () => {
     const { check } = checker();
     // A date of birth needs its birth word, here in the paragraph before it
     // (the P5.4 spec example).
-    expect(await check(['Date of birth:\n\n14/07/1986'])).toEqual({
-      block: true,
-      possible: 0,
-      items: [{ type: 'DOB', subtype: null, count: 1 }],
-      values: ['14/07/1986'],
-    });
+    const result = await check(['Date of birth:\n\n14/07/1986']);
+    expect(result.block).toBe(true);
+    expect(result.items).toEqual([{ type: 'DOB', subtype: null, count: 1 }]);
+    expect(result.values.map((found) => found.value)).toEqual(['14/07/1986']);
     expect(await check(['Meeting 14/07/1986'])).toEqual({
       block: false,
       possible: 0,

@@ -48,9 +48,10 @@ export type NoticeTone = 'warning' | 'error';
 /**
  * found: values the detector (or the email check) found in the user's text.
  * earlier: values the user masked earlier in this chat (types only).
+ * elsewhere: values the user masked in another chat of this tab.
  * unchecked: the write could not be checked (no types known).
  */
-export type NoticeReason = 'found' | 'earlier' | 'unchecked';
+export type NoticeReason = 'found' | 'earlier' | 'elsewhere' | 'unchecked';
 
 /** One kind of value and how many of it. */
 export interface NoticeItem {
@@ -170,7 +171,9 @@ export function noticeText(
   const list =
     reason === 'earlier'
       ? `${listed} you protected earlier in this chat`
-      : listed;
+      : reason === 'elsewhere'
+        ? `${listed} you protected in another chat in this tab`
+        : listed;
   if (surface === 'card' && state === 'warning') {
     return {
       title: 'Personal data in this card',
@@ -187,7 +190,7 @@ export function noticeText(
       return {
         title: TITLES.message,
         body:
-          reason === 'earlier'
+          reason === 'earlier' || reason === 'elsewhere'
             ? `It has ${list}. Nothing was sent.`
             : `It has ${list} that ${total(items) === 1 ? "wasn't" : "weren't"} replaced by a stand-in. Nothing was sent.`,
       };

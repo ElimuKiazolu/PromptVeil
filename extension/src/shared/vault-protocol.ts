@@ -126,6 +126,9 @@ export interface LoadedMapping {
   /** The real value's normal form (the request safety net needs it). */
   normalised: string;
   type: EntityType;
+  /** The value's format and country (it is masked again in later chats). */
+  subtype: EntitySubtype | null;
+  country: CountryCode | null;
   /** Stand-in-side forms (a PERSON stand-in's name parts). */
   variants: string[];
   locale: string | null;
@@ -359,6 +362,9 @@ function isLoadedMapping(value: unknown): value is LoadedMapping {
     typeof value.real === 'string' &&
     typeof value.normalised === 'string' &&
     isEntityType(value.type) &&
+    (value.subtype === null || isEntitySubtype(value.subtype)) &&
+    (value.country === null ||
+      (typeof value.country === 'string' && isCountryCode(value.country))) &&
     isVariants(value.variants) &&
     isLocale(value.locale) &&
     isParent(value.parent)

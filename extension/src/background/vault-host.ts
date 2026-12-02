@@ -200,6 +200,8 @@ export function registerVaultHandlers({
             real: entry.real,
             normalised: entry.normalised,
             type: entry.type,
+            subtype: entry.subtype,
+            country: entry.country,
             variants: [...entry.variants],
             locale: entry.locale,
             parent:

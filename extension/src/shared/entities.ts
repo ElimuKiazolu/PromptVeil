@@ -71,7 +71,8 @@ export function isEntitySubtype(value: unknown): value is EntitySubtype {
   );
 }
 
-export type DetectionSource = 'rule' | 'ner' | 'custom' | 'manual';
+export type DetectionSource =
+  'rule' | 'ner' | 'dictionary' | 'carried' | 'custom' | 'manual';
 
 /**
  * confirmed: masked automatically. possible: the kind of value is unclear

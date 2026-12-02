@@ -53,7 +53,8 @@ import {
 } from '@/src/shared/conversation-id.ts';
 import { devlog, type DevReason } from '@/src/shared/devlog.ts';
 import type { Messenger, Protocol } from '@/src/shared/messaging.ts';
-import type { EntityType } from '@/src/shared/entities.ts';
+import type { CountryCode } from '@/src/shared/country.ts';
+import type { EntitySubtype, EntityType } from '@/src/shared/entities.ts';
 import {
   MAX_MASK_ITEMS,
   MAX_VARIANTS,
@@ -107,6 +108,13 @@ export interface VaultSessionOptions {
   /** Told how each conversation load ended (diagnostics). */
   onLoaded?: (outcome: LoadOutcome) => void;
   /**
+   * Told every value the tab holds (loaded or just masked), so values masked
+   * in one chat can be masked again in the page's later chats (carry-over).
+   */
+  onHold?: (value: HeldValue) => void;
+  /** Told when the vault deleted values of this page's chats (or all). */
+  onDropped?: () => void;
+  /**
    * Called whenever the tab forgets the conversation's real values (another
    * conversation, deleted values, page hidden, dispose), so caches that hold
    * text from it (draft and NER results) are dropped too.
@@ -148,6 +156,14 @@ export interface VaultSession {
   state(): SessionState;
   /** Forgets everything and refuses further work. */
   dispose(): void;
+}
+
+/** A real value the tab holds, with what it takes to mask it again. */
+export interface HeldValue {
+  readonly type: EntityType;
+  readonly subtype: EntitySubtype | null;
+  readonly country: CountryCode | null;
+  readonly real: string;
 }
 
 /** Legacy Bitcoin addresses: Base58, where the case is part of the value. */
@@ -411,9 +427,11 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
     type: EntityType,
     normalised: string,
     parts: readonly string[],
+    kind: Pick<HeldValue, 'subtype' | 'country'>,
   ): boolean => {
     const key = standIn.toLowerCase();
     if (byStandIn.has(key)) return false;
+    options.onHold?.({ type, real, ...kind });
     byStandIn.set(key, {
       type,
       real,
@@ -486,6 +504,7 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
             mapping.type,
             mapping.normalised,
             mapping.variants,
+            mapping,
           )
         ) {
           added += 1;
@@ -704,6 +723,7 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
             item.type === 'PERSON'
               ? nameParts(standIn.value)
               : standIn.variants,
+            item,
           )
         ) {
           added = true;
@@ -776,6 +796,7 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
     status = 'empty';
     failed = 0;
     forget();
+    options.onDropped?.();
     devlog('session.dropped');
   };
 

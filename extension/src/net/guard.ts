@@ -78,6 +78,7 @@ export function installNetGuard(
   const standIns = new Set<string>();
   const rollingByLength = new Map<number, Set<number>>();
   const formHashes = new Set<string>();
+  const messageExempt = new Set<string>();
   let matcher: FormMatcher | null = null;
   const setTimer = originalFunction(win, 'setTimeout');
   const now = originalFunction(win.performance, 'now');
@@ -88,6 +89,7 @@ export function installNetGuard(
     isStandIn: isSpikeStandIn,
     rollingByLength,
     formHashes,
+    messageExempt,
     get matcher() {
       return matcher;
     },
@@ -113,6 +115,7 @@ export function installNetGuard(
       for (const s of addition.standIns) {
         standIns.add(normaliseValue('email', s));
       }
+      for (const hash of addition.messageExempt) messageExempt.add(hash);
       // Confirms delivery, so a live test can tell whether tier 2 is armed.
       if (import.meta.env.DEV) {
         channel.report({ event: 'net.added', count: formHashes.size });
@@ -228,6 +231,7 @@ export function installNetGuard(
           user: write === null || write.skipped ? null : write.user,
         },
         knowledge,
+        category === 'message',
       );
       if (verdict.block) {
         if (write !== null)

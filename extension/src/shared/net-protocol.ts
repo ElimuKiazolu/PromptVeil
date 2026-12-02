@@ -62,6 +62,13 @@ export interface NetAddition {
   forms: NetForm[];
   /** Email stand-ins issued in this tab (not secret: they are what is sent). */
   standIns: string[];
+  /**
+   * Keyed hashes of forms tier 2 does not check on message requests: public
+   * names masked in one chat because of their context, decided per chat (the
+   * isolated side's message check covers them, knowing the conversation).
+   * Every other request still checks them. Only ever grows.
+   */
+  messageExempt: string[];
 }
 
 /** User text the net asks the isolated side to verify. */
@@ -144,7 +151,16 @@ export function parseAddition(detail: unknown): NetAddition | null {
     return null;
   }
   if (!forms.every(isNetForm)) return null;
-  return { forms, standIns };
+  const exempt =
+    record.messageExempt === undefined ? [] : stringArray(record.messageExempt);
+  if (
+    exempt === null ||
+    exempt.length > MAX_ITEMS ||
+    !exempt.every((hash) => HASH_PATTERN.test(hash))
+  ) {
+    return null;
+  }
+  return { forms, standIns, messageExempt: exempt };
 }
 
 export function parseVerifyRequest(detail: unknown): NetVerifyRequest | null {

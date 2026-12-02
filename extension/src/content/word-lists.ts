@@ -62,6 +62,16 @@ export async function loadPublicNames(): Promise<unknown> {
   return data;
 }
 
+/** The bundled common-word lists (carry-over's single-word guard). */
+export async function loadCommonWords(): Promise<unknown> {
+  const response = await fetch(
+    browser.runtime.getURL('/lists/common-words.json'),
+  );
+  if (!response.ok) throw new WordListLoadError();
+  const data: unknown = await response.json();
+  return data;
+}
+
 export async function loadWordList(name: string): Promise<unknown> {
   const path = pathOf(name);
   if (path === null) throw new WordListLoadError();

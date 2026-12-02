@@ -106,9 +106,10 @@ export function installInterceptor({
       try {
         masked = await transform(original);
       } catch (error) {
-        throw new SendAbort(
-          error instanceof SendAbort ? error.reason : 'transform-failed',
-        );
+        if (error instanceof SendAbort) throw error;
+        // Names the cause in dev logs (error names only), then blocks.
+        devlog('transform.failed', { error });
+        throw new SendAbort('transform-failed');
       }
       if (composer.readPrompt() !== original) {
         throw new SendAbort('prompt-changed');

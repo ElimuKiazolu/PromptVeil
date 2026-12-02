@@ -24,12 +24,14 @@ function fakeRuntime(): DetectionRuntime {
     loadWords: () => Promise.resolve(),
     standIn: () => null,
     configure: vi.fn(),
+    carried: (_text, _values, detections) => Promise.resolve([...detections]),
+    publicValues: (values) => Promise.resolve(values.map(() => false)),
   };
 }
 
 function fakeModule(runtime: DetectionRuntime): DetectionModuleApi {
   return {
-    DETECTION_API_VERSION: 8,
+    DETECTION_API_VERSION: 9,
     createDetection: () => runtime,
   };
 }
@@ -196,6 +198,8 @@ describe('a Send before detection is ready', () => {
     onVerdict: () => undefined,
     onReport: () => undefined,
     valueOfForm: () => null,
+    exemptFromMessages: () => undefined,
+    isCurrentForm: () => true,
     hashForm: (form: string) => form,
   };
 

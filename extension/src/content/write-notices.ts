@@ -77,7 +77,10 @@ function editableText(
 
 export interface WriteNoticesOptions {
   readonly adapter: SiteAdapter;
-  readonly net: Pick<NetBridge, 'onReport' | 'onVerdict' | 'valueOfForm'>;
+  readonly net: Pick<
+    NetBridge,
+    'onReport' | 'onVerdict' | 'valueOfForm' | 'isCurrentForm'
+  >;
   /** Builds the layer; called once, with the dismiss handler. */
   readonly createLayer: (onDismiss: (key: string) => void) => NoticeLayer;
   /** The values in a card's text that a write would be stopped for. */
@@ -267,9 +270,12 @@ export function startWriteNotices(options: WriteNoticesOptions): void {
         return;
       case 'masked': {
         const items = itemsOfForms(report.forms);
+        // "Earlier in this chat" only when every value found belongs to
+        // the chat shown now.
+        const here = report.forms.every((form) => net.isCurrentForm(form));
         blocked(
           report.category,
-          items.length > 0 ? 'earlier' : 'unchecked',
+          items.length === 0 ? 'unchecked' : here ? 'earlier' : 'elsewhere',
           items,
           report.forms,
         );

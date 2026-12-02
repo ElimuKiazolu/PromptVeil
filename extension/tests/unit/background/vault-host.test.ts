@@ -341,6 +341,8 @@ describe('vault requests', () => {
             real: DANA.value,
             normalised: DANA.normalised,
             type: 'EMAIL',
+            subtype: null,
+            country: null,
             variants: [],
             locale: null,
             parent: null,

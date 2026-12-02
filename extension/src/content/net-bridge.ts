@@ -113,6 +113,19 @@ export interface NetBridge {
    */
   sync(mappings: readonly StandInMapping[]): void;
   /**
+   * Tells the net not to check these mappings' forms on message requests
+   * (public names masked in one chat because of their context; the message
+   * check decides them per conversation). Every other request still checks
+   * them.
+   */
+  exemptFromMessages(mappings: readonly StandInMapping[]): void;
+  /**
+   * True when a keyed form hash belongs to a value of the conversation shown
+   * now (the last mappings synced), false for one masked in another chat of
+   * this page.
+   */
+  isCurrentForm(hash: string): boolean;
+  /**
    * Answers the net's verify requests for the user's text in first-party
    * writes sent with fetch. Until a verifier is set, every such request is
    * blocked.
@@ -152,6 +165,9 @@ export function startNetBridge(doc: Document = document): NetBridge {
   const waiting: (() => void)[] = [];
   const synced = new Set<string>();
   const ownerByHash = new Map<string, FormOwner>();
+  /** Form hashes of the mappings in the last sync (the current chat's). */
+  let currentHashes = new Set<string>();
+  const exempted = new Set<string>();
   const verdictListeners: VerdictListener[] = [];
   const reportListeners: ((report: NetReport) => void)[] = [];
 
@@ -163,7 +179,17 @@ export function startNetBridge(doc: Document = document): NetBridge {
     },
     sync(mappings) {
       if (!ready) return;
-      const addition: NetAddition = { forms: [], standIns: [] };
+      const addition: NetAddition = {
+        forms: [],
+        standIns: [],
+        messageExempt: [],
+      };
+      // Sync always receives the conversation's whole mapping list.
+      currentHashes = new Set(
+        mappings.flatMap((mapping) =>
+          formsOf(mapping).map((form) => hash(form)),
+        ),
+      );
       for (const mapping of mappings) {
         if (synced.has(mapping.standIn)) continue;
         synced.add(mapping.standIn);
@@ -196,6 +222,25 @@ export function startNetBridge(doc: Document = document): NetBridge {
       );
       devlog('net.synced', { count: addition.forms.length });
     },
+    exemptFromMessages(mappings) {
+      if (!ready) return;
+      const hashes = mappings
+        .flatMap((mapping) => formsOf(mapping).map((form) => hash(form)))
+        .filter((formHash) => !exempted.has(formHash));
+      if (hashes.length === 0) return;
+      for (const formHash of hashes) exempted.add(formHash);
+      const addition: NetAddition = {
+        forms: [],
+        standIns: [],
+        messageExempt: hashes,
+      };
+      doc.dispatchEvent(
+        new CustomEvent(netChannelEvent(key, 'add'), {
+          detail: JSON.stringify(addition),
+        }),
+      );
+    },
+    isCurrentForm: (formHash) => currentHashes.has(formHash),
     setVerifier(next) {
       verifier = next;
     },

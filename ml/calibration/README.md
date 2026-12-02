@@ -17,3 +17,19 @@ one sentence at a time) on two sets:
 Scoring is entity level (exact span and type), plus overlap recall (a value
 partly masked) and stray precision (only spans over no real name or
 organisation count as wrong). The threshold rule is stated in `results.md`.
+
+## Hybrid name detection (P7.4)
+
+`names-results.md` and `names-results.json` are written by
+`npm run measure:names` (`extension/scripts/measure-names.ts`): PERSON recall
+of the model alone and of the model with the name lists
+(`extension/src/core/detect/names/`) on fictional prompts in Chinese,
+Japanese, Korean, Arabic, Russian, Turkish and lower-case English (with and
+without a cue), and the name lists' false positives on CoNLL-2003 (as written
+and lower-cased) and on Tatoeba sentences.
+
+Tatoeba sentences (https://tatoeba.org, CC BY 2.0 FR) are for evaluation
+only: `python -I ml/calibration/fetch_tatoeba.py` downloads the per-language
+exports listed with their SHA-256 in `tatoeba-sources.json` into `tatoeba/`
+(gitignored) and keeps the first 5,000 sentences per language. Exports change
+weekly; `--update` records new checksums after review.

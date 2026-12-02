@@ -110,6 +110,8 @@ export interface NetKnowledge {
    */
   readonly rollingByLength: ReadonlyMap<number, ReadonlySet<number>>;
   readonly formHashes: ReadonlySet<string>;
+  /** Form hashes not checked on message requests (see NetAddition). */
+  readonly messageExempt: ReadonlySet<string>;
   readonly matcher: FormMatcher | null;
 }
 
@@ -166,16 +168,19 @@ export function compactForms(text: string): string[] {
 export function violatesTier2(
   texts: readonly string[],
   knowledge: NetKnowledge,
+  ignore: ReadonlySet<string> = EMPTY,
 ): boolean {
   const { matcher } = knowledge;
   if (!matcher || knowledge.formHashes.size === 0) return false;
   for (const text of texts) {
     for (const compact of compactForms(text)) {
-      if (scanCompact(compact, knowledge, matcher, null)) return true;
+      if (scanCompact(compact, knowledge, matcher, null, ignore)) return true;
     }
   }
   return false;
 }
+
+const EMPTY: ReadonlySet<string> = new Set<string>();
 
 /**
  * The keyed hashes of every masked-value form in the texts (at most
@@ -184,13 +189,16 @@ export function violatesTier2(
 function tier2Forms(
   texts: readonly string[],
   knowledge: NetKnowledge,
+  ignore: ReadonlySet<string>,
 ): string[] {
   const { matcher } = knowledge;
   const found = new Set<string>();
   if (!matcher) return [];
   for (const text of texts) {
     for (const compact of compactForms(text)) {
-      if (scanCompact(compact, knowledge, matcher, found)) return [...found];
+      if (scanCompact(compact, knowledge, matcher, found, ignore)) {
+        return [...found];
+      }
     }
   }
   return [...found];
@@ -205,11 +213,12 @@ function scanCompact(
   knowledge: NetKnowledge,
   matcher: FormMatcher,
   collect: Set<string> | null,
+  ignore: ReadonlySet<string>,
 ): boolean {
   for (const [length, values] of knowledge.rollingByLength) {
     const found = matcher.rolling.scan(compact, length, values, (start) => {
       const hash = matcher.hash(compact.slice(start, start + length));
-      if (!knowledge.formHashes.has(hash)) return false;
+      if (!knowledge.formHashes.has(hash) || ignore.has(hash)) return false;
       if (collect === null) return true;
       collect.add(hash);
       return collect.size >= MAX_BLOCKED_FORMS;
@@ -233,6 +242,8 @@ export interface CheckedTexts {
 export function decideRequest(
   texts: CheckedTexts,
   knowledge: NetKnowledge,
+  /** True for the site's message requests (sends, edits, regenerations). */
+  message = false,
 ): NetVerdict {
   if (texts.user && violatesTier1(texts.user, knowledge)) {
     const emails = tier1Emails(texts.user, knowledge, false);
@@ -244,8 +255,13 @@ export function decideRequest(
     }
     return { block: true, tier: 1, emails: emails.size, forms: [...forms] };
   }
-  if (violatesTier2(texts.all, knowledge)) {
-    return { block: true, tier: 2, forms: tier2Forms(texts.all, knowledge) };
+  const ignore = message ? knowledge.messageExempt : EMPTY;
+  if (violatesTier2(texts.all, knowledge, ignore)) {
+    return {
+      block: true,
+      tier: 2,
+      forms: tier2Forms(texts.all, knowledge, ignore),
+    };
   }
   return ALLOW;
 }

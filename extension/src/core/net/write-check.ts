@@ -61,10 +61,10 @@ export interface WriteCheckResult {
   /** The blocking values by kind, each distinct value once (for notices). */
   readonly items: readonly NoticeItem[];
   /**
-   * The blocking values themselves, each once, in memory only: the caller
-   * turns them into keyed hashes and drops them.
+   * The blocking detections, each value once, in memory only: the caller
+   * turns them into the keyed hashes of their net forms and drops them.
    */
-  readonly values: readonly string[];
+  readonly values: readonly Detection[];
 }
 
 export interface WriteCheckOptions {
@@ -115,6 +115,6 @@ export async function checkUserTexts(
     block: blocking.size > 0,
     possible,
     items: countItems([...blocking.values()]),
-    values: [...new Set([...blocking.values()].map((found) => found.value))],
+    values: [...blocking.values()],
   };
 }

@@ -170,3 +170,41 @@ describe('needsMasking and maskedBefore', () => {
     ).toBe(false);
   });
 });
+
+describe('names in other scripts', () => {
+  it('masks Chinese and Arabic names (stand-ins compared in their own script)', async () => {
+    for (const [text, name] of [
+      ['请把报告发给李国强先生。', '李国强'],
+      ['أرسل الرسالة إلى السيد أشرف الخليفي اليوم', 'أشرف الخليفي'],
+    ] as const) {
+      const start = text.indexOf(name);
+      const { transform } = createPipeline({
+        detect: () =>
+          Promise.resolve([
+            {
+              type: 'PERSON',
+              subtype: null,
+              country: null,
+              start,
+              end: start + name.length,
+              value: name,
+              confidence: 0.9,
+              validated: false,
+              source: 'dictionary',
+              status: 'confirmed',
+              alternatives: [],
+            },
+          ]),
+        normalise: (d) => normaliseReal(d.type, d.subtype, d.country, d.value),
+        engine: () => Promise.resolve(testEngine()),
+        mask: (_items, issue) => issue(memoryVault()),
+        isIssued: () => false,
+        issued: () => [],
+        entityTypes: () => MASKABLE_TYPES,
+      });
+      const out = await transform(text);
+      expect(out).not.toContain(name);
+      expect(out.slice(0, start)).toBe(text.slice(0, start));
+    }
+  });
+});

@@ -11,7 +11,16 @@ import {
 import { vaultLifecycle } from '@/src/content/vault-lifecycle.ts';
 import { createNerClient } from '@/src/content/ner-client.ts';
 import { createVaultSession } from '@/src/content/vault-session.ts';
-import { loadPublicNames, loadWordList } from '@/src/content/word-lists.ts';
+import {
+  loadCommonWords,
+  loadPublicNames,
+  loadWordList,
+} from '@/src/content/word-lists.ts';
+import { createCarryOver } from '@/src/content/carry-over.ts';
+import { isSingleWord } from '@/src/core/detect/carried.ts';
+import { withoutIssued } from '@/src/core/detect/issued.ts';
+import type { DetectionRuntime } from '@/src/core/detect/bundle.ts';
+import type { Detection } from '@/src/shared/entities.ts';
 import {
   createUnrestoredCheck,
   type LoadOutcome,
@@ -20,6 +29,7 @@ import { startWriteNotices } from '@/src/content/write-notices.ts';
 import { createMainThreadYielder } from '@/src/content/yielder.ts';
 import { createCheckpoint } from '@/src/core/detect/schedule.ts';
 import { compactForm } from '@/src/core/net/compact.ts';
+import { netForms } from '@/src/core/net/forms.ts';
 import type { DetectionConfig } from '@/src/core/detect/bundle.ts';
 import {
   checkUserTexts,
@@ -110,7 +120,7 @@ export default defineContentScript({
           detectionConfig(current, languageRegions),
           yielder,
           loadWordList,
-          { batch: ner.batch, loadPublicNames },
+          { batch: ner.batch, loadPublicNames, loadCommonWords },
         ),
     });
     settings.subscribe((next) => {
@@ -119,11 +129,74 @@ export default defineContentScript({
     });
     // The service worker keeps the mappings; this tab holds the current
     // conversation's in memory while the page shows it.
+    // Values this page has held, masked again in its later chats.
+    const carry = createCarryOver();
+    /**
+     * A text's detections with the values masked in this page's other chats
+     * added (carry-over), and without anything inside a stand-in this chat
+     * issued (a detector may read a piece of one as a value).
+     */
+    const detectWithCarry = async (
+      text: string,
+      analyse: (runtime: DetectionRuntime) => Promise<Detection[]>,
+    ): Promise<Detection[]> => {
+      const runtime = await detection.ready();
+      const found = await runtime.carried(
+        text,
+        carry.values(),
+        await analyse(runtime),
+      );
+      return withoutIssued(
+        text,
+        found,
+        session.issued().map((value) => value.standIn),
+      );
+    };
     const session = createVaultSession({
       adapter,
       messenger,
       beforePublish: (mappings) => {
         net.sync(mappings);
+        // Names each chat decides for itself: message requests leave them to
+        // the message check, which knows the conversation (every other
+        // request still checks them). Single-word names: carry-over masks
+        // them only as written (core/detect/carried.ts), so tier 2 must not
+        // stop a message for the same word in lower case. Public names:
+        // masked in one chat because of their context, kept in another.
+        const names = mappings.filter(
+          (mapping) => mapping.entity === 'PERSON' || mapping.entity === 'ORG',
+        );
+        if (names.length === 0) return;
+        net.exemptFromMessages(
+          names.filter((mapping) => isSingleWord(mapping.real)),
+        );
+        void detection
+          .ready()
+          .then((runtime) =>
+            runtime.publicValues(
+              names.map((mapping) => ({
+                type: mapping.entity ?? 'PERSON',
+                subtype: null,
+                country: null,
+                real: mapping.real,
+              })),
+            ),
+          )
+          .then(
+            (flags) => {
+              net.exemptFromMessages(names.filter((_, index) => flags[index]));
+            },
+            (error: unknown) => {
+              // Not exempt: such a name stays checked everywhere (fail closed).
+              devlog('public-names.failed', { error });
+            },
+          );
+      },
+      onHold: (value) => {
+        carry.add(value);
+      },
+      onDropped: () => {
+        carry.clear();
       },
       // Draft and NER results hold text of the conversation the tab leaves.
       onForget: () => {
@@ -147,7 +220,8 @@ export default defineContentScript({
     const pipeline = createPipeline({
       // A Send before the module is ready waits for it; if it cannot load,
       // the transform rejects and the Send is blocked.
-      detect: async (text) => (await detection.ready()).analyse(text),
+      detect: (text) =>
+        detectWithCarry(text, (runtime) => runtime.analyse(text)),
       normalise: async (found) => (await detection.ready()).normalise(found),
       engine: async () => {
         const runtime = await detection.ready();
@@ -178,10 +252,17 @@ export default defineContentScript({
         cardFallbacks,
         nextReadings,
         kept,
+        carried,
+        dictionary,
       }) => {
         devlog('pipeline.timing', { count: masked, timings });
         // Well-known public names left as written (counts only).
         if (kept > 0) devlog('pipeline.kept', { count: kept });
+        // Spans masked as values from an earlier chat, and from name lists.
+        if (carried > 0) devlog('pipeline.carried', { count: carried });
+        if (dictionary > 0) {
+          devlog('pipeline.dictionary', { count: dictionary });
+        }
         // Not masked until the Review panel (P9); counted only.
         if (possible > 0) devlog('pipeline.possible', { count: possible });
         // Day and month read in the home region's order (counts only).
@@ -204,7 +285,7 @@ export default defineContentScript({
       // Waits for the module like a send does; a load failure rejects.
       const runtime = await detection.ready();
       return {
-        scan: (text) => runtime.scan(text),
+        scan: (text) => detectWithCarry(text, () => runtime.scan(text)),
         needsMasking: (found) =>
           needsMasking(
             found,
@@ -218,9 +299,26 @@ export default defineContentScript({
     // First-party writes sent with fetch: the net asks whether the user's
     // text in them holds a value a send would have masked. A rejection
     // blocks the write.
-    /** Keyed hashes of blocking values: what the net reports, no text. */
-    const hashesOf = (values: readonly string[]): string[] =>
-      values.map((value) => net.hashForm(compactForm(value)));
+    /**
+     * Keyed hashes of blocking values, as the net computes them for a
+     * block (tier 1: the email's compact form; tier 2: the value's net
+     * forms, e.g. a phone's national number), so a notice can match what
+     * was typed with what was stopped. No text leaves this function.
+     */
+    const hashesOf = async (
+      values: readonly Detection[],
+    ): Promise<string[]> => {
+      const runtime = await detection.ready();
+      const hashes = new Set<string>();
+      for (const found of values) {
+        hashes.add(net.hashForm(compactForm(found.value)));
+        const normalised = runtime.normalise(found);
+        for (const form of netForms(found.type, found.value, normalised)) {
+          hashes.add(net.hashForm(form));
+        }
+      }
+      return [...hashes];
+    };
     net.setVerifier(async (texts, category) => {
       const result = await checkUserTexts(texts, await writeCheck());
       if (result.block) {
@@ -237,7 +335,7 @@ export default defineContentScript({
         block: result.block,
         possible: result.possible,
         items: result.items,
-        hashes: hashesOf(result.values),
+        hashes: await hashesOf(result.values),
       };
     });
     // Tells the user when a write was stopped, and warns while they type a
@@ -276,8 +374,10 @@ export default defineContentScript({
         },
         clear: () => {
           detection.current()?.clear();
+          carry.clear();
         },
         dispose: () => {
+          carry.clear();
           settings.dispose();
           detection.dispose();
           yielder.close();

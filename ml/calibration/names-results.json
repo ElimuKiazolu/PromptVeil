@@ -1,0 +1,279 @@
+{
+  "threshold": 0.4,
+  "perTemplate": 20,
+  "seed": 20261202,
+  "recall": [
+    {
+      "set": "Chinese",
+      "cue": "cue",
+      "before": {
+        "n": 60,
+        "exact": 0,
+        "overlap": 0,
+        "possible": 0
+      },
+      "after": {
+        "n": 60,
+        "exact": 57,
+        "overlap": 60,
+        "possible": 0
+      }
+    },
+    {
+      "set": "Chinese",
+      "cue": "no cue",
+      "before": {
+        "n": 40,
+        "exact": 0,
+        "overlap": 0,
+        "possible": 0
+      },
+      "after": {
+        "n": 40,
+        "exact": 0,
+        "overlap": 0,
+        "possible": 40
+      }
+    },
+    {
+      "set": "Japanese",
+      "cue": "cue",
+      "before": {
+        "n": 60,
+        "exact": 0,
+        "overlap": 0,
+        "possible": 0
+      },
+      "after": {
+        "n": 60,
+        "exact": 60,
+        "overlap": 60,
+        "possible": 0
+      }
+    },
+    {
+      "set": "Japanese",
+      "cue": "no cue",
+      "before": {
+        "n": 40,
+        "exact": 0,
+        "overlap": 0,
+        "possible": 0
+      },
+      "after": {
+        "n": 40,
+        "exact": 0,
+        "overlap": 0,
+        "possible": 40
+      }
+    },
+    {
+      "set": "Korean",
+      "cue": "cue",
+      "before": {
+        "n": 60,
+        "exact": 0,
+        "overlap": 0,
+        "possible": 0
+      },
+      "after": {
+        "n": 60,
+        "exact": 60,
+        "overlap": 60,
+        "possible": 0
+      }
+    },
+    {
+      "set": "Korean",
+      "cue": "no cue",
+      "before": {
+        "n": 40,
+        "exact": 0,
+        "overlap": 0,
+        "possible": 0
+      },
+      "after": {
+        "n": 40,
+        "exact": 0,
+        "overlap": 0,
+        "possible": 40
+      }
+    },
+    {
+      "set": "Arabic",
+      "cue": "cue",
+      "before": {
+        "n": 60,
+        "exact": 0,
+        "overlap": 0,
+        "possible": 0
+      },
+      "after": {
+        "n": 60,
+        "exact": 60,
+        "overlap": 60,
+        "possible": 0
+      }
+    },
+    {
+      "set": "Arabic",
+      "cue": "no cue",
+      "before": {
+        "n": 40,
+        "exact": 0,
+        "overlap": 0,
+        "possible": 0
+      },
+      "after": {
+        "n": 40,
+        "exact": 0,
+        "overlap": 0,
+        "possible": 40
+      }
+    },
+    {
+      "set": "Russian",
+      "cue": "cue",
+      "before": {
+        "n": 40,
+        "exact": 0,
+        "overlap": 1,
+        "possible": 0
+      },
+      "after": {
+        "n": 40,
+        "exact": 40,
+        "overlap": 40,
+        "possible": 0
+      }
+    },
+    {
+      "set": "Russian",
+      "cue": "no cue",
+      "before": {
+        "n": 40,
+        "exact": 0,
+        "overlap": 0,
+        "possible": 0
+      },
+      "after": {
+        "n": 40,
+        "exact": 40,
+        "overlap": 40,
+        "possible": 0
+      }
+    },
+    {
+      "set": "Turkish",
+      "cue": "cue",
+      "before": {
+        "n": 60,
+        "exact": 8,
+        "overlap": 30,
+        "possible": 0
+      },
+      "after": {
+        "n": 60,
+        "exact": 28,
+        "overlap": 42,
+        "possible": 0
+      }
+    },
+    {
+      "set": "Turkish",
+      "cue": "no cue",
+      "before": {
+        "n": 40,
+        "exact": 1,
+        "overlap": 17,
+        "possible": 0
+      },
+      "after": {
+        "n": 40,
+        "exact": 1,
+        "overlap": 17,
+        "possible": 0
+      }
+    },
+    {
+      "set": "English lower case",
+      "cue": "cue",
+      "before": {
+        "n": 60,
+        "exact": 13,
+        "overlap": 30,
+        "possible": 0
+      },
+      "after": {
+        "n": 60,
+        "exact": 60,
+        "overlap": 60,
+        "possible": 0
+      }
+    },
+    {
+      "set": "English lower case",
+      "cue": "no cue",
+      "before": {
+        "n": 40,
+        "exact": 0,
+        "overlap": 22,
+        "possible": 0
+      },
+      "after": {
+        "n": 40,
+        "exact": 0,
+        "overlap": 22,
+        "possible": 0
+      }
+    }
+  ],
+  "conll": {
+    "cased": {
+      "sentences": 3453,
+      "confirmed": 0,
+      "possible": 0,
+      "overPerson": 0,
+      "examples": []
+    },
+    "lower": {
+      "sentences": 3453,
+      "confirmed": 0,
+      "possible": 0,
+      "overPerson": 0,
+      "examples": []
+    }
+  },
+  "tatoeba": {
+    "cmn": {
+      "sentences": 5000,
+      "confirmed": 10,
+      "possible": 9
+    },
+    "jpn": {
+      "sentences": 5000,
+      "confirmed": 39,
+      "possible": 7
+    },
+    "kor": {
+      "sentences": 5000,
+      "confirmed": 3,
+      "possible": 57
+    },
+    "ara": {
+      "sentences": 5000,
+      "confirmed": 0,
+      "possible": 2
+    },
+    "rus": {
+      "sentences": 5000,
+      "confirmed": 5,
+      "possible": 0
+    },
+    "tur": {
+      "sentences": 5000,
+      "confirmed": 2,
+      "possible": 0
+    }
+  }
+}

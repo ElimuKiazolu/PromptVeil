@@ -230,6 +230,10 @@ export interface PipelineReport {
   nextReadings: number;
   /** Well-known public names left as written. */
   kept: number;
+  /** Spans masked because the value was masked in an earlier chat. */
+  carried: number;
+  /** Spans masked from the name lists (names the model missed). */
+  dictionary: number;
 }
 
 /**
@@ -270,9 +274,16 @@ export function needsMasking(
   );
 }
 
-/** Letters and digits, lower case: how stand-ins are compared with text. */
+/**
+ * Letters and digits of any script (NFKC), lower case: how stand-ins are
+ * compared with text. Keeping only ASCII would make a Chinese or Arabic
+ * stand-in empty, and an empty form "occurs" everywhere.
+ */
 function compact(value: string): string {
-  return value.replace(/[^A-Za-z0-9]/gu, '').toLowerCase();
+  return value
+    .normalize('NFKC')
+    .replace(/[^\p{L}\p{N}]/gu, '')
+    .toLowerCase();
 }
 
 /** What the prompt holds besides the values masked (for TR-S3). */
@@ -772,6 +783,8 @@ export function createPipeline(options: PipelineOptions): Pipeline {
     let possible = 0;
     let ambiguousDates = 0;
     let kept = 0;
+    let carried = 0;
+    let dictionary = 0;
     const issued = options.issued?.() ?? [];
     const wasMasked = (detection: Detection): boolean =>
       maskedBefore(detection, issued);
@@ -803,8 +816,19 @@ export function createPipeline(options: PipelineOptions): Pipeline {
         others.set(key, otherReadings(detection, types));
       }
       spans.push({ detection, key });
+      if (detection.source === 'carried') carried += 1;
+      if (detection.source === 'dictionary') dictionary += 1;
     }
-    return { spans, items, others, possible, ambiguousDates, kept };
+    return {
+      spans,
+      items,
+      others,
+      possible,
+      ambiguousDates,
+      kept,
+      carried,
+      dictionary,
+    };
   };
 
   const prepare = async (text: string): Promise<void> => {
@@ -820,8 +844,16 @@ export function createPipeline(options: PipelineOptions): Pipeline {
     const started = clock();
     const detections = await detect(text);
     const rules = clock() - started;
-    const { spans, items, others, possible, ambiguousDates, kept } =
-      await collect(detections);
+    const {
+      spans,
+      items,
+      others,
+      possible,
+      ambiguousDates,
+      kept,
+      carried,
+      dictionary,
+    } = await collect(detections);
     const timings: PipelineTimings = {
       rules,
       prepare: 0,
@@ -839,6 +871,8 @@ export function createPipeline(options: PipelineOptions): Pipeline {
         cardFallbacks: 0,
         nextReadings: 0,
         kept,
+        carried,
+        dictionary,
       });
       return text;
     }
@@ -930,6 +964,8 @@ export function createPipeline(options: PipelineOptions): Pipeline {
       cardFallbacks: counts.fallbacks,
       nextReadings,
       kept,
+      carried,
+      dictionary,
     });
     return out + text.slice(cursor);
   };

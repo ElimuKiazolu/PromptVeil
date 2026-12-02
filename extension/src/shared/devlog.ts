@@ -86,6 +86,9 @@ export type DevEvent =
   | 'ner.warmed'
   | 'ner.warm-failed'
   | 'pipeline.kept'
+  | 'transform.failed'
+  | 'pipeline.carried'
+  | 'pipeline.dictionary'
   | 'public-names.failed';
 
 export type DevReason =

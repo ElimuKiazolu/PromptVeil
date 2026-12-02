@@ -38,7 +38,14 @@ function isEncryptedValue(value: unknown): value is EncryptedValue {
   );
 }
 
-const SOURCES: readonly unknown[] = ['rule', 'ner', 'custom', 'manual'];
+const SOURCES: readonly unknown[] = [
+  'rule',
+  'ner',
+  'dictionary',
+  'carried',
+  'custom',
+  'manual',
+];
 
 export function isMappingRecord(value: unknown): value is Mapping {
   if (!isObject(value)) return false;

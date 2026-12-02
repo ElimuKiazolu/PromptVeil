@@ -63,6 +63,7 @@ function knowledge(
     isStandIn: isSpikeStandIn,
     rollingByLength,
     formHashes,
+    messageExempt: new Set<string>(),
     matcher,
   };
 }
@@ -328,6 +329,41 @@ describe('decideRequest', () => {
         knowledge(['dana@example.com'], ['standin.1@example.net']),
       ),
     ).toEqual({ block: false });
+  });
+});
+
+describe('names decided per chat (P7.4)', () => {
+  const name = { type: 'PERSON' as const, value: 'Barack Obama' };
+  const exempt = (): NetKnowledge => {
+    const k = knowledge([name]);
+    return { ...k, messageExempt: new Set(k.formHashes) };
+  };
+  const texts = {
+    all: ['Summarise what Barack Obama said.'],
+    user: ['Summarise what Barack Obama said.'],
+  };
+
+  it('leaves an exempt public name to the message check on message requests', () => {
+    expect(decideRequest(texts, exempt(), true)).toEqual({ block: false });
+  });
+
+  it('still blocks it on every other request', () => {
+    const verdict = decideRequest(texts, exempt(), false);
+    expect(verdict.block && verdict.tier).toBe(2);
+  });
+
+  it('blocks other masked values on message requests as before', () => {
+    const k = exempt();
+    const both = knowledge([name, 'dana@example.com']);
+    const verdict = decideRequest(
+      {
+        all: ['Barack Obama and dana@example.com'],
+        user: null,
+      },
+      { ...both, messageExempt: k.messageExempt },
+      true,
+    );
+    expect(verdict.block && verdict.tier).toBe(2);
   });
 });
 

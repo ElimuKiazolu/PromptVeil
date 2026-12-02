@@ -19,6 +19,14 @@ import { nerUnits } from './ner/units.ts';
 import type { NerSpan } from './ner/run.ts';
 import { normaliseReal } from './normal-form.ts';
 import {
+  detectDictionaryNames,
+  localesFor,
+  mergeDictionary,
+  mayHaveLowerCaseName,
+} from './names/dictionary.ts';
+import { createNameLists } from './names/lists.ts';
+import { findCarried, mergeCarried, type CarriedValue } from './carried.ts';
+import {
   createPublicNames,
   parsePublicNameList,
   type PublicNames,
@@ -45,7 +53,7 @@ import { localeForRegion, type LocaleId } from '../surrogate/words/locales.ts';
 import { createWordStore, type WordLoader } from '../surrogate/words/store.ts';
 
 /** Changes whenever the module's exports change shape. */
-export const DETECTION_API_VERSION = 8;
+export const DETECTION_API_VERSION = 9;
 
 export interface DetectionConfig {
   readonly homeRegions: readonly CountryCode[];
@@ -69,6 +77,8 @@ export interface NerAccess {
   readonly batch: NerBatch;
   /** Reads the bundled public-name list (public/lists/public-names.json). */
   readonly loadPublicNames: () => Promise<unknown>;
+  /** Reads the bundled common-word list (public/lists/common-words.json). */
+  readonly loadCommonWords: () => Promise<unknown>;
 }
 
 /** One replacement the send pipeline made: [start, end) of the original became `text`. */
@@ -128,6 +138,22 @@ export interface DetectionRuntime {
    * check of the message then needs no second model run.
    */
   rememberRewrite(original: string, rewrites: readonly Rewrite[]): void;
+  /**
+   * `detections` of `text` with the values masked earlier in the page
+   * added (carry-over, see core/detect/carried.ts): public names are left
+   * to each chat's own decision, single words are guarded against common
+   * words.
+   */
+  carried(
+    text: string,
+    values: readonly CarriedValue[],
+    detections: readonly Detection[],
+  ): Promise<Detection[]>;
+  /**
+   * For each value: true when it is a public name on the list (masked in
+   * one chat because of its context, so each chat decides it again).
+   */
+  publicValues(values: readonly CarriedValue[]): Promise<boolean[]>;
   /** clear(), for good. */
   dispose(): void;
   /** Builds lookup tables and compiles patterns, yielding at the checkpoint. */
@@ -193,6 +219,27 @@ export function createDetection(
       ? null
       : createNerCache(ner.batch, { maxBatchChars: NER_MAX_BATCH_CHARS });
   let publicNames: Promise<PublicNames | null> | null = null;
+  let commonWords: Promise<Readonly<
+    Record<string, readonly string[]>
+  > | null> | null = null;
+  /**
+   * The common-word lists, loaded once. If they cannot be read, single-word
+   * carried values are guarded by case and length only (masking more, the
+   * safe side), and the next use tries again.
+   */
+  const commonWordLists = (): Promise<Readonly<
+    Record<string, readonly string[]>
+  > | null> => {
+    if (ner === null) return Promise.resolve(null);
+    if (commonWords !== null) return commonWords;
+    const loading = ner.loadCommonWords().then(parseCommonWords);
+    const guarded = loading.catch(() => {
+      if (commonWords === guarded) commonWords = null;
+      return null;
+    });
+    commonWords = guarded;
+    return guarded;
+  };
   /**
    * The public-name list, loaded once. If it cannot be read, no name counts
    * as public (everything is masked, the safe side) and the next analysis
@@ -217,6 +264,33 @@ export function createDetection(
     return guarded;
   };
   const words = createWordStore(loadWord, () => createCheckpoint(yielder));
+  /**
+   * Names from the lists the model missed (core/detect/names). The lists a
+   * text needs are loaded first; a list that cannot load rejects, so the
+   * Send or write check fails closed.
+   */
+  const dictionaryNames = async (
+    text: string,
+    rules: readonly Detection[],
+    taken: readonly Detection[],
+  ): Promise<Detection[]> => {
+    const locales = localesFor(text);
+    const lowerCase = mayHaveLowerCaseName(text, rules);
+    if (locales.length === 0 && !lowerCase) return [];
+    await words.loadLocales(locales);
+    if (lowerCase) await words.loadIndex();
+    const lists = lowerCase ? await commonWordLists() : null;
+    const common = new Set(lists?.en ?? []);
+    for (const language of commonWordLanguages(preferredLocales(current))) {
+      for (const word of lists?.[language] ?? []) common.add(word);
+    }
+    return detectDictionaryNames(
+      text,
+      createNameLists(words, (word) => common.has(word)),
+      rules,
+      taken,
+    );
+  };
   let current = config;
   const env = (): StandInEnvironment => ({
     words,
@@ -248,12 +322,18 @@ export function createDetection(
         )
           ? await publicNameList()
           : null;
-      return mergeNer(text, found, spans, {
+      const merged = mergeNer(text, found, spans, {
         threshold: settings.nerThreshold,
         entityTypes: settings.entityTypes,
         publicNames: names,
         labels: labelsOfRules(),
       });
+      if (!settings.entityTypes.has('PERSON')) return merged;
+      return mergeDictionary(
+        text,
+        merged,
+        await dictionaryNames(text, found, merged),
+      );
     };
   };
   const analyzerFor = (settings: DetectionConfig, cacheSize?: number) =>
@@ -281,6 +361,45 @@ export function createDetection(
     },
     rememberRewrite: (original, rewrites) => {
       if (nerCache !== null) rememberRewrite(nerCache, original, rewrites);
+    },
+    publicValues: async (values) => {
+      const names = await publicNameList();
+      return values.map(
+        (value) =>
+          names !== null &&
+          (value.type === 'PERSON' || value.type === 'ORG') &&
+          names.isPublic(value.type, value.real),
+      );
+    },
+    carried: async (text, values, detections) => {
+      if (values.length === 0) return [...detections];
+      const settings = current;
+      const isPublic =
+        settings.keepPublicNames &&
+        values.some((value) => value.type === 'PERSON' || value.type === 'ORG')
+          ? await publicNameList()
+          : null;
+      const kept = values.filter(
+        (value) =>
+          settings.entityTypes.has(value.type) &&
+          !(
+            isPublic !== null &&
+            (value.type === 'PERSON' || value.type === 'ORG') &&
+            isPublic.isPublic(value.type, value.real)
+          ),
+      );
+      const needsWords = kept.some((value) => !/\s/u.test(value.real.trim()));
+      const lists = needsWords ? await commonWordLists() : null;
+      const languages = commonWordLanguages(preferredLocales(settings));
+      const words = new Set(
+        lists === null
+          ? []
+          : languages.flatMap((language) => lists[language] ?? []),
+      );
+      return mergeCarried(
+        detections,
+        findCarried(text, kept, { isCommonWord: (word) => words.has(word) }),
+      );
     },
     dispose: () => {
       analyzer.dispose();
@@ -377,4 +496,47 @@ function rememberRewrite(
       })),
     );
   }
+}
+
+/** The common-word lists' languages for the locales in use (English always). */
+function commonWordLanguages(locales: readonly string[]): string[] {
+  const out = new Set(['en']);
+  for (const locale of locales) {
+    if (locale === 'pt_BR' || locale === 'id_ID') out.add(locale);
+    else if (locale.startsWith('de')) out.add('de');
+    else if (locale.startsWith('fr')) out.add('fr');
+  }
+  return [...out];
+}
+
+/** The common-word list file: version 1, words by language. */
+function parseCommonWords(
+  value: unknown,
+): Readonly<Record<string, readonly string[]>> {
+  const words: unknown =
+    typeof value === 'object' && value !== null
+      ? Reflect.get(value, 'words')
+      : null;
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    Reflect.get(value, 'version') !== 1 ||
+    typeof words !== 'object' ||
+    words === null
+  ) {
+    throw new Error('malformed common-word list');
+  }
+  const out: Record<string, readonly string[]> = {};
+  for (const [language, list] of Object.entries(words)) {
+    if (
+      !Array.isArray(list) ||
+      !list.every((word) => typeof word === 'string')
+    ) {
+      throw new Error('malformed common-word list');
+    }
+    out[language] = list.filter(
+      (word): word is string => typeof word === 'string',
+    );
+  }
+  return out;
 }

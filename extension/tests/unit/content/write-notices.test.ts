@@ -55,6 +55,8 @@ function setUp(
   const reportListeners: ((report: NetReport) => void)[] = [];
   const verdictListeners: VerdictListener[] = [];
   const owners = new Map<string, FormOwner>();
+  /** Form hashes of values masked in another chat of the page. */
+  const otherChat = new Set<string>();
   const shown = new Map<string, Shown>();
   const calls: string[] = [];
   const dispose = vi.fn();
@@ -81,6 +83,7 @@ function setUp(
       onReport: (listener) => reportListeners.push(listener),
       onVerdict: (listener) => verdictListeners.push(listener),
       valueOfForm: (hash) => owners.get(hash) ?? null,
+      isCurrentForm: (hash) => !otherChat.has(hash),
     },
     createLayer: (onDismiss) => {
       dismiss = onDismiss;
@@ -95,6 +98,7 @@ function setUp(
     isUserEvent: () => true,
   });
   return {
+    otherChat,
     card,
     shown,
     calls,
@@ -305,6 +309,20 @@ describe('write notices', () => {
     });
     expect(t.shown.get('page:write')?.content.body).toBe(
       'Something you typed has 1 email and 1 phone number you protected earlier in this chat. PromptVeil stopped ChatGPT from storing it. Remove it and try again.',
+    );
+  });
+
+  it('says "in another chat" for values masked in another chat of the tab', async () => {
+    vi.useFakeTimers();
+    const t = setUp();
+    t.owners.set('a'.repeat(64), { type: 'PHONE', standIn: '07700 900123' });
+    t.otherChat.add('a'.repeat(64));
+    t.typedValues(['a'.repeat(64)]);
+    t.typeInInput('call 07400 123456');
+    await vi.advanceTimersByTimeAsync(300);
+    t.report({ tier: 2, cause: 'masked', emails: 0, forms: ['a'.repeat(64)] });
+    expect(t.shown.get('page:write')?.content.body).toBe(
+      'Something you typed has 1 phone number you protected in another chat in this tab. PromptVeil stopped ChatGPT from storing it. Remove it and try again.',
     );
   });
 

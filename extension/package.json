@@ -36,7 +36,9 @@
     "opendata:public-names": "node scripts/opendata/public-names.ts",
     "generate:public-names": "node scripts/generate-public-names.ts",
     "measure:target": "node scripts/measure-target.ts",
-    "calibrate:ner": "node scripts/calibrate-ner.ts"
+    "calibrate:ner": "node scripts/calibrate-ner.ts",
+    "generate:common-words": "node scripts/generate-common-words.ts",
+    "measure:names": "node scripts/measure-names.ts"
   },
   "dependencies": {
     "@fontsource/instrument-sans": "5.3.0",

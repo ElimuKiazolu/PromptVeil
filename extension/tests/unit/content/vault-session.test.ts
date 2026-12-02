@@ -647,6 +647,8 @@ describe('vault session in the page', () => {
     onVerdict: () => undefined,
     onReport: () => undefined,
     valueOfForm: () => null,
+    exemptFromMessages: () => undefined,
+    isCurrentForm: () => true,
     hashForm: (form: string) => form,
     sync: (mappings) => {
       synced.push(mappings.length);

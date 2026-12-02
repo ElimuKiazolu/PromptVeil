@@ -253,6 +253,8 @@ describe('vault message shapes', () => {
             real: 'r',
             normalised: 'r',
             type: 'EMAIL',
+            subtype: null,
+            country: null,
             variants: [],
             locale: null,
             parent: null,

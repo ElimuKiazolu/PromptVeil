@@ -26,6 +26,8 @@ const readyNet: NetBridge = {
   onVerdict: () => undefined,
   onReport: () => undefined,
   valueOfForm: () => null,
+  exemptFromMessages: () => undefined,
+  isCurrentForm: () => true,
   hashForm: (form: string) => form,
 };
 
@@ -229,6 +231,8 @@ describe('startInstance', () => {
       onVerdict: () => undefined,
       onReport: () => undefined,
       valueOfForm: () => null,
+      exemptFromMessages: () => undefined,
+      isCurrentForm: () => true,
       hashForm: (form: string) => form,
     };
     const instance = start(undefined, pendingNet);
@@ -381,6 +385,8 @@ describe('startInstance with a vault session', () => {
       onVerdict: () => undefined,
       onReport: () => undefined,
       valueOfForm: () => null,
+      exemptFromMessages: () => undefined,
+      isCurrentForm: () => true,
       hashForm: (form: string) => form,
     };
     const source = {

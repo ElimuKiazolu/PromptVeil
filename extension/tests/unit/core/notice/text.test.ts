@@ -92,6 +92,14 @@ describe('noticeText', () => {
     );
   });
 
+  it('names values masked in another chat of this tab', () => {
+    expect(
+      noticeText('message', 'blocked', 'elsewhere', [item('PERSON')]).body,
+    ).toBe(
+      'It has 1 name you protected in another chat in this tab. Nothing was sent.',
+    );
+  });
+
   it('says the write could not be checked when no types are known', () => {
     for (const surface of SURFACES) {
       for (const items of [[], [item('EMAIL')]]) {

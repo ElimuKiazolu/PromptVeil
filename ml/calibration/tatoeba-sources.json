@@ -1,0 +1,50 @@
+{
+  "source": "Tatoeba (https://tatoeba.org), per-language sentence exports",
+  "licence": "CC BY 2.0 FR (https://creativecommons.org/licenses/by/2.0/fr/)",
+  "attribution": "Sentences from Tatoeba (https://tatoeba.org), CC BY 2.0 FR",
+  "use": "Evaluation only (dictionary-name false positives); never committed or shipped",
+  "files": [
+    {
+      "code": "cmn",
+      "language": "Mandarin Chinese",
+      "sha256": "d1958be6b049cd0984d3a37d17463573f27f4f7dabfcd6a56a961edb4a0e0ad0",
+      "size": 1261543,
+      "retrieved": "2026-12-02"
+    },
+    {
+      "code": "jpn",
+      "language": "Japanese",
+      "sha256": "ef6fb586c43ff35fdae75cbb43a07ecd49b1795a1ba547d080df50189a8a9cee",
+      "size": 3419139,
+      "retrieved": "2026-12-02"
+    },
+    {
+      "code": "kor",
+      "language": "Korean",
+      "sha256": "453d31fcd3e0b70b113f18048d143352dc2582a5aeb5981c50eb2f0246ef652c",
+      "size": 194375,
+      "retrieved": "2026-12-02"
+    },
+    {
+      "code": "ara",
+      "language": "Arabic",
+      "sha256": "f049e7d661bcae2bf7bba88135a45c4823316990b5a8d2afd3d23bf536fbd2d3",
+      "size": 772945,
+      "retrieved": "2026-12-02"
+    },
+    {
+      "code": "rus",
+      "language": "Russian",
+      "sha256": "15cfc4b5b3fea2d653db4cf673a69000333d51b845809cf05a6ee6021c931782",
+      "size": 15696613,
+      "retrieved": "2026-12-02"
+    },
+    {
+      "code": "tur",
+      "language": "Turkish",
+      "sha256": "df1248a93160f08c1231795e1c1ed9857f391edf675fbbd4e0d1b227477e5e17",
+      "size": 8594130,
+      "retrieved": "2026-12-02"
+    }
+  ]
+}
