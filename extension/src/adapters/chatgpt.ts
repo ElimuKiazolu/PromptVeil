@@ -1,8 +1,15 @@
 import { collectJsonValues } from '@/src/core/net/checks.ts';
 import {
-  AdapterError,
+  cardText,
+  elementOf,
+  outermost,
+  outermostMatches,
+  proseMirrorComposer,
+  queryFirst,
+  type ComposerParts,
+} from './common.ts';
+import {
   type Composer,
-  type ComposerKind,
   type NetEndpoint,
   type NetBackground,
   type NetSkip,
@@ -123,99 +130,6 @@ const CONVERSATION_PATH = /(?:^|\/)c\/([A-Za-z0-9-]{8,128})(?:\/|$)/;
  */
 const LOCAL_ID = /^local-/i;
 
-/** ProseMirror adds this <br> to keep empty blocks open; it is not content. */
-const TRAILING_BREAK_CLASS = 'ProseMirror-trailingBreak';
-
-const BLOCK_TAGS = new Set([
-  'P',
-  'DIV',
-  'PRE',
-  'LI',
-  'UL',
-  'OL',
-  'BLOCKQUOTE',
-  'H1',
-  'H2',
-  'H3',
-  'H4',
-  'H5',
-  'H6',
-]);
-
-/** Paragraph breaks are compared as \n and non-breaking spaces as spaces. */
-function normalise(text: string): string {
-  return text.replace(/\r\n?/g, '\n').replace(/\xA0/g, ' ');
-}
-
-function queryFirst(
-  root: ParentNode,
-  selectors: readonly string[],
-  accept: (el: HTMLElement) => boolean = () => true,
-): HTMLElement | null {
-  for (const selector of selectors) {
-    for (const found of Array.from(
-      root.querySelectorAll<HTMLElement>(selector),
-    )) {
-      if (accept(found)) return found;
-    }
-  }
-  return null;
-}
-
-/** The outermost message element containing `el` (or `el` itself). */
-function outermostMessage(el: Element): HTMLElement | null {
-  let found = el.closest<HTMLElement>(ANY_MESSAGE);
-  while (found) {
-    const outer = found.parentElement?.closest<HTMLElement>(ANY_MESSAGE);
-    if (!outer) return found;
-    found = outer;
-  }
-  return null;
-}
-
-function isBlock(node: Node): node is HTMLElement {
-  return node instanceof HTMLElement && BLOCK_TAGS.has(node.tagName);
-}
-
-function hasBlockChild(el: HTMLElement): boolean {
-  return Array.from(el.childNodes).some(isBlock);
-}
-
-function inlineText(node: Node): string {
-  if (node.nodeType === Node.TEXT_NODE) return node.nodeValue ?? '';
-  if (node instanceof HTMLBRElement) {
-    return node.classList.contains(TRAILING_BREAK_CLASS) ? '' : '\n';
-  }
-  return Array.from(node.childNodes).map(inlineText).join('');
-}
-
-/** One entry per leaf block; blank paragraphs become empty lines. */
-function blockLines(root: HTMLElement): string[] {
-  const lines: string[] = [];
-  let inline: string | null = null;
-  for (const child of Array.from(root.childNodes)) {
-    if (isBlock(child)) {
-      if (inline !== null) {
-        lines.push(inline);
-        inline = null;
-      }
-      if (hasBlockChild(child)) lines.push(...blockLines(child));
-      else lines.push(inlineText(child));
-    } else {
-      inline = (inline ?? '') + inlineText(child);
-    }
-  }
-  if (inline !== null) lines.push(inline);
-  return lines;
-}
-
-/** Lets the editor's mutation handling and the page's re-render complete. */
-function settle(): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
-}
-
 export function conversationIdFromUrl(url: URL): string | null {
   const id = CONVERSATION_PATH.exec(url.pathname)?.[1] ?? null;
   return id === null || LOCAL_ID.test(id) ? null : id;
@@ -327,77 +241,20 @@ export const chatgptNetRules: SiteNetRules = {
   background: BACKGROUND,
 };
 
-/**
- * A composer backed by a ProseMirror editor. `resolveEditor` and
- * `resolveSendButton` are re-run on every call, so a re-rendered editor is
- * found again (main composer) or reported missing (edit box), never guessed.
- */
-function proseMirrorComposer(
-  doc: Document,
-  kind: ComposerKind,
-  resolveEditor: () => HTMLElement | null,
-  resolveSendButton: () => HTMLElement | null,
-): Composer {
-  const editorOrThrow = (): HTMLElement => {
-    const editor = resolveEditor();
-    if (!editor?.isConnected) throw new AdapterError('editor-missing');
-    return editor;
-  };
-
-  const readPrompt = (): string =>
-    normalise(blockLines(editorOrThrow()).join('\n'));
-
-  return {
-    kind,
-    getEditor: resolveEditor,
-    readPrompt,
-
-    async writePrompt(text) {
-      const editor = editorOrThrow();
-      const target = normalise(text);
-
-      // Select the whole editor, then replace it through the browser's native
-      // editing command. The editor observes the resulting input events and
-      // DOM changes and updates its own state, which is what the site sends.
-      // Each \n becomes a paragraph break, so line breaks are preserved.
-      editor.focus();
-      const selection = doc.getSelection();
-      if (!selection) throw new AdapterError('write-mismatch');
-      const range = doc.createRange();
-      range.selectNodeContents(editor);
-      selection.removeAllRanges();
-      selection.addRange(range);
-
-      const applied =
-        target === ''
-          ? doc.execCommand('delete')
-          : doc.execCommand('insertText', false, target);
-      if (!applied) throw new AdapterError('write-mismatch');
-
-      await settle();
-      if (readPrompt() !== target) throw new AdapterError('write-mismatch');
-    },
-
-    getSendButton: resolveSendButton,
-
-    triggerSend() {
-      const button = resolveSendButton();
-      if (!button) throw new AdapterError('send-button-missing');
-      const disabled =
-        (button instanceof HTMLButtonElement && button.disabled) ||
-        button.getAttribute('aria-disabled') === 'true';
-      if (disabled) throw new AdapterError('send-button-disabled');
-      if (SELECTORS.stopButton.some((selector) => button.matches(selector))) {
-        throw new AdapterError('send-button-stop');
-      }
-      button.click();
-    },
-  };
-}
-
 /** The ChatGPT adapter: every optional SiteAdapter part is implemented. */
 export type ChatGptAdapter = SiteAdapter &
   Required<Pick<SiteAdapter, 'cardEditorFor' | 'readCardText'>>;
+
+const isStopButton = (button: HTMLElement): boolean =>
+  SELECTORS.stopButton.some((selector) => button.matches(selector));
+
+/** A ChatGPT composer: ProseMirror, with ChatGPT's stop button refused. */
+function chatgptComposer(
+  doc: Document,
+  parts: Omit<ComposerParts, 'isStopButton'>,
+): Composer {
+  return proseMirrorComposer(doc, { ...parts, isStopButton });
+}
 
 export function createChatGptAdapter(doc: Document = document): ChatGptAdapter {
   const isInEditForm = (el: Element): boolean => el.closest(EDIT_FORM) !== null;
@@ -409,12 +266,11 @@ export function createChatGptAdapter(doc: Document = document): ChatGptAdapter {
     queryFirst(doc, SELECTORS.sendButton, (el) => !isInEditForm(el));
 
   /** Layouts without the form marker: the first main editor and button. */
-  const legacyComposer = proseMirrorComposer(
-    doc,
-    'main',
-    mainEditor,
-    mainSendButton,
-  );
+  const legacyComposer = chatgptComposer(doc, {
+    kind: 'main',
+    resolveEditor: mainEditor,
+    resolveSendButton: mainSendButton,
+  });
 
   /**
    * One composer per main composer form, bound to that form: its editor
@@ -426,13 +282,13 @@ export function createChatGptAdapter(doc: Document = document): ChatGptAdapter {
   const composerOfForm = (form: HTMLFormElement): Composer => {
     let composer = formComposers.get(form);
     if (composer === undefined) {
-      composer = proseMirrorComposer(
-        doc,
-        'main',
-        () => (form.isConnected ? queryFirst(form, SELECTORS.editor) : null),
-        () =>
+      composer = chatgptComposer(doc, {
+        kind: 'main',
+        resolveEditor: () =>
+          form.isConnected ? queryFirst(form, SELECTORS.editor) : null,
+        resolveSendButton: () =>
           form.isConnected ? queryFirst(form, SELECTORS.sendButton) : null,
-      );
+      });
       formComposers.set(form, composer);
     }
     return composer;
@@ -465,13 +321,12 @@ export function createChatGptAdapter(doc: Document = document): ChatGptAdapter {
   const editComposer = (form: HTMLFormElement): Composer | null => {
     const editor = queryFirst(form, SELECTORS.editEditor);
     if (!editor) return null;
-    return proseMirrorComposer(
-      doc,
-      'edit',
-      () => (editor.isConnected ? editor : null),
-      () =>
+    return chatgptComposer(doc, {
+      kind: 'edit',
+      resolveEditor: () => (editor.isConnected ? editor : null),
+      resolveSendButton: () =>
         form.isConnected ? queryFirst(form, SELECTORS.editSendButton) : null,
-    );
+    });
   };
 
   return {
@@ -482,12 +337,7 @@ export function createChatGptAdapter(doc: Document = document): ChatGptAdapter {
     getMainComposer: currentMainComposer,
 
     composerFor(target) {
-      const el =
-        target instanceof Element
-          ? target
-          : target instanceof Node
-            ? target.parentElement
-            : null;
+      const el = elementOf(target);
       if (!el) return null;
 
       // An edit box is checked first: its form is its own composer.
@@ -516,17 +366,13 @@ export function createChatGptAdapter(doc: Document = document): ChatGptAdapter {
 
     getConversationId: () => conversationIdFromUrl(new URL(doc.location.href)),
 
-    getMessageContainers(within = doc) {
-      const matches = Array.from(
-        within.querySelectorAll<HTMLElement>(ANY_MESSAGE),
-      );
-      // Keep only outermost matches; nested hooks belong to the same message.
-      return matches.filter((el) => !el.parentElement?.closest(ANY_MESSAGE));
-    },
+    // Outermost matches only; nested hooks belong to the same message.
+    getMessageContainers: (within = doc) =>
+      outermostMatches(within, ANY_MESSAGE),
 
     getMessageContainer(node) {
-      const el = node instanceof Element ? node : node.parentElement;
-      return el ? outermostMessage(el) : null;
+      const el = elementOf(node);
+      return el ? outermost(el, ANY_MESSAGE) : null;
     },
 
     isAssistantMessage(el) {
@@ -534,28 +380,16 @@ export function createChatGptAdapter(doc: Document = document): ChatGptAdapter {
     },
 
     cardEditorFor(target) {
-      const el =
-        target instanceof Element
-          ? target
-          : target instanceof Node
-            ? target.parentElement
-            : null;
+      const el = elementOf(target);
       const root = el?.closest<HTMLElement>(EDITABLE_ROOT) ?? null;
       if (root === null || this.composerFor(root) !== null) return null;
       if (root.closest(CARD_CONTAINER) !== null) return root;
-      const message = outermostMessage(root);
+      const message = outermost(root, ANY_MESSAGE);
       return message !== null && message.closest(ASSISTANT_MESSAGE) !== null
         ? root
         : null;
     },
 
-    // Blank paragraphs (and layout whitespace between blocks) carry nothing
-    // to check; each paragraph is its own block of text.
-    readCardText: (editor) =>
-      normalise(
-        blockLines(editor)
-          .filter((line) => line.trim() !== '')
-          .join('\n\n'),
-      ),
+    readCardText: cardText,
   };
 }

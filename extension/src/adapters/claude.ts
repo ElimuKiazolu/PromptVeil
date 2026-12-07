@@ -1,0 +1,272 @@
+import { collectJsonValues } from '@/src/core/net/checks.ts';
+import {
+  cardText,
+  elementOf,
+  outermost,
+  outermostMatches,
+  proseMirrorComposer,
+  queryFirst,
+  textareaComposer,
+} from './common.ts';
+import type {
+  Composer,
+  NetBackground,
+  NetEndpoint,
+  NetSkip,
+  SiteAdapter,
+  SiteNetRules,
+} from './types.ts';
+
+/**
+ * claude.ai selectors (snapshots of 6–8 Dec 2026). Each list is tried in
+ * order: the first entry is the stable hook seen in the snapshots, later
+ * entries are fallbacks. Localised attributes (aria-label, button text) are
+ * deliberately not used.
+ */
+const SELECTORS = {
+  // The composer: a form holding the ChatComposer fieldset (data-form "new"
+  // on a new chat, "reply" in a conversation).
+  composerForm: ['form[data-composer-card-holder]'],
+  // A tiptap (ProseMirror) editor.
+  editor: [
+    '[data-testid="chat-input"][contenteditable="true"]',
+    '[data-composer-editor][contenteditable="true"]',
+    '[data-cds="ChatComposerEditor"] [contenteditable="true"][role="textbox"]',
+  ],
+  // The send slot holds the Send button (type submit, disabled while the
+  // editor is empty) or, while a reply streams, the Stop button.
+  sendButton: [
+    'button[data-testid="chat-input-send"]',
+    '[data-cds-part="send-slot"] button[type="submit"]',
+  ],
+  stopButton: ['[data-testid="chat-input-stop"]'],
+  // A sent user message; while it is edited it holds a textarea with
+  // Cancel (a ghost button) and Save.
+  userMessage: ['[data-cds="UserMessage"]', '[data-testid="user-message"]'],
+  editArea: ['textarea'],
+  // Save: the edit row's button that is not a ghost (Cancel is one); the
+  // row has no other Button (the info tip is data-cds="InfoTip").
+  editSaveButton: ['button[data-cds="Button"]:not([data-cds-ghost])'],
+  messageActions: ['[data-cds="MessageActions"]'],
+  assistantMessage: [
+    '[data-cds="AssistantMessage"]',
+    '[data-testid="assistant-message"]',
+  ],
+  // A reply marks whether it is still streaming.
+  streaming: '[data-is-streaming]',
+  // The document panel: a tiptap editor that the user and Claude both edit.
+  // Recognised as a card editor (read only for PromptVeil; the request net
+  // checks its saves).
+  cardContainer: ['article[data-lfile-doc]'],
+  editableRoot: ['[contenteditable="true"]', '[contenteditable=""]'],
+} as const;
+
+/**
+ * claude.ai's requests for the safety net (owner's capture, 7 Dec 2026).
+ *
+ * - Messages: POST /api/organizations/<org>/chat_conversations/<id>/
+ *   completion with a JSON body {prompt, timezone, locale, model, …}; the
+ *   reply streams back on the same request. Regenerations post to
+ *   …/retry_completion. IDs are matched as patterns and never kept.
+ * Every other write to claude.ai (conversation creation, renames, project
+ * and style text, document saves) is checked with the free-text selection.
+ */
+const NET = {
+  hostname: 'claude.ai',
+  /** Methods that send data; 'SEND' is a WebSocket message. */
+  writeMethods: new Set(['POST', 'PUT', 'PATCH', 'SEND']),
+  messagePath:
+    /^\/api\/organizations\/[^/]+\/chat_conversations\/[^/]+\/(?:retry_)?completion\/?$/,
+} as const;
+
+const USER_MESSAGE = SELECTORS.userMessage.join(', ');
+const ASSISTANT_MESSAGE = SELECTORS.assistantMessage.join(', ');
+const ANY_MESSAGE = `${USER_MESSAGE}, ${ASSISTANT_MESSAGE}`;
+const COMPOSER_FORM = SELECTORS.composerForm.join(', ');
+const CARD_CONTAINER = SELECTORS.cardContainer.join(', ');
+const EDITABLE_ROOT = SELECTORS.editableRoot.join(', ');
+const MESSAGE_ACTIONS = SELECTORS.messageActions.join(', ');
+
+/**
+ * Conversation URLs: /chat/<uuid>, also under a project. A new chat (/new,
+ * the home page) has none until claude.ai moves to /chat/<uuid>; until then
+ * the chat is pending (TR-A5). Anything that is not a UUID reads as no ID.
+ */
+const CONVERSATION_PATH =
+  /(?:^|\/)chat\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i;
+
+export function conversationIdFromUrl(url: URL): string | null {
+  return CONVERSATION_PATH.exec(url.pathname)?.[1]?.toLowerCase() ?? null;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The user's message text: the completion request's prompt. */
+export function completionTexts(body: unknown): string[] | null {
+  if (!isRecord(body)) return null;
+  const { prompt } = body;
+  if (prompt === undefined) return null;
+  // A prompt of another shape (blocks, parts) counts with every string.
+  return collectJsonValues(prompt);
+}
+
+const ENDPOINTS: readonly NetEndpoint[] = [
+  {
+    surface: 'message',
+    matches: (url, method) =>
+      method === 'POST' && NET.messagePath.test(url.pathname),
+    userTexts: completionTexts,
+    loggedObjects: [],
+  },
+];
+
+/** Empty until a surface tour shows a write with evidence (see ChatGPT). */
+const SKIP: readonly NetSkip[] = [];
+
+/** Empty until the live log shows claude.ai's own background writes. */
+const BACKGROUND: readonly NetBackground[] = [];
+
+const isClaudeHost = (hostname: string): boolean =>
+  hostname === NET.hostname || hostname.endsWith(`.${NET.hostname}`);
+
+/**
+ * Request rules for the MAIN-world safety net. Methods arrive upper-cased
+ * (src/net/request.ts).
+ */
+export const claudeNetRules: SiteNetRules = {
+  isFirstPartyWrite: (url, method) =>
+    isClaudeHost(url.hostname) && NET.writeMethods.has(method),
+  endpoints: ENDPOINTS,
+  skip: SKIP,
+  background: BACKGROUND,
+};
+
+const isStopButton = (button: HTMLElement): boolean =>
+  SELECTORS.stopButton.some((selector) => button.matches(selector));
+
+/** The claude.ai adapter: every optional SiteAdapter part is implemented. */
+export type ClaudeAdapter = SiteAdapter &
+  Required<
+    Pick<SiteAdapter, 'cardEditorFor' | 'readCardText' | 'isReplyComplete'>
+  >;
+
+export function createClaudeAdapter(doc: Document = document): ClaudeAdapter {
+  /** The user message a textarea edits, or null for any other textarea. */
+  const editMessageOf = (el: Element): HTMLElement | null => {
+    const area = el.closest('textarea');
+    if (area === null) return null;
+    return area.closest<HTMLElement>(USER_MESSAGE);
+  };
+
+  /**
+   * One composer per composer form, bound to it: its editor and Send button
+   * are looked up inside it on every call, so a form the page removed
+   * reports its editor missing (the send fails closed).
+   */
+  const formComposers = new WeakMap<HTMLFormElement, Composer>();
+  const composerOfForm = (form: HTMLFormElement): Composer => {
+    let composer = formComposers.get(form);
+    if (composer === undefined) {
+      composer = proseMirrorComposer(doc, {
+        kind: 'main',
+        resolveEditor: () =>
+          form.isConnected ? queryFirst(form, SELECTORS.editor) : null,
+        resolveSendButton: () =>
+          form.isConnected ? queryFirst(form, SELECTORS.sendButton) : null,
+        isStopButton,
+      });
+      formComposers.set(form, composer);
+    }
+    return composer;
+  };
+
+  const mainForms = (): HTMLFormElement[] =>
+    Array.from(doc.querySelectorAll<HTMLFormElement>(COMPOSER_FORM));
+
+  const isHidden = (el: Element): boolean =>
+    el.closest('[hidden], [inert], [aria-hidden="true"]') !== null;
+
+  const editComposer = (message: HTMLElement): Composer | null => {
+    const area = queryFirst(message, SELECTORS.editArea);
+    if (!(area instanceof HTMLTextAreaElement)) return null;
+    return textareaComposer(doc, {
+      kind: 'edit',
+      resolveEditor: () => (area.isConnected ? area : null),
+      resolveSendButton: () =>
+        message.isConnected && area.isConnected
+          ? queryFirst(
+              message,
+              SELECTORS.editSaveButton,
+              (button) => button.closest(MESSAGE_ACTIONS) === null,
+            )
+          : null,
+      isStopButton,
+    });
+  };
+
+  return {
+    id: 'claude',
+
+    matches: (url) => url.hostname === NET.hostname,
+
+    getMainComposer() {
+      const forms = mainForms();
+      const active = doc.activeElement;
+      const chosen =
+        forms.find((form) => active !== null && form.contains(active)) ??
+        forms.find((form) => !isHidden(form)) ??
+        forms[0];
+      return chosen === undefined ? null : composerOfForm(chosen);
+    },
+
+    composerFor(target) {
+      const el = elementOf(target);
+      if (!el) return null;
+      // An edit box: the user message holding the textarea. A click on its
+      // Save button counts too (the button is outside the textarea).
+      const editing = editMessageOf(el);
+      if (editing) return editComposer(editing);
+      const message = el.closest<HTMLElement>(USER_MESSAGE);
+      if (message && queryFirst(message, SELECTORS.editArea) !== null) {
+        return editComposer(message);
+      }
+      const form = el.closest<HTMLFormElement>(COMPOSER_FORM);
+      return form ? composerOfForm(form) : null;
+    },
+
+    getConversationId: () => conversationIdFromUrl(new URL(doc.location.href)),
+
+    // Outermost matches only; nested hooks belong to the same message.
+    getMessageContainers: (within = doc) =>
+      outermostMatches(within, ANY_MESSAGE),
+
+    getMessageContainer(node) {
+      const el = elementOf(node);
+      return el ? outermost(el, ANY_MESSAGE) : null;
+    },
+
+    isAssistantMessage: (el) => el.closest(ASSISTANT_MESSAGE) !== null,
+
+    isReplyComplete(container) {
+      const marked = container.matches(SELECTORS.streaming)
+        ? container
+        : (container.closest(SELECTORS.streaming) ??
+          container.querySelector(SELECTORS.streaming));
+      return marked?.getAttribute('data-is-streaming') === 'false';
+    },
+
+    cardEditorFor(target) {
+      const el = elementOf(target);
+      const root = el?.closest<HTMLElement>(EDITABLE_ROOT) ?? null;
+      if (root === null || this.composerFor(root) !== null) return null;
+      if (root.closest(CARD_CONTAINER) !== null) return root;
+      const message = outermost(root, ANY_MESSAGE);
+      return message !== null && message.closest(ASSISTANT_MESSAGE) !== null
+        ? root
+        : null;
+    },
+
+    readCardText: cardText,
+  };
+}

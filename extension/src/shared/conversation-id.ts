@@ -5,9 +5,13 @@
  */
 import type { SiteId } from './settings.ts';
 
-/** IDs each site uses in its URLs. ChatGPT: UUIDs and older shorter forms. */
+/**
+ * IDs each site uses in its URLs. ChatGPT: UUIDs and older shorter forms.
+ * claude.ai: UUIDs, lower case (the adapter lower-cases them).
+ */
 const SITE_ID_FORMATS: Partial<Record<SiteId, RegExp>> = {
   chatgpt: /^[A-Za-z0-9-]{8,128}$/,
+  claude: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
 };
 
 const PENDING = 'pending';

@@ -7,6 +7,7 @@ import type { SiteId } from '@/src/shared/settings.ts';
 
 const SITE_ORIGINS: readonly (readonly [SiteId, string])[] = [
   ['chatgpt', 'https://chatgpt.com'],
+  ['claude', 'https://claude.ai'],
 ];
 
 /** Tab URL patterns of every vault site (tabs.query). */

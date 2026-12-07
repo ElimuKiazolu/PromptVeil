@@ -104,6 +104,27 @@ export default defineBackground(() => {
           nerThreads = threads;
           await ner.close();
         },
+        /**
+         * Gemini request discovery: sets the marker (6–40 letters and
+         * digits) in every open Gemini tab, or turns it off with null.
+         */
+        discover: async (marker: string | null) => {
+          const tabs = await browser.tabs.query({
+            url: ['https://gemini.google.com/*'],
+          });
+          const sent = await Promise.allSettled(
+            tabs.flatMap((tab) =>
+              tab.id === undefined
+                ? []
+                : [
+                    browser.tabs.sendMessage(tab.id, {
+                      promptveilDiscover: marker,
+                    }),
+                  ],
+            ),
+          );
+          return `${sent.filter((r) => r.status === 'fulfilled').length.toString()} of ${tabs.length.toString()} Gemini tabs`;
+        },
         cleanUp: () =>
           runCleanup(deps).then((result) => ({
             conversations: result.conversations.length,

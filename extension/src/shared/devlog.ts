@@ -14,6 +14,7 @@ import type {
   NetWriteResult,
 } from './net-protocol.ts';
 import type { VaultFailureCode } from './vault-protocol.ts';
+import type { DiscoverReport } from './discover-protocol.ts';
 import type { NerErrorCode } from './ner-protocol.ts';
 import type { NoticeSurface } from '../core/notice/text.ts';
 
@@ -87,11 +88,17 @@ export type DevEvent =
   | 'ner.warm-failed'
   | 'pipeline.kept'
   | 'transform.failed'
+  | 'discover.ready'
+  | 'discover.missing'
+  | 'discover.marker'
+  | 'discover.request'
   | 'pipeline.carried'
   | 'pipeline.dictionary'
   | 'public-names.failed';
 
 export type DevReason =
+  | 'on'
+  | 'off'
   | 'editor-missing'
   | 'send-button-missing'
   | 'send-button-disabled'
@@ -168,6 +175,12 @@ export interface DevDetails {
   block?: boolean;
   /** Durations of a send's phases, in ms. */
   timings?: Readonly<Partial<Record<TimingPhase, number>>>;
+  /**
+   * Request discovery (Gemini, development builds): one request's transport,
+   * method, host, path with IDs replaced, body kind, text length and the
+   * layer where the owner's marker was found. Never content.
+   */
+  discover?: DiscoverReport;
 }
 
 const TIMING_PHASES: readonly TimingPhase[] = [
@@ -218,6 +231,18 @@ export function devlog(event: DevEvent, details: DevDetails = {}): void {
       const value = details.timings[phase];
       if (value !== undefined) parts.push(`${phase}=${ms(value)}`);
     }
+  }
+  if (details.discover !== undefined) {
+    const d = details.discover;
+    parts.push(
+      `transport=${d.transport}`,
+      `method=${d.method}`,
+      `host=${d.host}`,
+      `path=${d.path}`,
+      `body=${d.body}`,
+      `chars=${d.chars.toString()}`,
+      `found=${d.found}`,
+    );
   }
   // Info level is visible with DevTools' default console levels.
   console.info(parts.join(' '));

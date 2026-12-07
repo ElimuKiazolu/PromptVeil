@@ -10,10 +10,16 @@ import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { selfSignedCertificate } from './cert.ts';
+import { claudePageScript } from './claude-page.ts';
 import { pageScript } from './page.ts';
 
 export const SITE_HOST = 'chatgpt.com';
 export const OTHER_HOST = 'other.test';
+export const CLAUDE_HOST = 'claude.ai';
+const CLAUDE_FIXTURES = new URL(
+  '../../fixtures/sites/claude/',
+  import.meta.url,
+);
 const NONCE = 'r3c0rdNonce';
 const FIXTURES = new URL('../../fixtures/sites/chatgpt/', import.meta.url);
 
@@ -103,12 +109,68 @@ ${fixture('composer.html')}
 </body></html>`;
 }
 
+function claudeFixture(name: string): string {
+  return readFileSync(new URL(name, CLAUDE_FIXTURES), 'utf8');
+}
+
+/** Replaces exactly one match of `pattern` in a fixture. */
+function once(html: string, pattern: RegExp, replacement: string): string {
+  const replaced = html.replace(pattern, replacement);
+  if (replaced === html) throw new Error('fixture pattern not found');
+  return replaced;
+}
+
+/** The claude.ai copy, built from the sanitised claude.ai snapshots. */
+function claudePage(): string {
+  const user = once(
+    claudeFixture('user-message.html'),
+    /<p dir="auto"\s*>[^<]*<\/p>/,
+    '<p dir="auto" data-slot=""></p>',
+  );
+  const reply = once(
+    claudeFixture('reply.html'),
+    /<ul dir="ltr">[\s\S]*?<\/ul>/,
+    '<p dir="ltr" data-slot=""></p>',
+  );
+  // The edit box: its hidden size mirror is emptied (it held the captured
+  // message).
+  const edit = once(
+    claudeFixture('edit-box.html'),
+    /(<div aria-hidden="true" dir="auto" data-find-omitted=""[^>]*>)[\s\S]*?(<\/div>)/,
+    '$1$2',
+  );
+  const doc = once(
+    once(
+      claudeFixture('doc-panel.html'),
+      /<div contenteditable="true"/,
+      '<div id="doc-editor" contenteditable="true"',
+    ),
+    /<p data-bid="p1">[^<]*<\/p>/,
+    '<p data-bid="p1" id="doc-text"></p>',
+  );
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Claude</title></head><body>
+<nav id="sidebar"><a href="/new" id="new-chat">New chat</a><div id="rename"><input id="rename-input" aria-label="Chat name"><button id="rename-save" type="button">Rename</button></div><div id="convs"></div></nav>
+<main id="thread"></main>
+<aside id="doc">${doc}</aside>
+<template id="tpl-user">${user}</template>
+<template id="tpl-reply">${reply}</template>
+<template id="tpl-edit">${edit}</template>
+${claudeFixture('composer.html')}
+<script nonce="${NONCE}">${claudePageScript()}</script>
+</body></html>`;
+}
+
 const OTHER_PAGE =
   '<!doctype html><html><head><meta charset="utf-8"><title>Elsewhere</title></head><body><p>Another site.</p></body></html>';
 
 export async function startSite(): Promise<Site> {
   const page = chatPage();
-  const { key, cert } = selfSignedCertificate([SITE_HOST, OTHER_HOST]);
+  const claude = claudePage();
+  const { key, cert } = selfSignedCertificate([
+    SITE_HOST,
+    OTHER_HOST,
+    CLAUDE_HOST,
+  ]);
   const conversations = new Map<string, StoredMessage[]>();
   const requests: RecordedRequest[] = [];
   const prompts: string[] = [];
@@ -130,6 +192,46 @@ export async function startSite(): Promise<Site> {
       if (host === OTHER_HOST) {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         res.end(OTHER_PAGE);
+        return;
+      }
+      if (host === CLAUDE_HOST) {
+        const url = new URL(path, `https://${CLAUDE_HOST}`);
+        if (url.pathname === '/api/e2e/list') {
+          json([...conversations.keys()]);
+          return;
+        }
+        const stored = /^\/api\/e2e\/conv\/([0-9a-f-]+)$/.exec(url.pathname);
+        if (stored?.[1]) {
+          json(conversations.get(stored[1]) ?? []);
+          return;
+        }
+        const completion =
+          /^\/api\/organizations\/[^/]+\/chat_conversations\/([0-9a-f-]+)\/completion$/.exec(
+            url.pathname,
+          );
+        if (method === 'POST' && completion?.[1]) {
+          const { prompt } = JSON.parse(body) as { prompt: string };
+          prompts.push(prompt);
+          const id = completion[1];
+          const messages = conversations.get(id) ?? [];
+          const reply = handler?.(prompt) ?? defaultReply(prompt);
+          messages.push(
+            { role: 'user', text: prompt },
+            { role: 'assistant', text: reply.text },
+          );
+          conversations.set(id, messages);
+          json({ ok: true });
+          return;
+        }
+        if (url.pathname.startsWith('/api/')) {
+          json({ ok: true });
+          return;
+        }
+        res.writeHead(200, {
+          'content-type': 'text/html; charset=utf-8',
+          'content-security-policy': `script-src 'nonce-${NONCE}' 'strict-dynamic'; object-src 'none'; base-uri 'none'`,
+        });
+        res.end(claude);
         return;
       }
       const url = new URL(path, `https://${SITE_HOST}`);

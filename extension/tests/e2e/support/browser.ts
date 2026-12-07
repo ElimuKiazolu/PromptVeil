@@ -15,12 +15,60 @@ import puppeteer, {
   type WebWorker,
 } from 'puppeteer-core';
 import type { PageApi, PageRequest, RequestOutcome } from './page.ts';
-import { OTHER_HOST, SITE_HOST, type Site } from './site.ts';
+import {
+  CLAUDE_HOST,
+  OTHER_HOST,
+  SITE_HOST,
+  type RecordedRequest,
+  type Site,
+} from './site.ts';
 
-/** The editor of the composer the page shows (others may be hidden). */
-export const EDITOR =
-  'form[data-chatgpt-composer]:not([hidden]) [contenteditable="true"]';
-const MESSAGE_PATH = '/backend-api/f/conversation';
+/** What the helpers need to know about a site's copy. */
+export interface SiteProfile {
+  readonly host: string;
+  /** The editor of the composer the page shows (others may be hidden). */
+  readonly editor: string;
+  /** The path a new chat starts on. */
+  readonly newChatPath: string;
+  isMessageRequest(request: RecordedRequest): boolean;
+  /** The prompt in a message request's body. */
+  promptOf(body: string): string;
+  conversationId(url: URL): string | null;
+}
+
+export const CHATGPT: SiteProfile = {
+  host: SITE_HOST,
+  editor: 'form[data-chatgpt-composer]:not([hidden]) [contenteditable="true"]',
+  newChatPath: '/',
+  isMessageRequest: (r) =>
+    r.host === SITE_HOST &&
+    r.method === 'POST' &&
+    r.url === '/backend-api/f/conversation',
+  promptOf(body) {
+    const parsed = JSON.parse(body) as {
+      messages: { content: { parts: string[] } }[];
+    };
+    return parsed.messages[0]?.content.parts[0] ?? '';
+  },
+  conversationId: (url) =>
+    /^\/c\/([A-Za-z0-9-]+)/.exec(url.pathname)?.[1] ?? null,
+};
+
+export const CLAUDE: SiteProfile = {
+  host: CLAUDE_HOST,
+  editor: '[data-testid="chat-input"]',
+  newChatPath: '/new',
+  isMessageRequest: (r) =>
+    r.host === CLAUDE_HOST &&
+    r.method === 'POST' &&
+    /\/chat_conversations\/[^/]+\/completion$/.test(r.url),
+  promptOf: (body) => (JSON.parse(body) as { prompt: string }).prompt,
+  conversationId: (url) =>
+    /^\/chat\/([0-9a-f-]{36})/.exec(url.pathname)?.[1] ?? null,
+};
+
+/** The ChatGPT copy's editor (most checks use ChatGPT). */
+export const EDITOR = CHATGPT.editor;
 
 export const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -135,11 +183,13 @@ export interface SendResult {
 
 export class Tab {
   readonly page: Page;
+  readonly profile: SiteProfile;
   private readonly site: Site;
 
-  constructor(page: Page, site: Site) {
+  constructor(page: Page, site: Site, profile: SiteProfile = CHATGPT) {
     this.page = page;
     this.site = site;
+    this.profile = profile;
   }
 
   async front(): Promise<void> {
@@ -151,23 +201,27 @@ export class Tab {
   }
 
   conversationId(): string | null {
-    return /^\/c\/([A-Za-z0-9-]+)/.exec(this.url().pathname)?.[1] ?? null;
+    return this.profile.conversationId(this.url());
   }
 
   async newChat(): Promise<void> {
     await this.front();
     await this.page.click('#new-chat');
-    await waitFor(() => this.url().pathname === '/', 5_000, 'new chat');
+    await waitFor(
+      () => this.url().pathname === this.profile.newChatPath,
+      5_000,
+      'new chat',
+    );
   }
 
   async type(text: string): Promise<void> {
     await this.front();
-    await this.page.focus(EDITOR);
+    await this.page.focus(this.profile.editor);
     await this.page.keyboard.type(text);
   }
 
   editorText(): Promise<string> {
-    return this.page.$eval(EDITOR, (el) => el.textContent);
+    return this.page.$eval(this.profile.editor, (el) => el.textContent);
   }
 
   /**
@@ -188,14 +242,11 @@ export class Tab {
       () =>
         this.site.requests
           .slice(before)
-          .find((r) => r.method === 'POST' && r.url === MESSAGE_PATH),
+          .find((r) => this.profile.isMessageRequest(r)),
       20_000,
       'message request',
     );
-    const body = JSON.parse(request.body) as {
-      messages: { content: { parts: string[] } }[];
-    };
-    const received = body.messages[0]?.content.parts[0] ?? '';
+    const received = this.profile.promptOf(request.body);
     if (options.newChat === true) {
       await waitFor(() => this.conversationId(), 10_000, 'conversation id');
     }
@@ -211,7 +262,7 @@ export class Tab {
     await sleep(wait);
     const sent = this.site.requests
       .slice(before)
-      .some((r) => r.method === 'POST' && r.url === MESSAGE_PATH);
+      .some((r) => this.profile.isMessageRequest(r));
     if (sent) throw new Error('a message request reached the site');
   }
 
@@ -219,12 +270,12 @@ export class Tab {
   async pressEnterBlocked(wait = 2_000): Promise<void> {
     const before = this.site.requests.length;
     await this.front();
-    await this.page.focus(EDITOR);
+    await this.page.focus(this.profile.editor);
     await this.page.keyboard.press('Enter');
     await sleep(wait);
     const sent = this.site.requests
       .slice(before)
-      .some((r) => r.method === 'POST' && r.url === MESSAGE_PATH);
+      .some((r) => this.profile.isMessageRequest(r));
     if (sent) throw new Error('a message request reached the site');
   }
 
@@ -373,8 +424,11 @@ export interface Harness {
   readonly logs: LogBook;
   readonly extensionDir: string;
   extensionId(): string;
-  /** Opens a tab on `path` and waits until the extension is ready there. */
-  openTab(path?: string): Promise<Tab>;
+  /**
+   * Opens a tab on `path` of a site's copy (ChatGPT by default) and waits
+   * until the extension is ready there.
+   */
+  openTab(path?: string, profile?: SiteProfile): Promise<Tab>;
   /** Opens a tab on another site (no content script). */
   openOtherSite(): Promise<Page>;
   /** The extension's running service worker (woken if stopped). */
@@ -408,7 +462,9 @@ export async function launch(
       ? {}
       : { userDataDir: options.userDataDir }),
     args: [
-      `--host-resolver-rules=MAP ${SITE_HOST}:443 127.0.0.1:${site.port.toString()}, MAP ${OTHER_HOST}:443 127.0.0.1:${site.port.toString()}`,
+      `--host-resolver-rules=${[SITE_HOST, OTHER_HOST, CLAUDE_HOST]
+        .map((host) => `MAP ${host}:443 127.0.0.1:${site.port.toString()}`)
+        .join(', ')}`,
       '--ignore-certificate-errors',
       '--no-first-run',
       '--no-default-browser-check',
@@ -455,12 +511,14 @@ export async function launch(
     logs,
     extensionDir,
     extensionId: () => extensionId,
-    async openTab(path = '/') {
+    async openTab(path, profile = CHATGPT) {
       const page = await openPage();
       const mark = logs.mark();
-      await page.goto(`https://${SITE_HOST}${path}`, { waitUntil: 'load' });
+      await page.goto(`https://${profile.host}${path ?? profile.newChatPath}`, {
+        waitUntil: 'load',
+      });
       await logs.waitFor(/ warmup\.done/, mark, 30_000, 'page');
-      return new Tab(page, site);
+      return new Tab(page, site, profile);
     },
     async openOtherSite() {
       const page = await openPage();

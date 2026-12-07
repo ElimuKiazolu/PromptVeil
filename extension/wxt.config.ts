@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defaultClientConditions } from 'vite';
@@ -22,8 +22,15 @@ const DETECTION_MODULE = 'detection.js';
 /** Pages that exist only in benchmark builds (the NER benchmark). */
 const BENCH_ENTRYPOINTS = new Set(['bench', 'offscreen-bench']);
 
-/** Pages that exist only in development builds (the NER test page). */
-const DEV_ENTRYPOINTS = new Set(['ner-test']);
+/**
+ * Entrypoints that exist only in development builds: the NER test page and
+ * Gemini request discovery (both of its content scripts).
+ */
+const DEV_ENTRYPOINTS = new Set([
+  'ner-test',
+  'gemini-discover',
+  'gemini-discover-net',
+]);
 
 /**
  * Benchmark builds: `npm run bench:build` (cross-origin isolated, so
@@ -175,6 +182,19 @@ export default defineConfig({
           `package is ${packageBytes.toString()} bytes, over the ${MAX_PACKAGE_BYTES.toString()}-byte limit (NFR4)`,
         );
       }
+      // Development-only entrypoints must never ship (Gemini discovery logs
+      // request shapes; the NER test page).
+      if (wxt.config.mode === 'production') {
+        const manifest = readFileSync(join(outDir, 'manifest.json'), 'utf8');
+        const leaked = [...DEV_ENTRYPOINTS].filter((name) =>
+          manifest.includes(name),
+        );
+        if (leaked.length > 0) {
+          throw new Error(
+            `production build lists development entrypoints: ${leaked.join(', ')}`,
+          );
+        }
+      }
     },
   },
   manifest: ({ mode, command }) => ({
@@ -188,13 +208,14 @@ export default defineConfig({
       'https://gemini.google.com/*',
       'https://claude.ai/*',
     ],
-    // Only the content script on chatgpt.com reads them (the detection
-    // module and the stand-in word lists), through URLs that change per
-    // browser session, so pages cannot use them to detect the extension.
+    // Only the content scripts on chatgpt.com and claude.ai read them (the
+    // detection module and the stand-in word lists), through URLs that
+    // change per browser session, so pages cannot use them to detect the
+    // extension.
     web_accessible_resources: [
       {
         resources: [DETECTION_MODULE, 'data/*.json', 'lists/*.json'],
-        matches: ['https://chatgpt.com/*'],
+        matches: ['https://chatgpt.com/*', 'https://claude.ai/*'],
         use_dynamic_url: true,
       },
     ],

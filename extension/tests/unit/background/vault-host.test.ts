@@ -170,7 +170,16 @@ describe('sender checks', () => {
     expect(senderSite({ ...base, url: 'https://chatgpt.com.example/' })).toBe(
       null,
     );
-    expect(senderSite({ ...base, url: 'https://claude.ai/chat/x' })).toBeNull();
+    // claude.ai is a vault site since P8.1; lookalikes and Gemini are not.
+    expect(senderSite({ ...base, url: 'https://claude.ai/chat/x' })).toBe(
+      'claude',
+    );
+    expect(senderSite({ ...base, url: 'https://claude.ai.example/' })).toBe(
+      null,
+    );
+    expect(
+      senderSite({ ...base, url: 'https://gemini.google.com/app' }),
+    ).toBeNull();
     expect(senderSite({ ...base, url: 'not a url' })).toBeNull();
     expect(senderSite(base)).toBeNull();
   });
