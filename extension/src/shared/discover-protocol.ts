@@ -10,7 +10,12 @@ import type { NetTransport } from './net-protocol.ts';
 export const DISCOVER_MAIN_HELLO = 'promptveil:discover-main-hello';
 export const DISCOVER_KEY_OFFER = 'promptveil:discover-key-offer';
 
-export type DiscoverChannelMessage = 'ready' | 'marker' | 'report';
+export type DiscoverChannelMessage =
+  | 'ready'
+  | 'marker'
+  | 'report'
+  /** A guarded property the page changed (src/net/redefined.ts). */
+  | 'redefined';
 
 export function discoverChannelEvent(
   key: string,

@@ -12,6 +12,7 @@ import type { AddressInfo } from 'node:net';
 import { selfSignedCertificate } from './cert.ts';
 import { claudePageScript } from './claude-page.ts';
 import { pageScript } from './page.ts';
+import { REDEFINE_QUERY, redefineBootScript } from './redefine-boot.ts';
 
 export const SITE_HOST = 'chatgpt.com';
 export const OTHER_HOST = 'other.test';
@@ -163,9 +164,22 @@ ${claudeFixture('composer.html')}
 const OTHER_PAGE =
   '<!doctype html><html><head><meta charset="utf-8"><title>Elsewhere</title></head><body><p>Another site.</p></body></html>';
 
+/** The page with the redefining start-up script first in its head. */
+function withRedefiningBoot(html: string): string {
+  return once(
+    html,
+    /<head>/,
+    `<head><script nonce="${NONCE}">${redefineBootScript()}</script>`,
+  );
+}
+
 export async function startSite(): Promise<Site> {
   const page = chatPage();
   const claude = claudePage();
+  const redefiningPage = withRedefiningBoot(page);
+  const redefiningClaude = withRedefiningBoot(claude);
+  const redefines = (path: string): boolean =>
+    new URL(path, 'https://copy.test').search === `?${REDEFINE_QUERY}`;
   const { key, cert } = selfSignedCertificate([
     SITE_HOST,
     OTHER_HOST,
@@ -231,7 +245,7 @@ export async function startSite(): Promise<Site> {
           'content-type': 'text/html; charset=utf-8',
           'content-security-policy': `script-src 'nonce-${NONCE}' 'strict-dynamic'; object-src 'none'; base-uri 'none'`,
         });
-        res.end(claude);
+        res.end(redefines(path) ? redefiningClaude : claude);
         return;
       }
       const url = new URL(path, `https://${SITE_HOST}`);
@@ -267,7 +281,7 @@ export async function startSite(): Promise<Site> {
         'content-type': 'text/html; charset=utf-8',
         'content-security-policy': `script-src 'nonce-${NONCE}' 'strict-dynamic'; object-src 'none'; base-uri 'none'`,
       });
-      res.end(page);
+      res.end(redefines(path) ? redefiningPage : page);
     });
   });
 

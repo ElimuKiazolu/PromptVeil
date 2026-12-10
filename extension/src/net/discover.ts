@@ -17,6 +17,12 @@ import {
 import { isHandshakeWindowOpen } from '@/src/shared/net-protocol.ts';
 import { captureCodecs, type BodyContent, type CodecGlobals } from './body.ts';
 import type { DescribedRequest } from './request.ts';
+import {
+  createNetProbe,
+  startRedefineWatch,
+  type ProbeWindow,
+  type RedefineWatch,
+} from './redefined.ts';
 import { originalFunction, wrapNetwork, type NetWindow } from './wrappers.ts';
 
 /**
@@ -71,7 +77,9 @@ export function describeForDiscovery(
 }
 
 export function installDiscovery(
-  win: NetWindow & CodecGlobals,
+  win: NetWindow &
+    CodecGlobals &
+    ProbeWindow & { performance: { now(): number } },
   doc: Document,
 ): void {
   const proto = EventTarget.prototype;
@@ -110,18 +118,44 @@ export function installDiscovery(
     dispatch.call(doc, new CustomEventCtor(DISCOVER_MAIN_HELLO));
   }
 
-  wrapNetwork(win, captureCodecs(win), (request, transport) => {
-    const report =
-      key === null ? null : describeForDiscovery(request, transport, marker);
-    if (report !== null && key !== null) {
+  const setTimer = originalFunction(win, 'setTimeout');
+  const now = originalFunction(win.performance, 'now');
+  const probe = createNetProbe();
+  let watch: RedefineWatch | null = null;
+
+  const properties = wrapNetwork(
+    win,
+    captureCodecs(win),
+    (request, transport) => {
+      const report =
+        key === null ? null : describeForDiscovery(request, transport, marker);
+      if (report !== null && report.method !== 'GET') watch?.onRequest();
+      if (report !== null && key !== null) {
+        dispatch.call(
+          doc,
+          new CustomEventCtor(discoverChannelEvent(key, 'report'), {
+            detail: JSON.stringify(report),
+          }),
+        );
+      }
+      // Discovery only watches: every request goes out.
+      return true;
+    },
+    probe,
+  );
+  watch = startRedefineWatch(win, properties, probe, {
+    setTimer(handler, ms) {
+      Reflect.apply(setTimer, win, [handler, ms]);
+    },
+    now: () => now.call(win.performance),
+    report(report) {
+      if (key === null) return;
       dispatch.call(
         doc,
-        new CustomEventCtor(discoverChannelEvent(key, 'report'), {
+        new CustomEventCtor(discoverChannelEvent(key, 'redefined'), {
           detail: JSON.stringify(report),
         }),
       );
-    }
-    // Discovery only watches: every request goes out.
-    return true;
+    },
   });
 }

@@ -66,6 +66,14 @@ export type VerdictListener = (
 /** A report from the net as dev-log details (fixed codes only). */
 function reportDetails(report: NetReport): DevDetails {
   switch (report.event) {
+    case 'net.redefined':
+      return {
+        redefined: {
+          property: report.property,
+          by: report.by,
+          reaches: report.reaches,
+        },
+      };
     case 'net.added':
       return { count: report.count };
     case 'net.verified':

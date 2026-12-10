@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_BLOCKED_FORMS,
+  parseRedefined,
   parseReport,
   parseVerdict,
   parseVerifyRequest,
@@ -123,5 +124,33 @@ describe('blocked reports', () => {
     ]) {
       expect(parseReport(JSON.stringify({ ...blocked, ...change }))).toBeNull();
     }
+  });
+});
+
+describe('redefinition reports', () => {
+  const report = { property: 'xhr-send', by: 'defineProperty', reaches: true };
+
+  it('reads one as a net report and on its own', () => {
+    expect(
+      parseReport(JSON.stringify({ event: 'net.redefined', ...report })),
+    ).toEqual({ event: 'net.redefined', ...report });
+    expect(parseRedefined(JSON.stringify(report))).toEqual(report);
+    expect(parseRedefined(report)).toEqual(report);
+  });
+
+  it('rejects anything but the fixed codes', () => {
+    for (const change of [
+      { property: 'XMLHttpRequest.prototype.send' },
+      { property: 'fetch dana@example.com' },
+      { by: 'replaced' },
+      { reaches: 'yes' },
+      { reaches: undefined },
+    ]) {
+      expect(
+        parseRedefined(JSON.stringify({ ...report, ...change })),
+      ).toBeNull();
+    }
+    expect(parseRedefined('not json')).toBeNull();
+    expect(parseRedefined(null)).toBeNull();
   });
 });

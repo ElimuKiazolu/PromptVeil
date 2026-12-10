@@ -12,6 +12,7 @@ import type {
   NetTransport,
   NetWriteCheck,
   NetWriteResult,
+  RedefinedReport,
 } from './net-protocol.ts';
 import type { VaultFailureCode } from './vault-protocol.ts';
 import type { DiscoverReport } from './discover-protocol.ts';
@@ -46,6 +47,7 @@ export type DevEvent =
   | 'net.added'
   | 'net.verified'
   | 'net.write'
+  | 'net.redefined'
   | 'message.rejected'
   | 'message.failed'
   | 'prepass.failed'
@@ -181,6 +183,11 @@ export interface DevDetails {
    * layer where the owner's marker was found. Never content.
    */
   discover?: DiscoverReport;
+  /**
+   * A guarded network function the page changed (net.redefined): which,
+   * how, and whether a test call still reaches the guard.
+   */
+  redefined?: RedefinedReport;
 }
 
 const TIMING_PHASES: readonly TimingPhase[] = [
@@ -242,6 +249,14 @@ export function devlog(event: DevEvent, details: DevDetails = {}): void {
       `body=${d.body}`,
       `chars=${d.chars.toString()}`,
       `found=${d.found}`,
+    );
+  }
+  if (details.redefined !== undefined) {
+    const r = details.redefined;
+    parts.push(
+      `property=${r.property}`,
+      `by=${r.by}`,
+      `reaches=${r.reaches ? 'yes' : 'no'}`,
     );
   }
   // Info level is visible with DevTools' default console levels.

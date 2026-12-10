@@ -1,5 +1,6 @@
 import type { StandInMapping } from '@/src/core/restore/index.ts';
 import type { CodecGlobals } from '@/src/net/body.ts';
+import type { ProbeWindow } from '@/src/net/redefined.ts';
 import type { NetWindow } from '@/src/net/wrappers.ts';
 
 /** A document as it is at document_start: no element besides the root. */
@@ -72,10 +73,13 @@ export function fakeWindow() {
     Request,
     ReadableStream,
     DecompressionStream,
+    AbortController,
+    crypto,
   };
   return {
     win: win as unknown as NetWindow &
-      CodecGlobals & { performance: { now(): number } },
+      CodecGlobals &
+      ProbeWindow & { performance: { now(): number } },
     sent,
     payloads,
     FakeXhr,

@@ -270,8 +270,72 @@ export interface NetBlockedReport {
 /** Most form hashes a blocked report carries. */
 export const MAX_BLOCKED_FORMS = 20;
 
+/**
+ * The properties the net guards (src/net/wrappers.ts): window.fetch,
+ * XMLHttpRequest.prototype.open and .send, WebSocket.prototype.send,
+ * Navigator.prototype.sendBeacon and the navigator object's own sendBeacon.
+ */
+export const GUARDED_NAMES = [
+  'fetch',
+  'xhr-open',
+  'xhr-send',
+  'websocket-send',
+  'beacon',
+  'navigator-beacon',
+] as const;
+export type GuardedName = (typeof GUARDED_NAMES)[number];
+
+/**
+ * How a guarded property changed (development diagnostic):
+ * - defineProperty: the page put another property in its place;
+ * - assignment: the page assigned a function, which our setter put behind
+ *   the guard (the property is still ours);
+ * - unknown: the property is gone or cannot be read.
+ */
+export type RedefinedBy = 'defineProperty' | 'assignment' | 'unknown';
+const REDEFINED_BY: readonly string[] = [
+  'defineProperty',
+  'assignment',
+  'unknown',
+];
+
+/** A guarded property the page changed, and whether calls still reach us. */
+export interface RedefinedReport {
+  property: GuardedName;
+  by: RedefinedBy;
+  /** A test call through the property's current value reached the guard. */
+  reaches: boolean;
+}
+
+/** A redefinition report (a JSON string or a parsed object); null if not. */
+export function parseRedefined(detail: unknown): RedefinedReport | null {
+  const r =
+    typeof detail === 'string'
+      ? parseObject(detail)
+      : typeof detail === 'object' && detail !== null
+        ? (detail as Record<string, unknown>)
+        : null;
+  if (r === null) return null;
+  const { property, by, reaches } = r;
+  if (
+    !GUARDED_NAMES.some((name) => name === property) ||
+    typeof by !== 'string' ||
+    !REDEFINED_BY.includes(by) ||
+    typeof reaches !== 'boolean'
+  ) {
+    return null;
+  }
+  return {
+    property: property as GuardedName,
+    by: by as RedefinedBy,
+    reaches,
+  };
+}
+
 /** What the net reports back; fixed codes only, never request content. */
 export type NetReport =
+  /** Development builds: a guarded property the page changed. */
+  | ({ event: 'net.redefined' } & RedefinedReport)
   | NetBlockedReport
   | {
       event: 'net.skipped-binary';
@@ -398,6 +462,11 @@ export function parseReport(detail: unknown): NetReport | null {
       typeof block === 'boolean'
       ? { event: 'net.verified', ms, block }
       : null;
+  }
+  // Development builds only: production nets never send it.
+  if (import.meta.env.DEV && r.event === 'net.redefined') {
+    const redefined = parseRedefined(r);
+    return redefined === null ? null : { event: 'net.redefined', ...redefined };
   }
   if (r.event === 'net.added') {
     const { count } = r;

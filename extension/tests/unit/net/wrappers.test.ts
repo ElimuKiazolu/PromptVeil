@@ -214,18 +214,60 @@ describe('wrapNetwork', () => {
       expect(env.calls.beacon).toEqual([]);
     });
 
-    it('cannot be redefined with defineProperty', () => {
-      expect(() =>
-        Object.defineProperty(pageNavigator(), 'sendBeacon', {
-          value: () => true,
-        }),
-      ).toThrow(TypeError);
-      expect(() =>
-        Object.defineProperty(env.win, 'fetch', {
-          value: () => Promise.resolve(new Response()),
-        }),
-      ).toThrow(TypeError);
+    it('lets the page redefine a function with defineProperty without throwing', () => {
+      // Gemini's start-up code wraps XMLHttpRequest.prototype.send this way;
+      // a throw here stopped the whole page from loading.
+      const proto = env.FakeXhr.prototype;
+      const current: unknown = Reflect.get(proto, 'send');
+      if (typeof current !== 'function') throw new TypeError('send');
+      expect(() => {
+        Object.defineProperty(proto, 'send', {
+          configurable: true,
+          writable: true,
+          value: function (this: XMLHttpRequest, body?: unknown) {
+            Reflect.apply(current, this, [body]);
+          },
+        });
+      }).not.toThrow();
+    });
+
+    it('keeps checking every transport the page redefines on top of ours', async () => {
+      // The usual polyfill pattern: read the current function (the guard)
+      // and define a wrapper of it in its place.
+      const redefine = (owner: object, key: string): void => {
+        const current: unknown = Reflect.get(owner, key);
+        if (typeof current !== 'function') throw new TypeError(key);
+        Object.defineProperty(owner, key, {
+          configurable: true,
+          writable: true,
+          value: function (this: unknown, ...args: unknown[]) {
+            return Reflect.apply(current, this, args) as unknown;
+          },
+        });
+      };
+      redefine(env.win, 'fetch');
+      redefine(env.FakeXhr.prototype, 'send');
+      redefine(env.FakeWebSocket.prototype, 'send');
+      redefine(env.FakeNavigator.prototype, 'sendBeacon');
+      redefine(pageNavigator(), 'sendBeacon');
+
+      await expect(
+        env.win.fetch('/x', { method: 'POST', body: 'a secret' }),
+      ).rejects.toThrow(TypeError);
+      const xhr = new env.FakeXhr();
+      xhr.open('POST', '/y');
+      xhr.send('a secret');
+      new env.FakeWebSocket().send('a secret');
       expect(pageNavigator().sendBeacon('/log', 'a secret')).toBe(false);
+      expect(new env.FakeNavigator().sendBeacon('/log', 'a secret')).toBe(
+        false,
+      );
+      expect(env.calls).toEqual({ fetch: [], xhr: [], ws: [], beacon: [] });
+
+      await env.win.fetch('/ok');
+      xhr.send('fine');
+      expect(env.calls.fetch).toHaveLength(1);
+      expect(env.calls.xhr).toEqual(['fine']);
     });
 
     it('keeps checking fetch after the page restores a "native" function', async () => {

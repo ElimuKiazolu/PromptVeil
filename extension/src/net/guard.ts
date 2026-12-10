@@ -22,6 +22,12 @@ import {
   type DescribedRequest,
   type WriteDescription,
 } from './request.ts';
+import {
+  createNetProbe,
+  startRedefineWatch,
+  type ProbeWindow,
+  type RedefineWatch,
+} from './redefined.ts';
 import { originalFunction, wrapNetwork, type NetWindow } from './wrappers.ts';
 
 /**
@@ -71,7 +77,9 @@ const UNREADABLE = new Set(['too-large', 'corrupt']);
  * tab, in any common writing, blocks the request.
  */
 export function installNetGuard(
-  win: NetWindow & CodecGlobals & { performance: { now(): number } },
+  win: NetWindow &
+    CodecGlobals &
+    ProbeWindow & { performance: { now(): number } },
   doc: Document,
   rules: SiteNetRules,
 ): void {
@@ -198,68 +206,90 @@ export function installNetGuard(
     return true;
   };
 
-  wrapNetwork(win, codecs, (request: DescribedRequest, transport) => {
-    let category: NetCategory = 'other';
-    try {
-      const texts = requestTexts(request, rules);
-      const { write } = texts;
-      category = write?.surface ?? 'other';
-      const { skipped } = request.body;
-      if (skipped !== null) {
-        channel.report({
-          event: 'net.skipped-binary',
-          category,
-          transport,
-          reason: skipped,
-        });
-      }
-      const checked: NetWriteCheck =
-        write === null || write.skipped
-          ? 'skipped'
-          : transport === 'fetch'
-            ? 'full'
-            : 'sync';
-      if (write !== null && !write.skipped && skipped !== null) {
-        if (UNREADABLE.has(skipped)) {
-          logWrite(request, write, transport, checked, 'block');
-          return blocked(1, category, transport, 'unreadable');
+  // Development builds: the diagnostic that reports guarded properties the
+  // page changed (absent from production).
+  const probe = import.meta.env.DEV ? createNetProbe() : undefined;
+  let watch: RedefineWatch | null = null;
+
+  const properties = wrapNetwork(
+    win,
+    codecs,
+    (request: DescribedRequest, transport) => {
+      let category: NetCategory = 'other';
+      try {
+        const texts = requestTexts(request, rules);
+        const { write } = texts;
+        category = write?.surface ?? 'other';
+        const { skipped } = request.body;
+        if (skipped !== null) {
+          channel.report({
+            event: 'net.skipped-binary',
+            category,
+            transport,
+            reason: skipped,
+          });
         }
+        const checked: NetWriteCheck =
+          write === null || write.skipped
+            ? 'skipped'
+            : transport === 'fetch'
+              ? 'full'
+              : 'sync';
+        if (write !== null && !write.skipped && skipped !== null) {
+          if (UNREADABLE.has(skipped)) {
+            logWrite(request, write, transport, checked, 'block');
+            return blocked(1, category, transport, 'unreadable');
+          }
+        }
+        const verdict = decideRequest(
+          {
+            all: texts.all,
+            user: write === null || write.skipped ? null : write.user,
+          },
+          knowledge,
+          category === 'message',
+        );
+        if (verdict.block) {
+          if (write !== null)
+            logWrite(request, write, transport, checked, 'block');
+          return verdict.tier === 1
+            ? blocked(1, category, transport, 'email', {
+                emails: verdict.emails,
+                forms: verdict.forms,
+              })
+            : blocked(2, category, transport, 'masked', {
+                forms: verdict.forms,
+              });
+        }
+        if (write === null) return true;
+        if (import.meta.env.DEV && category === 'message') {
+          channel.report({ event: 'net.checked', category, transport });
+          watch?.onRequest();
+        }
+        // Only fetch can wait; the other transports keep the checks above.
+        if (checked === 'full' && write.user.length > 0) {
+          return verify(request, write);
+        }
+        logWrite(request, write, transport, checked, 'pass');
+        return true;
+      } catch {
+        // A request the net cannot inspect does not go out; the failure is
+        // reported, never ignored.
+        channel.report({ event: 'net.failed', category, transport });
+        return false;
       }
-      const verdict = decideRequest(
-        {
-          all: texts.all,
-          user: write === null || write.skipped ? null : write.user,
-        },
-        knowledge,
-        category === 'message',
-      );
-      if (verdict.block) {
-        if (write !== null)
-          logWrite(request, write, transport, checked, 'block');
-        return verdict.tier === 1
-          ? blocked(1, category, transport, 'email', {
-              emails: verdict.emails,
-              forms: verdict.forms,
-            })
-          : blocked(2, category, transport, 'masked', {
-              forms: verdict.forms,
-            });
-      }
-      if (write === null) return true;
-      if (import.meta.env.DEV && category === 'message') {
-        channel.report({ event: 'net.checked', category, transport });
-      }
-      // Only fetch can wait; the other transports keep the checks above.
-      if (checked === 'full' && write.user.length > 0) {
-        return verify(request, write);
-      }
-      logWrite(request, write, transport, checked, 'pass');
-      return true;
-    } catch {
-      // A request the net cannot inspect does not go out; the failure is
-      // reported, never ignored.
-      channel.report({ event: 'net.failed', category, transport });
-      return false;
-    }
-  });
+    },
+    probe,
+  );
+  if (import.meta.env.DEV && probe !== undefined) {
+    watch = startRedefineWatch(win, properties, probe, {
+      setTimer(handler, ms) {
+        Reflect.apply(setTimer, win, [handler, ms]);
+      },
+      now: () => now.call(win.performance),
+      report(report) {
+        channel.report({ event: 'net.redefined', ...report });
+      },
+    });
+  }
 }

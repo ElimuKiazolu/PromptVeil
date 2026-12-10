@@ -14,7 +14,10 @@ import {
   parseDiscoverReport,
 } from '@/src/shared/discover-protocol.ts';
 import { devlog } from '@/src/shared/devlog.ts';
-import { isHandshakeWindowOpen } from '@/src/shared/net-protocol.ts';
+import {
+  isHandshakeWindowOpen,
+  parseRedefined,
+} from '@/src/shared/net-protocol.ts';
 
 export interface DiscoverRuntime {
   readonly id: string;
@@ -65,6 +68,11 @@ export function startDiscovery(doc: Document, runtime: DiscoverRuntime): void {
     if (!(event instanceof CustomEvent)) return;
     const report = parseDiscoverReport(event.detail);
     if (report !== null) devlog('discover.request', { discover: report });
+  });
+  doc.addEventListener(discoverChannelEvent(key, 'redefined'), (event) => {
+    if (!(event instanceof CustomEvent)) return;
+    const redefined = parseRedefined(event.detail);
+    if (redefined !== null) devlog('net.redefined', { redefined });
   });
   offer();
 
