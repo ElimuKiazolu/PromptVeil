@@ -5,18 +5,27 @@
  * reached "the site". A second host (other.test) is a plain page on another
  * site, for leaving and coming back.
  */
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { selfSignedCertificate } from './cert.ts';
 import { claudePageScript } from './claude-page.ts';
+import { geminiPageScript } from './gemini-page.ts';
 import { pageScript } from './page.ts';
+import { readFields } from './protobuf.ts';
 import { REDEFINE_QUERY, redefineBootScript } from './redefine-boot.ts';
 
 export const SITE_HOST = 'chatgpt.com';
 export const OTHER_HOST = 'other.test';
 export const CLAUDE_HOST = 'claude.ai';
+export const GEMINI_HOST = 'gemini.google.com';
+/** Gemini's message host (processSession). */
+export const GEMINI_API_HOST = 'geminiweb-pa.clients6.google.com';
+const GEMINI_FIXTURES = new URL(
+  '../../fixtures/sites/gemini/',
+  import.meta.url,
+);
 const CLAUDE_FIXTURES = new URL(
   '../../fixtures/sites/claude/',
   import.meta.url,
@@ -161,6 +170,60 @@ ${claudeFixture('composer.html')}
 </body></html>`;
 }
 
+function geminiFixture(name: string): string {
+  return readFileSync(new URL(name, GEMINI_FIXTURES), 'utf8');
+}
+
+/** The gemini.google.com copy, built from the sanitised Gemini snapshots. */
+function geminiPage(): string {
+  const user = once(
+    once(
+      geminiFixture('user-message.html'),
+      /(<span class="ng-star-inserted">)[^<]*(<\/span>)/,
+      '$1<span data-slot=""></span>$2',
+    ),
+    /(<h5[^>]*>)[^<]*(<\/h5>)/,
+    '$1<span data-slot=""></span>$2',
+  );
+  const reply = once(
+    geminiFixture('reply.html'),
+    /<p dir="ltr" data-path-to-node="0">[^<]*<\/p>/,
+    '<p dir="ltr" data-path-to-node="0" data-slot=""></p>',
+  );
+  const composer = once(
+    geminiFixture('composer-with-text.html'),
+    /<p>hi<\/p>/,
+    '<p><br></p>',
+  );
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Gemini</title></head><body>
+<nav id="sidebar"><a href="/app" id="new-chat">New chat</a><div id="rename"><input id="rename-input" aria-label="Chat name"><button id="rename-save" type="button">Rename</button></div><div id="convs"></div></nav>
+<main id="thread"></main>
+<aside id="canvas"><model-response><message-content><div class="markdown markdown-main-panel" aria-busy="false"><div id="canvas-editor" contenteditable="true"></div></div></message-content></model-response></aside>
+<template id="tpl-user"><user-query>${user}</user-query></template>
+<template id="tpl-reply"><model-response>${reply}<button type="button" data-e2e="regenerate">Regenerate</button></model-response></template>
+<template id="tpl-edit">${geminiFixture('edit-box.html')}</template>
+${composer}
+<script nonce="${NONCE}">${geminiPageScript()}</script>
+</body></html>`;
+}
+
+/** The prompt of a processSession body: f.req, base64, field 1.1. */
+export function processSessionPrompt(body: string): string {
+  const freq = new URLSearchParams(body).get('f.req') ?? '';
+  const message = readFields(Uint8Array.from(Buffer.from(freq, 'base64')));
+  const head = message.get(1)?.[0];
+  const prompt = head === undefined ? undefined : readFields(head).get(1)?.[0];
+  return prompt === undefined ? '' : Buffer.from(prompt).toString('utf8');
+}
+
+/** The conversation ID of a processSession body (field 2), or "". */
+function processSessionConversation(body: string): string {
+  const freq = new URLSearchParams(body).get('f.req') ?? '';
+  const message = readFields(Uint8Array.from(Buffer.from(freq, 'base64')));
+  const id = message.get(2)?.[0];
+  return id === undefined ? '' : Buffer.from(id).toString('utf8');
+}
+
 const OTHER_PAGE =
   '<!doctype html><html><head><meta charset="utf-8"><title>Elsewhere</title></head><body><p>Another site.</p></body></html>';
 
@@ -176,6 +239,8 @@ function withRedefiningBoot(html: string): string {
 export async function startSite(): Promise<Site> {
   const page = chatPage();
   const claude = claudePage();
+  const gemini = geminiPage();
+  const redefiningGemini = withRedefiningBoot(gemini);
   const redefiningPage = withRedefiningBoot(page);
   const redefiningClaude = withRedefiningBoot(claude);
   const redefines = (path: string): boolean =>
@@ -184,6 +249,8 @@ export async function startSite(): Promise<Site> {
     SITE_HOST,
     OTHER_HOST,
     CLAUDE_HOST,
+    GEMINI_HOST,
+    GEMINI_API_HOST,
   ]);
   const conversations = new Map<string, StoredMessage[]>();
   const requests: RecordedRequest[] = [];
@@ -206,6 +273,63 @@ export async function startSite(): Promise<Site> {
       if (host === OTHER_HOST) {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         res.end(OTHER_PAGE);
+        return;
+      }
+      if (host === GEMINI_API_HOST) {
+        // Cross-origin from the page: answered with CORS headers.
+        const cors = {
+          'access-control-allow-origin': `https://${GEMINI_HOST}`,
+          'access-control-allow-headers': 'content-type',
+          'access-control-allow-methods': 'POST',
+        };
+        if (method === 'OPTIONS') {
+          res.writeHead(204, cors);
+          res.end();
+          return;
+        }
+        const url = new URL(path, `https://${GEMINI_API_HOST}`);
+        if (method === 'POST' && url.pathname === '/v1/processSession') {
+          const prompt = processSessionPrompt(body);
+          prompts.push(prompt);
+          const id =
+            processSessionConversation(body) || randomBytes(8).toString('hex');
+          const messages = conversations.get(id) ?? [];
+          const reply = handler?.(prompt) ?? defaultReply(prompt);
+          messages.push(
+            { role: 'user', text: prompt },
+            { role: 'assistant', text: reply.text },
+          );
+          conversations.set(id, messages);
+          res.writeHead(200, { 'content-type': 'application/json', ...cors });
+          res.end(JSON.stringify({ conversation: id }));
+          return;
+        }
+        res.writeHead(404, cors);
+        res.end();
+        return;
+      }
+      if (host === GEMINI_HOST) {
+        const url = new URL(path, `https://${GEMINI_HOST}`);
+        if (url.pathname === '/api/e2e/list') {
+          json(
+            [...conversations.keys()].filter((id) => /^[0-9a-f]{16}$/.test(id)),
+          );
+          return;
+        }
+        const stored = /^\/api\/e2e\/conv\/([0-9a-f]{16})$/.exec(url.pathname);
+        if (stored?.[1]) {
+          json(conversations.get(stored[1]) ?? []);
+          return;
+        }
+        if (url.pathname.startsWith('/_/')) {
+          json({ ok: true });
+          return;
+        }
+        res.writeHead(200, {
+          'content-type': 'text/html; charset=utf-8',
+          'content-security-policy': `script-src 'nonce-${NONCE}' 'strict-dynamic'; object-src 'none'; base-uri 'none'`,
+        });
+        res.end(redefines(path) ? redefiningGemini : gemini);
         return;
       }
       if (host === CLAUDE_HOST) {

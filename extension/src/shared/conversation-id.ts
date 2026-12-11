@@ -7,11 +7,13 @@ import type { SiteId } from './settings.ts';
 
 /**
  * IDs each site uses in its URLs. ChatGPT: UUIDs and older shorter forms.
- * claude.ai: UUIDs, lower case (the adapter lower-cases them).
+ * claude.ai: UUIDs, lower case (the adapter lower-cases them). Gemini:
+ * lower-case hex (16 characters in the snapshots; 8–64 accepted).
  */
 const SITE_ID_FORMATS: Partial<Record<SiteId, RegExp>> = {
   chatgpt: /^[A-Za-z0-9-]{8,128}$/,
   claude: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+  gemini: /^[0-9a-f]{8,64}$/,
 };
 
 const PENDING = 'pending';

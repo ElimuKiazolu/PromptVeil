@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { decodeBase64, markerLayer } from '@/src/core/net/discover.ts';
+import { decodeBase64 } from '@/src/core/net/base64.ts';
+import { markerField, markerLayer } from '@/src/core/net/discover.ts';
+import { encodeMessage, toBase64 } from '../../../e2e/support/protobuf.ts';
 import { parseDiscoverReport } from '@/src/shared/discover-protocol.ts';
 
 const MARKER = 'pvmark7Q2';
@@ -55,6 +57,7 @@ describe('discover reports', () => {
     body: 'form',
     chars: 120,
     found: 'freq>json1>json2',
+    field: 'f.req',
   };
 
   it('accepts a well-formed report', () => {
@@ -68,9 +71,37 @@ describe('discover reports', () => {
       { ...report, method: 'post with text' },
       { ...report, chars: -1 },
       { ...report, transport: 'pigeon' },
+      { ...report, field: 'f.req=pvmark7Q2' },
+      { ...report, field: 'f.req:1.x' },
     ]) {
       expect(parseDiscoverReport(JSON.stringify(bad))).toBeNull();
     }
     expect(parseDiscoverReport('not json')).toBeNull();
+  });
+});
+
+describe('markerField', () => {
+  it('names the protobuf field holding the marker in a base64 form field', () => {
+    const message = encodeMessage([
+      [
+        1,
+        [
+          [1, `Tell ${MARKER} about it`],
+          [2, 'en'],
+        ],
+      ],
+      [2, 'c_88c49d2590c715d4'],
+    ]);
+    const body = new URLSearchParams({
+      'f.req': toBase64(message),
+      at: 'AJvLN6x',
+    }).toString();
+    expect(markerField([body], MARKER)).toBe('f.req:1.1');
+  });
+
+  it('names a plain form key, and nothing outside forms', () => {
+    expect(markerField([`q=${MARKER}&x=1`], MARKER)).toBe('q');
+    expect(markerField([`{"q":"${MARKER}"}`], MARKER)).toBeNull();
+    expect(markerField(['a=b'], MARKER)).toBeNull();
   });
 });

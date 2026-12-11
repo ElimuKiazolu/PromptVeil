@@ -177,9 +177,13 @@ describe('sender checks', () => {
     expect(senderSite({ ...base, url: 'https://claude.ai.example/' })).toBe(
       null,
     );
+    expect(senderSite({ ...base, url: 'https://gemini.google.com/app' })).toBe(
+      'gemini',
+    );
     expect(
-      senderSite({ ...base, url: 'https://gemini.google.com/app' }),
+      senderSite({ ...base, url: 'https://gemini.google.com.example/app' }),
     ).toBeNull();
+    expect(senderSite({ ...base, url: 'https://google.com/' })).toBeNull();
     expect(senderSite({ ...base, url: 'not a url' })).toBeNull();
     expect(senderSite(base)).toBeNull();
   });

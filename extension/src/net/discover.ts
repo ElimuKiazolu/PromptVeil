@@ -5,7 +5,11 @@
  * blocks anything and never reports content: paths, sizes, body kinds and
  * the layer name only.
  */
-import { DISCOVER_MARKER, markerLayer } from '@/src/core/net/discover.ts';
+import {
+  DISCOVER_MARKER,
+  markerField,
+  markerLayer,
+} from '@/src/core/net/discover.ts';
 import {
   DISCOVER_KEY_OFFER,
   DISCOVER_MAIN_HELLO,
@@ -17,12 +21,6 @@ import {
 import { isHandshakeWindowOpen } from '@/src/shared/net-protocol.ts';
 import { captureCodecs, type BodyContent, type CodecGlobals } from './body.ts';
 import type { DescribedRequest } from './request.ts';
-import {
-  createNetProbe,
-  startRedefineWatch,
-  type ProbeWindow,
-  type RedefineWatch,
-} from './redefined.ts';
 import { originalFunction, wrapNetwork, type NetWindow } from './wrappers.ts';
 
 /**
@@ -65,6 +63,10 @@ export function describeForDiscovery(
   const texts = [...request.body.texts, ...query];
   const found =
     marker === null ? 'none' : (markerLayer(texts, marker) ?? 'none');
+  const field =
+    marker === null || found === 'none'
+      ? '-'
+      : (markerField(request.body.texts, marker) ?? '-');
   return {
     transport,
     method: request.method,
@@ -73,13 +75,12 @@ export function describeForDiscovery(
     body: bodyKind(request.body),
     chars: texts.reduce((sum, text) => sum + text.length, 0),
     found,
+    field,
   };
 }
 
 export function installDiscovery(
-  win: NetWindow &
-    CodecGlobals &
-    ProbeWindow & { performance: { now(): number } },
+  win: NetWindow & CodecGlobals,
   doc: Document,
 ): void {
   const proto = EventTarget.prototype;
@@ -118,44 +119,20 @@ export function installDiscovery(
     dispatch.call(doc, new CustomEventCtor(DISCOVER_MAIN_HELLO));
   }
 
-  const setTimer = originalFunction(win, 'setTimeout');
-  const now = originalFunction(win.performance, 'now');
-  const probe = createNetProbe();
-  let watch: RedefineWatch | null = null;
-
-  const properties = wrapNetwork(
-    win,
-    captureCodecs(win),
-    (request, transport) => {
-      const report =
-        key === null ? null : describeForDiscovery(request, transport, marker);
-      if (report !== null && report.method !== 'GET') watch?.onRequest();
-      if (report !== null && key !== null) {
-        dispatch.call(
-          doc,
-          new CustomEventCtor(discoverChannelEvent(key, 'report'), {
-            detail: JSON.stringify(report),
-          }),
-        );
-      }
-      // Discovery only watches: every request goes out.
-      return true;
-    },
-    probe,
-  );
-  watch = startRedefineWatch(win, properties, probe, {
-    setTimer(handler, ms) {
-      Reflect.apply(setTimer, win, [handler, ms]);
-    },
-    now: () => now.call(win.performance),
-    report(report) {
-      if (key === null) return;
+  // On Gemini the request net's own redefinition watch covers these
+  // functions (its script runs after this one, in front of these wrappers).
+  wrapNetwork(win, captureCodecs(win), (request, transport) => {
+    const report =
+      key === null ? null : describeForDiscovery(request, transport, marker);
+    if (report !== null && key !== null) {
       dispatch.call(
         doc,
-        new CustomEventCtor(discoverChannelEvent(key, 'redefined'), {
+        new CustomEventCtor(discoverChannelEvent(key, 'report'), {
           detail: JSON.stringify(report),
         }),
       );
-    },
+    }
+    // Discovery only watches: every request goes out.
+    return true;
   });
 }

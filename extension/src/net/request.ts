@@ -1,5 +1,10 @@
 import type { SiteNetRules, WriteSurface } from '@/src/adapters/types.ts';
 import { collectJsonStrings, parseJsonText } from '@/src/core/net/checks.ts';
+import {
+  decodeFormBody,
+  isUnderPath,
+  type DecodedForm,
+} from '@/src/core/net/form-body.ts';
 import { unescapeText } from '@/src/core/net/unescape.ts';
 import {
   freeTextStrings,
@@ -16,6 +21,11 @@ export interface DescribedRequest {
   /** Upper case. */
   method: string;
   body: BodyContent;
+  /**
+   * A synchronous XHR (open with async false): it cannot wait for the full
+   * check. False for every other request.
+   */
+  synchronous?: boolean;
 }
 
 /** A write to the site itself and the text in it the user may have typed. */
@@ -33,6 +43,13 @@ export interface WriteDescription {
    * full-width forms), each text once.
    */
   readonly user: readonly string[];
+  /**
+   * The part of `user` the full check reads (the detector with NER). The
+   * same as `user` unless the endpoint names the fields that hold the
+   * user's text (`NetEndpoint.fullCheckPaths`); the rest still gets the
+   * synchronous checks.
+   */
+  readonly full: readonly string[];
   /** Key names of the body for the dev log (no values). */
   readonly fields: readonly string[];
   /** The body was JSON. */
@@ -82,6 +99,7 @@ function describeWrite(
   request: DescribedRequest,
   url: URL,
   parsed: readonly unknown[],
+  forms: readonly (DecodedForm | null)[],
   rules: SiteNetRules,
 ): WriteDescription {
   const { method } = request;
@@ -93,6 +111,9 @@ function describeWrite(
       : 'write');
   const skipped = rules.skip.some((entry) => entry.matches(url, method));
   const raw: string[] = [];
+  /** What the full check reads when an endpoint narrows it. */
+  const fullRaw: string[] = [];
+  const narrowed = { by: false };
   const fields: string[] = [];
   let json = false;
 
@@ -101,7 +122,36 @@ function describeWrite(
   }
   request.body.texts.forEach((text, index) => {
     const body = parsed[index];
-    if (body !== undefined) {
+    const form = forms[index] ?? null;
+    if (form !== null) {
+      // A form sent as text: the endpoint's fields, else the free-text
+      // selection over every decoded text and JSON value.
+      const selected = endpoint?.formFields?.(form.fields) ?? null;
+      if (selected !== null) {
+        raw.push(...selected.map((field) => field.text));
+        const paths = endpoint?.fullCheckPaths ?? null;
+        if (paths !== null) {
+          narrowed.by = true;
+          fullRaw.push(
+            ...selected
+              .filter((field) =>
+                paths.some((path) => isUnderPath(field.path, path)),
+              )
+              .map((field) => field.text),
+          );
+        }
+      }
+      for (const field of form.fields) {
+        if (
+          field.kind !== 'json' &&
+          isFreeText(field.kind === 'value' ? field.path : null, field.text)
+        ) {
+          raw.push(field.text);
+        }
+        if (field.kind === 'value') fields.push(field.path);
+      }
+      for (const value of form.json) raw.push(...freeTextStrings(value));
+    } else if (body !== undefined) {
       json = true;
       // The adapter's fields always count; the free-text selection also
       // reads the rest of the body, so a field the site adds is not missed.
@@ -116,11 +166,18 @@ function describeWrite(
       raw.push(text);
     }
   });
-  const user = [...new Set(raw.map((text) => unescapeText(text).text))];
+  const clean = (texts: readonly string[]): string[] =>
+    skipped
+      ? []
+      : [...new Set(texts.map((text) => unescapeText(text).text))].filter(
+          (text) => text.length > 0,
+        );
+  const user = clean(raw);
   return {
     surface,
     skipped,
-    user: skipped ? [] : user.filter((text) => text.length > 0),
+    user,
+    full: narrowed.by ? clean(fullRaw) : user,
     fields,
     json,
   };
@@ -136,15 +193,30 @@ export function requestTexts(
 ): RequestTexts {
   const all: string[] = request.url ? urlTexts(request.url) : [];
   const parsed: unknown[] = [];
+  const forms: (DecodedForm | null)[] = [];
+  const firstParty =
+    request.url !== null &&
+    rules.isFirstPartyWrite(request.url, request.method);
   for (const text of request.body.texts) {
     all.push(text);
     const json = parseJsonText(text);
     parsed.push(json);
-    if (json !== undefined) all.push(...collectJsonStrings(json));
+    if (json !== undefined) {
+      all.push(...collectJsonStrings(json));
+      forms.push(null);
+      continue;
+    }
+    // A form body sent as a string (Google's sites): its fields, JSON in
+    // them, and (first-party writes) base64 protobuf messages in them.
+    const form = request.body.form
+      ? null
+      : decodeFormBody(text, { protobuf: firstParty });
+    forms.push(form);
+    if (form !== null) all.push(...form.fields.map((field) => field.text));
   }
   const write =
-    request.url !== null && rules.isFirstPartyWrite(request.url, request.method)
-      ? describeWrite(request, request.url, parsed, rules)
+    firstParty && request.url !== null
+      ? describeWrite(request, request.url, parsed, forms, rules)
       : null;
   return { all, write };
 }

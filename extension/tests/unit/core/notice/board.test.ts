@@ -7,7 +7,11 @@ const PHONE: NoticeItem = { type: 'PHONE', subtype: null, count: 1 };
 
 function setUp() {
   let time = 0;
-  const board = createNoticeBoard({ now: () => time, announceGapMs: 5_000 });
+  const board = createNoticeBoard({
+    site: 'chatgpt',
+    now: () => time,
+    announceGapMs: 5_000,
+  });
   return {
     board,
     advance: (ms: number) => {

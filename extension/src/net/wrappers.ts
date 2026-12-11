@@ -15,8 +15,9 @@ export interface NetWindow {
 }
 
 /**
- * Decides whether a request may go out; false blocks it. Only fetch may wait
- * for an answer (a promise); the other transports must decide at once, and
+ * Decides whether a request may go out; false blocks it. Fetch and
+ * asynchronous XHR may wait for an answer (a promise: an XHR's send is then
+ * held until it settles); WebSocket and beacons must decide at once, and
  * anything but `true` blocks them.
  */
 export type AllowRequest = (
@@ -189,8 +190,69 @@ export function wrapNetwork(
   );
 
   const ProgressEventCtor = win.ProgressEvent;
+  const DOMExceptionCtor = DOMException;
   const xhrProto = win.XMLHttpRequest.prototype;
-  const opened = new WeakMap<XMLHttpRequest, { method: string; url: string }>();
+  interface Opened {
+    method: string;
+    url: string;
+    /** open(method, url, false): the page waits inside send. */
+    synchronous: boolean;
+    /** Changes with every open and abort, so a held send knows it is stale. */
+    generation: number;
+  }
+  const opened = new WeakMap<XMLHttpRequest, Opened>();
+  let generations = 0;
+  /** XHRs whose send waits for the full check. */
+  const held = new WeakSet<XMLHttpRequest>();
+  const XHR_OPENED = 1;
+
+  /** Reports a stopped XHR the way a network failure is reported. */
+  const failXhr = (xhr: XMLHttpRequest): void => {
+    win.setTimeout(() => {
+      xhr.dispatchEvent(new ProgressEventCtor('error'));
+      xhr.dispatchEvent(new ProgressEventCtor('loadend'));
+    }, 0);
+  };
+
+  /**
+   * Holds a send until `decision` settles: then the browser's own send runs
+   * with the same body, or the XHR fails like a network error. A send the
+   * page aborted or replaced (open again) meanwhile is dropped.
+   */
+  const holdXhr = (
+    xhr: XMLHttpRequest,
+    impl: Callable,
+    body: unknown,
+    decision: Promise<boolean>,
+  ): void => {
+    const generation = opened.get(xhr)?.generation;
+    held.add(xhr);
+    const release = (ok: boolean): void => {
+      if (!held.has(xhr) || opened.get(xhr)?.generation !== generation) return;
+      held.delete(xhr);
+      if (typeof xhr.readyState === 'number' && xhr.readyState !== XHR_OPENED) {
+        return;
+      }
+      if (!ok) {
+        failXhr(xhr);
+        return;
+      }
+      try {
+        Reflect.apply(impl, xhr, [body]);
+      } catch (error) {
+        // The page's send already returned: it learns of the failure the
+        // way it would of a network error.
+        if (!(error instanceof Error) && !(error instanceof DOMExceptionCtor)) {
+          throw error;
+        }
+        failXhr(xhr);
+      }
+    };
+    decision.then(release, () => {
+      // A check that failed blocks (fail closed).
+      release(false);
+    });
+  };
   install(
     'xhr-open',
     xhrProto,
@@ -199,9 +261,14 @@ export function wrapNetwork(
       function guardedOpen(this: XMLHttpRequest, ...args: unknown[]): unknown {
         const [method, url] = args;
         if (probe?.claim('xhr-open', url) === true) return undefined;
+        generations += 1;
+        // Opening again replaces a held send (the browser would too).
+        held.delete(this);
         opened.set(this, {
           method: typeof method === 'string' ? method.toUpperCase() : 'GET',
           url: url instanceof URL ? url.href : String(url),
+          synchronous: args.length > 2 && args[2] === false,
+          generation: generations,
         });
         return Reflect.apply(impl, this, args) as unknown;
       },
@@ -216,23 +283,52 @@ export function wrapNetwork(
         body?: Document | XMLHttpRequestBodyInit | null,
       ): unknown {
         if (probe?.claim('xhr-send', body) === true) return undefined;
+        if (held.has(this)) {
+          // Sent already, as far as the page knows.
+          throw new DOMExceptionCtor(
+            "Failed to execute 'send' on 'XMLHttpRequest': The object's state must be OPENED.",
+            'InvalidStateError',
+          );
+        }
         const target = opened.get(this);
         const request: DescribedRequest = {
           url: target ? parseRequestUrl(target.url, base()) : null,
           method: target?.method ?? 'GET',
           body: readBodySync(body, codecs),
+          synchronous: target?.synchronous ?? false,
         };
-        if (allow(request, 'xhr') !== true) {
-          // Report it the way a network failure would be reported.
-          win.setTimeout(() => {
-            this.dispatchEvent(new ProgressEventCtor('error'));
-            this.dispatchEvent(new ProgressEventCtor('loadend'));
-          }, 0);
+        const decision = allow(request, 'xhr');
+        if (decision === true) {
+          return Reflect.apply(impl, this, [body]) as unknown;
+        }
+        if (decision === false || request.synchronous === true) {
+          failXhr(this);
           return undefined;
         }
-        return Reflect.apply(impl, this, [body]) as unknown;
+        holdXhr(this, impl, body, decision);
+        return undefined;
       },
   );
+
+  // Aborting a held send drops it, with the events an aborted request
+  // fires (readyState stays OPENED, where the browser would end at UNSENT).
+  // Not a sender, so not on the diagnostic's list.
+  if (typeof Reflect.get(xhrProto, 'abort') === 'function')
+    installGuard(
+      xhrProto,
+      'abort',
+      (impl) =>
+        function guardedAbort(this: XMLHttpRequest): unknown {
+          if (!held.has(this)) return Reflect.apply(impl, this, []) as unknown;
+          held.delete(this);
+          generations += 1;
+          const target = opened.get(this);
+          if (target !== undefined) target.generation = generations;
+          this.dispatchEvent(new ProgressEventCtor('abort'));
+          this.dispatchEvent(new ProgressEventCtor('loadend'));
+          return undefined;
+        },
+    );
 
   install(
     'websocket-send',

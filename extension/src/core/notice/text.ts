@@ -10,6 +10,14 @@ import type {
   BankSubtype,
 } from '../../shared/entities.ts';
 import type { NetCategory } from '../../shared/net-protocol.ts';
+import type { SiteId } from '../../shared/settings.ts';
+
+/** How notices name each site. */
+export const SITE_NAMES: Readonly<Record<SiteId, string>> = {
+  chatgpt: 'ChatGPT',
+  claude: 'Claude',
+  gemini: 'Gemini',
+};
 
 /**
  * Where the write came from: a writing card (`card`), a message request
@@ -159,11 +167,13 @@ const TITLES: Readonly<Record<NoticeSurface, string>> = {
  * says the write could not be checked.
  */
 export function noticeText(
+  site: SiteId,
   surface: NoticeSurface,
   state: NoticeState,
   reason: NoticeReason,
   items: readonly NoticeItem[],
 ): NoticeContent {
+  const name = SITE_NAMES[site];
   const listed = itemList(items);
   if (reason === 'unchecked' || listed === '') {
     return { title: TITLES[surface], body: UNCHECKED_BODY };
@@ -177,14 +187,14 @@ export function noticeText(
   if (surface === 'card' && state === 'warning') {
     return {
       title: 'Personal data in this card',
-      body: `It has ${list}. While it's there, PromptVeil stops ChatGPT from saving this card, so your edits stay on this screen only. Remove it to keep saving.`,
+      body: `It has ${list}. While it's there, PromptVeil stops ${name} from saving this card, so your edits stay on this screen only. Remove it to keep saving.`,
     };
   }
   switch (surface) {
     case 'card':
       return {
         title: TITLES.card,
-        body: `It has ${list}. PromptVeil stopped ChatGPT from storing it. Remove it and your next edit will save; until then, edits are lost if you refresh.`,
+        body: `It has ${list}. PromptVeil stopped ${name} from storing it. Remove it and your next edit will save; until then, edits are lost if you refresh.`,
       };
     case 'message':
       return {
@@ -197,7 +207,7 @@ export function noticeText(
     case 'write':
       return {
         title: TITLES.write,
-        body: `Something you typed has ${list}. PromptVeil stopped ChatGPT from storing it. Remove it and try again.`,
+        body: `Something you typed has ${list}. PromptVeil stopped ${name} from storing it. Remove it and try again.`,
       };
   }
 }

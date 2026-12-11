@@ -14,6 +14,10 @@
  * The marker is compared without case.
  */
 
+import { decodeBase64 } from './base64.ts';
+import { decodeFormBody, type DecodedForm } from './form-body.ts';
+import { ProtobufLimitError } from './protobuf.ts';
+
 /** A marker the owner may set: 6–40 letters and digits. */
 export const DISCOVER_MARKER = /^[A-Za-z0-9]{6,40}$/;
 
@@ -22,29 +26,6 @@ const MAX_JSON_DEPTH = 4;
 /** Base64 tokens shorter than this are left alone (too many false reads). */
 const MIN_BASE64 = 16;
 const BASE64_TOKEN = /[A-Za-z0-9+/_-]{16,}={0,2}/g;
-const BASE64_ALPHABET =
-  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-
-/** Strict base64 / base64url decoding to bytes; null if malformed. */
-export function decodeBase64(token: string): Uint8Array | null {
-  const text = token.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
-  if (text.length % 4 === 1) return null;
-  const bytes: number[] = [];
-  let buffer = 0;
-  let bits = 0;
-  for (const char of text) {
-    const value = BASE64_ALPHABET.indexOf(char);
-    if (value < 0) return null;
-    buffer = (buffer << 6) | value;
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      bytes.push((buffer >> bits) & 0xff);
-    }
-  }
-  return Uint8Array.from(bytes);
-}
-
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
 function decodeUtf8(bytes: Uint8Array): string | null {
@@ -156,6 +137,39 @@ export function markerLayer(
   for (const text of texts) {
     const found = search(text, needle, '', 0, true);
     if (found !== null) return found === '' ? 'raw' : found;
+  }
+  return null;
+}
+
+/**
+ * The form field holding `marker` in any of `texts` (form bodies sent as
+ * text): the key, or for a base64 protobuf message the key and the
+ * field-number path ("f.req:2.1.1"); null when no field holds it.
+ */
+export function markerField(
+  texts: readonly string[],
+  marker: string,
+): string | null {
+  const needle = marker.toLowerCase();
+  for (const text of texts) {
+    let form: DecodedForm | null;
+    try {
+      form = decodeFormBody(text, { protobuf: true });
+    } catch (error) {
+      // Discovery only observes: a message over the parser's limits is
+      // reported without a field, never stopped.
+      if (error instanceof ProtobufLimitError) continue;
+      throw error;
+    }
+    if (form === null) continue;
+    // Protobuf strings first: they name the field most exactly.
+    const fields = [...form.fields].sort(
+      (a, b) => Number(b.kind === 'protobuf') - Number(a.kind === 'protobuf'),
+    );
+    const hit = fields.find((field) =>
+      field.text.toLowerCase().includes(needle),
+    );
+    if (hit !== undefined) return hit.path;
   }
   return null;
 }

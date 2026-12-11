@@ -208,14 +208,18 @@ export default defineConfig({
       'https://gemini.google.com/*',
       'https://claude.ai/*',
     ],
-    // Only the content scripts on chatgpt.com and claude.ai read them (the
+    // Only the content scripts on the chat sites read them (the
     // detection module and the stand-in word lists), through URLs that
     // change per browser session, so pages cannot use them to detect the
     // extension.
     web_accessible_resources: [
       {
         resources: [DETECTION_MODULE, 'data/*.json', 'lists/*.json'],
-        matches: ['https://chatgpt.com/*', 'https://claude.ai/*'],
+        matches: [
+          'https://chatgpt.com/*',
+          'https://claude.ai/*',
+          'https://gemini.google.com/*',
+        ],
         use_dynamic_url: true,
       },
     ],

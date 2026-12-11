@@ -10,12 +10,7 @@ import type { NetTransport } from './net-protocol.ts';
 export const DISCOVER_MAIN_HELLO = 'promptveil:discover-main-hello';
 export const DISCOVER_KEY_OFFER = 'promptveil:discover-key-offer';
 
-export type DiscoverChannelMessage =
-  | 'ready'
-  | 'marker'
-  | 'report'
-  /** A guarded property the page changed (src/net/redefined.ts). */
-  | 'redefined';
+export type DiscoverChannelMessage = 'ready' | 'marker' | 'report';
 
 export function discoverChannelEvent(
   key: string,
@@ -78,12 +73,19 @@ export interface DiscoverReport {
   chars: number;
   /** The layer path where the marker was found, or "none". */
   found: string;
+  /**
+   * The decoded form field holding the marker: its key, and for a base64
+   * protobuf message the field-number path ("f.req:2.1.1"); "-" when the
+   * marker is not in a form field or was not found.
+   */
+  field: string;
 }
 
 const PATH = /^\/[A-Za-z0-9._~:/-]*$/;
 const HOST = /^[a-z0-9.-]{1,253}$/;
 const METHOD = /^[A-Z]{1,10}$/;
 const FOUND = /^(?:none|raw|[a-z0-9]+(?:>[a-z0-9]+){0,12})$/;
+const FIELD = /^(?:-|[\w.$%*~-]{1,60}(?::\d{1,10}(?:\.\d{1,10}){0,15})?)$/;
 
 /** A report from the MAIN world, checked field by field; null if malformed. */
 export function parseDiscoverReport(detail: unknown): DiscoverReport | null {
@@ -104,6 +106,7 @@ export function parseDiscoverReport(detail: unknown): DiscoverReport | null {
   const body = get('body');
   const chars = get('chars');
   const found = get('found');
+  const field = get('field');
   if (
     !TRANSPORTS.some((t) => t === transport) ||
     typeof method !== 'string' ||
@@ -118,7 +121,9 @@ export function parseDiscoverReport(detail: unknown): DiscoverReport | null {
     !Number.isSafeInteger(chars) ||
     chars < 0 ||
     typeof found !== 'string' ||
-    !FOUND.test(found)
+    !FOUND.test(found) ||
+    typeof field !== 'string' ||
+    !FIELD.test(field)
   ) {
     return null;
   }
@@ -130,6 +135,7 @@ export function parseDiscoverReport(detail: unknown): DiscoverReport | null {
     body: body as DiscoverBody,
     chars,
     found,
+    field,
   };
 }
 

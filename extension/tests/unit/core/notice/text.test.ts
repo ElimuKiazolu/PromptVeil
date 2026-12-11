@@ -60,41 +60,53 @@ describe('itemList', () => {
 
 describe('noticeText', () => {
   it('gives the approved card texts', () => {
-    expect(noticeText('card', 'warning', 'found', [item('EMAIL')])).toEqual({
+    expect(
+      noticeText('chatgpt', 'card', 'warning', 'found', [item('EMAIL')]),
+    ).toEqual({
       title: 'Personal data in this card',
       body: "It has 1 email. While it's there, PromptVeil stops ChatGPT from saving this card, so your edits stay on this screen only. Remove it to keep saving.",
     });
-    expect(noticeText('card', 'blocked', 'found', [item('EMAIL')])).toEqual({
+    expect(
+      noticeText('chatgpt', 'card', 'blocked', 'found', [item('EMAIL')]),
+    ).toEqual({
       title: "This edit wasn't saved",
       body: 'It has 1 email. PromptVeil stopped ChatGPT from storing it. Remove it and your next edit will save; until then, edits are lost if you refresh.',
     });
   });
 
   it('gives the approved message and unknown-write texts', () => {
-    expect(noticeText('message', 'blocked', 'found', [item('EMAIL')])).toEqual({
+    expect(
+      noticeText('chatgpt', 'message', 'blocked', 'found', [item('EMAIL')]),
+    ).toEqual({
       title: 'Message not sent',
       body: "It has 1 email that wasn't replaced by a stand-in. Nothing was sent.",
     });
     expect(
-      noticeText('message', 'blocked', 'found', [item('EMAIL', 2)]).body,
+      noticeText('chatgpt', 'message', 'blocked', 'found', [item('EMAIL', 2)])
+        .body,
     ).toBe(
       "It has 2 emails that weren't replaced by a stand-in. Nothing was sent.",
     );
-    expect(noticeText('write', 'blocked', 'found', [item('PHONE')])).toEqual({
+    expect(
+      noticeText('chatgpt', 'write', 'blocked', 'found', [item('PHONE')]),
+    ).toEqual({
       title: 'Not saved',
       body: 'Something you typed has 1 phone number. PromptVeil stopped ChatGPT from storing it. Remove it and try again.',
     });
   });
 
   it('names values masked earlier in this chat', () => {
-    expect(noticeText('card', 'blocked', 'earlier', [item('PHONE')]).body).toBe(
+    expect(
+      noticeText('chatgpt', 'card', 'blocked', 'earlier', [item('PHONE')]).body,
+    ).toBe(
       'It has 1 phone number you protected earlier in this chat. PromptVeil stopped ChatGPT from storing it. Remove it and your next edit will save; until then, edits are lost if you refresh.',
     );
   });
 
   it('names values masked in another chat of this tab', () => {
     expect(
-      noticeText('message', 'blocked', 'elsewhere', [item('PERSON')]).body,
+      noticeText('chatgpt', 'message', 'blocked', 'elsewhere', [item('PERSON')])
+        .body,
     ).toBe(
       'It has 1 name you protected in another chat in this tab. Nothing was sent.',
     );
@@ -103,14 +115,14 @@ describe('noticeText', () => {
   it('says the write could not be checked when no types are known', () => {
     for (const surface of SURFACES) {
       for (const items of [[], [item('EMAIL')]]) {
-        expect(noticeText(surface, 'blocked', 'unchecked', items).body).toBe(
-          "PromptVeil couldn't check it, so it wasn't sent or saved.",
-        );
+        expect(
+          noticeText('chatgpt', surface, 'blocked', 'unchecked', items).body,
+        ).toBe("PromptVeil couldn't check it, so it wasn't sent or saved.");
       }
     }
-    expect(noticeText('write', 'blocked', 'unchecked', []).title).toBe(
-      'Not saved',
-    );
+    expect(
+      noticeText('chatgpt', 'write', 'blocked', 'unchecked', []).title,
+    ).toBe('Not saved');
   });
 
   it('uses only fixed words and counts, never "fake" or "surrogate"', () => {
@@ -123,7 +135,13 @@ describe('noticeText', () => {
     for (const surface of SURFACES) {
       for (const state of STATES) {
         for (const reason of REASONS) {
-          const { title, body } = noticeText(surface, state, reason, all);
+          const { title, body } = noticeText(
+            'chatgpt',
+            surface,
+            state,
+            reason,
+            all,
+          );
           const text = `${title} ${body}`;
           expect(text).not.toMatch(/fake|surrogate/i);
           // Nothing but letters, digits as counts, and plain punctuation.
@@ -148,5 +166,17 @@ describe('countItems', () => {
       item('PHONE', 2),
       item('NATIONAL_ID', 1, 'UK_NINO'),
     ]);
+  });
+});
+
+describe('site names in notices', () => {
+  it('names the site the notice is about', () => {
+    const phone = [{ type: 'PHONE' as const, subtype: null, count: 1 }];
+    expect(noticeText('gemini', 'write', 'blocked', 'found', phone).body).toBe(
+      'Something you typed has 1 phone number. PromptVeil stopped Gemini from storing it. Remove it and try again.',
+    );
+    expect(
+      noticeText('claude', 'card', 'warning', 'found', phone).body,
+    ).toContain('PromptVeil stops Claude from saving this card');
   });
 });

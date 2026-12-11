@@ -130,6 +130,8 @@ export type DevReason =
   | 'no-mappings'
   | 'decrypt-failed'
   | 'no-match'
+  /** A stopped write carried only what was typed in a main composer. */
+  | 'draft'
   | NerErrorCode;
 
 const PREFIX = '[PromptVeil]';
@@ -249,6 +251,7 @@ export function devlog(event: DevEvent, details: DevDetails = {}): void {
       `body=${d.body}`,
       `chars=${d.chars.toString()}`,
       `found=${d.found}`,
+      `field=${d.field}`,
     );
   }
   if (details.redefined !== undefined) {

@@ -81,10 +81,26 @@ function hasBlockChild(el: HTMLElement): boolean {
   return Array.from(el.childNodes).some(isBlock);
 }
 
+/**
+ * A break at the very end of its block shows no extra line (browsers draw
+ * none): ProseMirror marks it with a class, Quill writes an empty line as
+ * <p><br></p>.
+ */
+function endsBlock(br: HTMLBRElement): boolean {
+  let node: Node | null = br;
+  while (node !== null && !isBlock(node)) {
+    if (node.nextSibling !== null) return false;
+    node = node.parentNode;
+  }
+  return true;
+}
+
 function inlineText(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return node.nodeValue ?? '';
   if (node instanceof HTMLBRElement) {
-    return node.classList.contains(TRAILING_BREAK_CLASS) ? '' : '\n';
+    return node.classList.contains(TRAILING_BREAK_CLASS) || endsBlock(node)
+      ? ''
+      : '\n';
   }
   return Array.from(node.childNodes).map(inlineText).join('');
 }

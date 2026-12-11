@@ -23,6 +23,7 @@ describe('describeForDiscovery', () => {
       path: '/_/BardChatUi/data/batchexecute',
       body: 'text',
       found: 'freq',
+      field: 'f.req',
     });
   });
 

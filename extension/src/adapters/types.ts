@@ -1,3 +1,5 @@
+import type { DecodedField } from '@/src/core/net/form-body.ts';
+
 export type SiteId = 'chatgpt' | 'gemini' | 'claude';
 
 /** 'main' is the page's prompt composer; 'edit' edits an earlier message. */
@@ -74,6 +76,19 @@ export interface NetEndpoint {
    * the expected shape (then the free-text selection checks it).
    */
   userTexts(body: unknown): string[] | null;
+  /**
+   * For a form body sent as text: the decoded fields that hold the user's
+   * text (src/core/net/form-body.ts), or null when the body does not have
+   * the expected shape. The free-text selection runs over every field too.
+   */
+  formFields?(fields: readonly DecodedField[]): DecodedField[] | null;
+  /**
+   * The decoded-field paths (and the fields under them) the full check
+   * reads, e.g. "f.req:2.1"; every other user text gets the synchronous
+   * checks only. Null or absent: the full check reads all of the user's
+   * text.
+   */
+  readonly fullCheckPaths?: readonly string[] | null;
   /** Dot paths of nested objects whose key names the dev log shows. */
   readonly loggedObjects: readonly string[];
 }

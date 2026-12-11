@@ -9,6 +9,7 @@ import type { Page } from 'puppeteer-core';
 import {
   CHATGPT,
   CLAUDE,
+  GEMINI,
   type Harness,
   type SiteProfile,
 } from '../support/browser.ts';
@@ -75,7 +76,7 @@ async function sendFromPage(page: Page, body: string): Promise<void> {
 
 async function checkSite(h: Harness, profile: SiteProfile): Promise<string> {
   return withTabs(async (track) => {
-    const label = profile === CHATGPT ? 'chatgpt' : 'claude';
+    const label = profile.host;
     const phone = real(generated.ukMobile(`redefines ${label}`));
     const email = real(generated.email(`redefines ${label}`));
     const mark = h.logs.mark();
@@ -137,12 +138,14 @@ export const compatChecks: readonly Check[] = [
   {
     id: 'net-page-redefines',
     title:
-      'a page that redefines fetch, XHR, WebSocket and sendBeacon at start-up (as Gemini does) loads, the net still blocks every transport, and net.redefined reports it (ChatGPT and claude.ai copies)',
+      'a page that redefines fetch, XHR, WebSocket and sendBeacon at start-up (as Gemini does) loads, the net still blocks every transport, and net.redefined reports it (ChatGPT, claude.ai and Gemini copies)',
     phase: 'P8.1',
     run: async (h) => {
-      const chatgpt = await checkSite(h, CHATGPT);
-      const claude = await checkSite(h, CLAUDE);
-      return `${chatgpt}; ${claude}`;
+      const notes: string[] = [];
+      for (const profile of [CHATGPT, CLAUDE, GEMINI]) {
+        notes.push(await checkSite(h, profile));
+      }
+      return notes.join('; ');
     },
   },
 ];

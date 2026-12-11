@@ -17,6 +17,7 @@ import {
   type NoticeSurface,
   type NoticeTone,
 } from './text.ts';
+import type { SiteId } from '../../shared/settings.ts';
 
 export const ANNOUNCE_GAP_MS = 5_000;
 
@@ -67,6 +68,8 @@ const kindOf = (item: NoticeItem): string =>
   `${item.type}|${item.subtype ?? ''}`;
 
 export function createNoticeBoard(options: {
+  /** The site the notices are about (named in their text). */
+  site: SiteId;
   now: () => number;
   announceGapMs?: number;
 }): NoticeBoard {
@@ -93,6 +96,7 @@ export function createNoticeBoard(options: {
   const contentOf = (entry: Entry): NoticeContent | null => {
     if (entry.blocked !== null) {
       return noticeText(
+        options.site,
         entry.surface,
         'blocked',
         entry.blocked.reason,
@@ -100,7 +104,13 @@ export function createNoticeBoard(options: {
       );
     }
     if (entry.warning.length > 0) {
-      return noticeText(entry.surface, 'warning', 'found', entry.warning);
+      return noticeText(
+        options.site,
+        entry.surface,
+        'warning',
+        'found',
+        entry.warning,
+      );
     }
     return null;
   };

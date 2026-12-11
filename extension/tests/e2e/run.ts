@@ -18,6 +18,7 @@ import type { Check } from './checks/common.ts';
 import { carryChecks } from './checks/carry.ts';
 import { claudeChecks } from './checks/claude.ts';
 import { compatChecks } from './checks/compat.ts';
+import { geminiChecks } from './checks/gemini.ts';
 import { dictionaryChecks } from './checks/names.ts';
 import { liveFixChecks } from './checks/live-fixes.ts';
 import { maskingChecks } from './checks/masking.ts';
@@ -43,6 +44,7 @@ const CHECKS: readonly Check[] = [
   ...carryChecks,
   ...dictionaryChecks,
   ...claudeChecks,
+  ...geminiChecks,
   ...compatChecks,
 ];
 

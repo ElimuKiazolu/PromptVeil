@@ -109,7 +109,7 @@ export function startWriteNotices(options: WriteNoticesOptions): void {
   const pauseMs = options.pauseMs ?? CARD_PAUSE_MS;
   const isUserEvent =
     options.isUserEvent ?? ((event: Event) => event.isTrusted);
-  const board = createNoticeBoard({ now });
+  const board = createNoticeBoard({ site: adapter.id, now });
   const anchors = new Map<string, HTMLElement>();
   const cardKeys = new WeakMap<HTMLElement, string>();
   let cards = 0;
@@ -117,8 +117,13 @@ export function startWriteNotices(options: WriteNoticesOptions): void {
   let lastCard: { editor: HTMLElement; at: number } | null = null;
   const timers = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
   const typedTimers = new Map<Element, ReturnType<typeof setTimeout>>();
-  /** Keyed hashes of values the user typed, with when they were seen. */
-  const typed = new Map<string, number>();
+  /**
+   * Keyed hashes of values the user typed, with when they were seen and
+   * whether only in a main composer (`draft`): the prompt is masked at
+   * Send, so a write carrying only such values (a site saving the draft
+   * while the user types) is stopped without a notice.
+   */
+  const typed = new Map<string, { at: number; draft: boolean }>();
   /** Scans of typed text still running. */
   const scanning = new Set<Promise<void>>();
   /** Reads pending typed text at once (set below, used by \`blocked\`). */
@@ -163,11 +168,17 @@ export function startWriteNotices(options: WriteNoticesOptions): void {
 
   const userWasActive = (): boolean => now() - lastUserAt <= ACTIVITY_RECENT_MS;
 
-  /** A blocked value is one the user typed in the activity window. */
-  const wasTyped = (hashes: readonly string[]): boolean => {
+  /**
+   * Whether a blocked value is one the user typed in the activity window:
+   * 'typed' when any was typed outside a main composer, 'draft' when all of
+   * them were typed only in one, null when none was typed.
+   */
+  const wasTyped = (hashes: readonly string[]): 'typed' | 'draft' | null => {
     const since = now() - ACTIVITY_RECENT_MS;
-    for (const [hash, at] of typed) if (at < since) typed.delete(hash);
-    return hashes.some((hash) => typed.has(hash));
+    for (const [hash, seen] of typed) if (seen.at < since) typed.delete(hash);
+    const found = hashes.flatMap((hash) => typed.get(hash) ?? []);
+    if (found.length === 0) return null;
+    return found.every((seen) => seen.draft) ? 'draft' : 'typed';
   };
 
   /** The notice key for a write, or null when no notice should show. */
@@ -180,8 +191,16 @@ export function startWriteNotices(options: WriteNoticesOptions): void {
       if (card !== null) return keyOfCard(card);
     }
     if (!userWasActive()) return null;
-    // An unknown write is the user's only when it carries what they typed.
-    if (surface === 'write' && !wasTyped(hashes)) return null;
+    if (surface === 'write') {
+      // An unknown write is the user's only when it carries what they
+      // typed; a draft of the prompt is stopped silently.
+      const typedHow = wasTyped(hashes);
+      if (typedHow === null) return null;
+      if (typedHow === 'draft') {
+        devlog('write-notice.silent', { category: 'write', reason: 'draft' });
+        return null;
+      }
+    }
     return `page:${surface}`;
   };
 
@@ -208,7 +227,9 @@ export function startWriteNotices(options: WriteNoticesOptions): void {
       surface === 'write' &&
       hashes.length > 0 &&
       userWasActive() &&
-      !wasTyped(hashes) &&
+      // Not yet seen outside a composer: typed text still waiting for its
+      // scan (a rename saved right after typing) may change that.
+      wasTyped(hashes) !== 'typed' &&
       (typedTimers.size > 0 || scanning.size > 0);
     if (!undecided) {
       show();
@@ -312,10 +333,15 @@ export function startWriteNotices(options: WriteNoticesOptions): void {
     // Read after the pause: the text as it is now.
     const text = editableText(element, adapter)?.text ?? '';
     if (signal.aborted || text.trim() === '') return;
+    const inComposer = adapter.composerFor(element)?.kind === 'main';
     const scan = options.scanTyped(text).then(
       (hashes) => {
         const at = now();
-        for (const hash of hashes) typed.set(hash, at);
+        for (const hash of hashes) {
+          // Typed anywhere else once, it is no longer only a draft.
+          const draft = inComposer && (typed.get(hash)?.draft ?? true);
+          typed.set(hash, { at, draft });
+        }
       },
       (error: unknown) => {
         // Best effort: without it, an unknown write's notice stays silent.

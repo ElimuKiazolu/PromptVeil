@@ -17,7 +17,10 @@ import puppeteer, {
 import type { PageApi, PageRequest, RequestOutcome } from './page.ts';
 import {
   CLAUDE_HOST,
+  GEMINI_API_HOST,
+  GEMINI_HOST,
   OTHER_HOST,
+  processSessionPrompt,
   SITE_HOST,
   type RecordedRequest,
   type Site,
@@ -65,6 +68,19 @@ export const CLAUDE: SiteProfile = {
   promptOf: (body) => (JSON.parse(body) as { prompt: string }).prompt,
   conversationId: (url) =>
     /^\/chat\/([0-9a-f-]{36})/.exec(url.pathname)?.[1] ?? null,
+};
+
+export const GEMINI: SiteProfile = {
+  host: GEMINI_HOST,
+  editor: 'input-area-v2 rich-textarea .ql-editor[contenteditable="true"]',
+  newChatPath: '/app',
+  isMessageRequest: (r) =>
+    r.host === GEMINI_API_HOST &&
+    r.method === 'POST' &&
+    r.url.startsWith('/v1/processSession'),
+  promptOf: processSessionPrompt,
+  conversationId: (url) =>
+    /^\/app\/([0-9a-f]{16})/.exec(url.pathname)?.[1] ?? null,
 };
 
 /** The ChatGPT copy's editor (most checks use ChatGPT). */
@@ -462,7 +478,13 @@ export async function launch(
       ? {}
       : { userDataDir: options.userDataDir }),
     args: [
-      `--host-resolver-rules=${[SITE_HOST, OTHER_HOST, CLAUDE_HOST]
+      `--host-resolver-rules=${[
+        SITE_HOST,
+        OTHER_HOST,
+        CLAUDE_HOST,
+        GEMINI_HOST,
+        GEMINI_API_HOST,
+      ]
         .map((host) => `MAP ${host}:443 127.0.0.1:${site.port.toString()}`)
         .join(', ')}`,
       '--ignore-certificate-errors',

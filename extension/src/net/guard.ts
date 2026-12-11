@@ -180,26 +180,30 @@ export function installNetGuard(
     });
   };
 
-  /** The isolated side's full check of a fetch write's user text. */
+  /**
+   * The isolated side's full check of a write's user text (fetch, and
+   * asynchronous XHR message requests, whose send is held meanwhile).
+   */
   const verify = async (
     request: DescribedRequest,
     write: WriteDescription,
+    transport: NetTransport,
   ): Promise<boolean> => {
     const started = now.call(win.performance);
-    const outcome = await channel.verify(write.user, write.surface, {
+    const outcome = await channel.verify(write.full, write.surface, {
       stallMs: VERIFY_TIMEOUT_MS,
       maxMs: VERIFY_MAX_MS,
     });
     const ms = now.call(win.performance) - started;
     channel.report({ event: 'net.verified', ms, block: outcome.block });
     if (outcome.block) {
-      logWrite(request, write, 'fetch', 'full', 'block');
-      return blocked(1, write.surface, 'fetch', 'verified');
+      logWrite(request, write, transport, 'full', 'block');
+      return blocked(1, write.surface, transport, 'verified');
     }
     logWrite(
       request,
       write,
-      'fetch',
+      transport,
       'full',
       outcome.possible > 0 ? 'possible' : 'pass',
     );
@@ -229,12 +233,26 @@ export function installNetGuard(
             reason: skipped,
           });
         }
+        // Fetch can wait for the full check; so can an asynchronous XHR to
+        // a message endpoint (its send is held). A synchronous one cannot,
+        // and is blocked.
+        const xhrMessage = transport === 'xhr' && category === 'message';
         const checked: NetWriteCheck =
           write === null || write.skipped
             ? 'skipped'
-            : transport === 'fetch'
+            : transport === 'fetch' ||
+                (xhrMessage && request.synchronous !== true)
               ? 'full'
               : 'sync';
+        if (
+          write !== null &&
+          !write.skipped &&
+          xhrMessage &&
+          request.synchronous === true
+        ) {
+          logWrite(request, write, transport, checked, 'block');
+          return blocked(1, category, transport, 'unreadable');
+        }
         if (write !== null && !write.skipped && skipped !== null) {
           if (UNREADABLE.has(skipped)) {
             logWrite(request, write, transport, checked, 'block');
@@ -266,9 +284,10 @@ export function installNetGuard(
           channel.report({ event: 'net.checked', category, transport });
           watch?.onRequest();
         }
-        // Only fetch can wait; the other transports keep the checks above.
-        if (checked === 'full' && write.user.length > 0) {
-          return verify(request, write);
+        // Only fetch and held XHR messages wait; the rest keep the checks
+        // above.
+        if (checked === 'full' && write.full.length > 0) {
+          return verify(request, write, transport);
         }
         logWrite(request, write, transport, checked, 'pass');
         return true;

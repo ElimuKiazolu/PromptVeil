@@ -246,6 +246,46 @@ describe('write notices', () => {
     expect(t.shown.get('page:write')?.placement).toEqual({ kind: 'page' });
   });
 
+  it('stops a draft of the prompt silently; the same value typed elsewhere shows', async () => {
+    vi.useFakeTimers();
+    const t = setUp();
+    const editor = document.querySelector<HTMLElement>(
+      'form[data-chatgpt-composer] [contenteditable="true"]',
+    );
+    if (!editor) throw new Error('no composer editor');
+    // Typed only in the composer: the site saving the draft is stopped
+    // without a notice (the prompt is masked at Send).
+    t.typedValues(['a'.repeat(64)]);
+    editor.textContent = 'Please email someone';
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(300);
+    t.report({ category: 'write', forms: ['a'.repeat(64)] });
+    expect(t.shown.size).toBe(0);
+    // Typed into a rename field as well: the stopped write is shown.
+    t.typeInInput('Notes for someone');
+    await vi.advanceTimersByTimeAsync(300);
+    t.report({ category: 'write', forms: ['a'.repeat(64)] });
+    expect(t.shown.has('page:write')).toBe(true);
+  });
+
+  it('shows a rename saved right after typing, even when the value was in the prompt too', async () => {
+    vi.useFakeTimers();
+    const t = setUp();
+    const editor = document.querySelector<HTMLElement>(
+      'form[data-chatgpt-composer] [contenteditable="true"]',
+    );
+    if (!editor) throw new Error('no composer editor');
+    t.typedValues(['a'.repeat(64)]);
+    editor.textContent = 'Call me later';
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(300);
+    // Typed into a rename field and saved before the typing pause ends.
+    t.typeInInput('Call later');
+    t.report({ category: 'write', forms: ['a'.repeat(64)] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.shown.has('page:write')).toBe(true);
+  });
+
   it('forgets typed values after the activity window', async () => {
     vi.useFakeTimers();
     const t = setUp();
