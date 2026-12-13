@@ -199,6 +199,7 @@ describe('a Send before detection is ready', () => {
     onReport: () => undefined,
     valueOfForm: () => null,
     exemptFromMessages: () => undefined,
+    expectPrompt: () => undefined,
     isCurrentForm: () => true,
     hashForm: (form: string) => form,
   };

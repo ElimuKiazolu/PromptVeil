@@ -89,6 +89,13 @@ export interface NetEndpoint {
    * text.
    */
   readonly fullCheckPaths?: readonly string[] | null;
+  /**
+   * The prompt field identifies itself (src/core/net/prompt-field.ts): of
+   * the fields `formFields` selects, only the one matching a text this tab
+   * sent (else the learned path, `fullCheckPaths`, the longest text) gets
+   * tier 1 and the full check; the rest get tier 2 only.
+   */
+  readonly selfIdentify?: boolean;
   /** Dot paths of nested objects whose key names the dev log shows. */
   readonly loggedObjects: readonly string[];
 }

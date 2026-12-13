@@ -2,14 +2,16 @@
  * Text inside protobuf-encoded bytes, for the request net (Gemini sends its
  * prompt as a base64 protobuf in a form field). No schema: a
  * length-delimited field that decodes as UTF-8 text (no control characters)
- * is a string; one that does not is read as a nested message when it parses
- * whole. The wire format does not say which a field is; a nested message
- * whose bytes all happen to read as text is kept as that text, which still
- * holds its strings verbatim.
+ * is a string; one that parses whole as a nested message with strings in it
+ * is read as that message too. The wire format does not say which a field
+ * is, and a nested message often reads as text (field 1, length 32–126:
+ * "
+" and a printable byte before its strings), so such a field gives both
+ * the text and the nested strings.
  *
  * Bounded: nesting depth, strings found and input size are limited, and
- * each byte is visited at most once per nesting level, so the work is
- * linear in the input times the depth. A limit reached throws
+ * each byte is read at most twice per nesting level (as text, as a
+ * message), so the work is linear in the input times the depth. A limit reached throws
  * ProtobufLimitError (the caller blocks the request: fail closed).
  */
 
@@ -133,10 +135,10 @@ function readMessage(
           throw new ProtobufLimitError('maxStrings');
         }
         out.push({ path, text });
-      } else if (to > from && depth < PROTOBUF_LIMITS.maxDepth) {
-        // Not text: a nested message, kept only when it parses whole. (A
-        // nested message whose bytes all read as text is kept as that text,
-        // which holds its strings verbatim.)
+      }
+      if (to > from && depth < PROTOBUF_LIMITS.maxDepth) {
+        // A nested message, kept when it parses whole (it adds nothing when
+        // it has no strings, e.g. text that happens to parse as varints).
         readMessage(bytes, from, to, depth + 1, path, out, budget);
       }
       pos = to;

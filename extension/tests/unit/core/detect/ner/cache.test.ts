@@ -190,19 +190,25 @@ describe('createNerCache', () => {
     ).rejects.toBeInstanceOf(RangeError);
   });
 
-  it('forgets results on clear, rejects queued sentences, and does not keep a batch that ends after it', async () => {
+  it('forgets results on clear, drops queued pre-pass sentences, and keeps nothing asked before it', async () => {
     const model = fakeModel();
     model.holdBatches(true);
     const cache = createNerCache(model.batch);
     const running = cache.spans('Dana Whitfield wrote.', true);
     await flush();
-    const queued = cache.spans('Ola Brennan wrote.', true);
+    const needed = cache.spans('Ola Brennan wrote.', true);
+    const draft = cache.spans('Imogen Thackeray wrote.', false);
     cache.clear();
-    await expect(queued).rejects.toBeInstanceOf(NerClearedError);
+    await expect(draft).rejects.toBeInstanceOf(NerClearedError);
+    model.holdBatches(false);
     model.release();
-    // The caller still gets its answer, but it is not kept.
+    // A send or check waiting still gets its answer (a clear during it,
+    // e.g. a conversation change, must not block it), but nothing asked
+    // before the clear is kept.
     await expect(running).resolves.toHaveLength(1);
+    await expect(needed).resolves.toHaveLength(1);
     expect(cache.cached('Dana Whitfield wrote.')).toBeUndefined();
+    expect(cache.cached('Ola Brennan wrote.')).toBeUndefined();
   });
 
   it('splits batches at the character limit and keeps at most `size` sentences', async () => {

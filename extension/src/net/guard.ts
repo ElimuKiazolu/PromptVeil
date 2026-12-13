@@ -5,6 +5,7 @@ import {
   type NetKnowledge,
 } from '@/src/core/net/checks.ts';
 import { createFormHasher, normaliseValue } from '@/src/core/net/hash.ts';
+import { promptKey } from '@/src/core/net/prompt-field.ts';
 import { createRollingHash, rollingBase } from '@/src/core/net/rolling.ts';
 import { isSpikeStandIn } from '@/src/core/spike-standin.ts';
 import type {
@@ -87,6 +88,12 @@ export function installNetGuard(
   const rollingByLength = new Map<number, Set<number>>();
   const formHashes = new Set<string>();
   const messageExempt = new Set<string>();
+  /** Keyed hashes of texts the tab sent (prompt-field.ts). */
+  const promptHashes = new Set<string>();
+  /** The hash of the text the tab sent last. */
+  let latestPromptHash: string | null = null;
+  /** The field path that held the text the tab sent last. */
+  let learnedPromptPath: string | null = null;
   let matcher: FormMatcher | null = null;
   const setTimer = originalFunction(win, 'setTimeout');
   const now = originalFunction(win.performance, 'now');
@@ -124,6 +131,10 @@ export function installNetGuard(
         standIns.add(normaliseValue('email', s));
       }
       for (const hash of addition.messageExempt) messageExempt.add(hash);
+      for (const hash of addition.prompts) {
+        promptHashes.add(hash);
+        latestPromptHash = hash;
+      }
       // Confirms delivery, so a live test can tell whether tier 2 is armed.
       if (import.meta.env.DEV) {
         channel.report({ event: 'net.added', count: formHashes.size });
@@ -221,9 +232,34 @@ export function installNetGuard(
     (request: DescribedRequest, transport) => {
       let category: NetCategory = 'other';
       try {
-        const texts = requestTexts(request, rules);
+        const keyOf = (text: string): string | null =>
+          matcher === null ? null : matcher.hash(promptKey(text));
+        const texts = requestTexts(request, rules, {
+          isPrompt: (text) => {
+            const hash = keyOf(text);
+            return hash !== null && promptHashes.has(hash);
+          },
+          isLatest: (text) =>
+            latestPromptHash !== null && keyOf(text) === latestPromptHash,
+          learned: learnedPromptPath,
+        });
         const { write } = texts;
         category = write?.surface ?? 'other';
+        const promptField = write?.promptField ?? null;
+        if (promptField !== null) {
+          // Only the text sent last teaches the path: an earlier one may
+          // be in the history the request carries.
+          if (promptField.latest !== null) {
+            learnedPromptPath = promptField.latest;
+          }
+          if (import.meta.env.DEV) {
+            channel.report({
+              event: 'net.prompt-field',
+              path: promptField.path,
+              by: promptField.by,
+            });
+          }
+        }
         const { skipped } = request.body;
         if (skipped !== null) {
           channel.report({
@@ -250,6 +286,13 @@ export function installNetGuard(
           xhrMessage &&
           request.synchronous === true
         ) {
+          logWrite(request, write, transport, checked, 'block');
+          return blocked(1, category, transport, 'unreadable');
+        }
+        // Text that looks URL-encoded but does not decode: the server may
+        // read what the net cannot. Binary bodies are not text and pass
+        // as before (skip=binary).
+        if (write?.unreadable === true) {
           logWrite(request, write, transport, checked, 'block');
           return blocked(1, category, transport, 'unreadable');
         }

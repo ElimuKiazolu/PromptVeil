@@ -58,9 +58,10 @@ const SELECTORS = {
  * Gemini's requests for the safety net (owner's discovery run, 9–10 Dec
  * 2026, marker typed into the prompt):
  * - Sends in a new chat, edits and regenerations: XHR POST to
- *   geminiweb-pa.clients6.google.com/…/processSession; the prompt is in a
- *   form field as base64 (read as a protobuf message, src/core/net/
- *   protobuf.ts).
+ *   geminiweb-pa.clients6.google.com/…/processSession (live 12 Dec 2026:
+ *   path /v1/<name>:processSession, a form whose first key is `count`,
+ *   WebChannel framing); the prompt is in a form field as base64 (read as
+ *   a protobuf message, src/core/net/protobuf.ts) or JSON.
  * - Chat rename: fetch POST gemini.google.com/_/BardChatUi/data/
  *   batchexecute, the text in the f.req JSON (JSON held in strings).
  * Other Google hosts (play.google.com/log, www.google.com/ccm/collect,
@@ -77,10 +78,11 @@ const NET = {
 
 /**
  * Where the prompt is inside processSession's decoded fields (e.g.
- * "f.req:1.1"), for the full check (detector with NER). Null until the
- * Gating run's discovery line confirms the field: the full check then reads
- * every decoded string (earlier turns included); with the path set, the
- * other strings get the synchronous checks only.
+ * "f.req:1.1"), confirmed live. The prompt field identifies itself (the
+ * string matching the text this tab sent, src/core/net/prompt-field.ts);
+ * this path is the fallback for a send the tab did not handle, after the
+ * path learned from the page's last match. Null until a live run's
+ * `net.prompt-field … by=match` line confirms it.
  */
 export const GEMINI_PROMPT_FIELDS: readonly string[] | null = null;
 
@@ -104,13 +106,16 @@ export function conversationIdFromUrl(url: URL): string | null {
 }
 
 /**
- * The user's text in processSession: every decoded protobuf string that
- * is not a token (IDs, keys); null when the body has no protobuf message.
+ * The user's text in processSession: every string of a decoded message
+ * (a base64 protobuf, or JSON as WebChannel's `req<N>___data__` may carry
+ * it) that is not a token (IDs, keys); null when the body has no message.
  */
 export function processSessionFields(
   fields: readonly DecodedField[],
 ): DecodedField[] | null {
-  const strings = fields.filter((field) => field.kind === 'protobuf');
+  const strings = fields.filter(
+    (field) => field.kind === 'protobuf' || field.kind === 'json',
+  );
   if (strings.length === 0) return null;
   return strings.filter((field) => !isTokenShaped(field.text));
 }
@@ -126,6 +131,9 @@ const ENDPOINTS: readonly NetEndpoint[] = [
     userTexts: () => null,
     formFields: processSessionFields,
     fullCheckPaths: GEMINI_PROMPT_FIELDS,
+    // Machine strings beside the prompt (tokens, IDs, labels, earlier
+    // turns) get tier 2 only.
+    selfIdentify: true,
     loggedObjects: [],
   },
 ];

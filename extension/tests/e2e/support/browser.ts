@@ -20,6 +20,7 @@ import {
   GEMINI_API_HOST,
   GEMINI_HOST,
   OTHER_HOST,
+  GEMINI_SESSION_PATH,
   processSessionPrompt,
   SITE_HOST,
   type RecordedRequest,
@@ -77,7 +78,7 @@ export const GEMINI: SiteProfile = {
   isMessageRequest: (r) =>
     r.host === GEMINI_API_HOST &&
     r.method === 'POST' &&
-    r.url.startsWith('/v1/processSession'),
+    r.url.startsWith(GEMINI_SESSION_PATH),
   promptOf: processSessionPrompt,
   conversationId: (url) =>
     /^\/app\/([0-9a-f]{16})/.exec(url.pathname)?.[1] ?? null,

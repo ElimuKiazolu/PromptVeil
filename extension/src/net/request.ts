@@ -3,8 +3,16 @@ import { collectJsonStrings, parseJsonText } from '@/src/core/net/checks.ts';
 import {
   decodeFormBody,
   isUnderPath,
+  percentDecoded,
   type DecodedForm,
+  type PercentDecoded,
 } from '@/src/core/net/form-body.ts';
+import {
+  jsonStringFields,
+  selectPromptFields,
+  type PromptCandidate,
+  type PromptFieldBy,
+} from '@/src/core/net/prompt-field.ts';
 import { unescapeText } from '@/src/core/net/unescape.ts';
 import {
   freeTextStrings,
@@ -54,6 +62,31 @@ export interface WriteDescription {
   readonly fields: readonly string[];
   /** The body was JSON. */
   readonly json: boolean;
+  /**
+   * A text body that looks URL-encoded but whose escapes do not decode to
+   * text: the net cannot know what the server reads, so it blocks.
+   */
+  readonly unreadable: boolean;
+  /**
+   * For an endpoint whose prompt field identifies itself: where the prompt
+   * was found and how (path "-" when none was), and the path of the text
+   * the tab sent last (null when it is not in the request). Null otherwise.
+   */
+  readonly promptField: {
+    readonly path: string;
+    readonly by: PromptFieldBy;
+    readonly latest: string | null;
+  } | null;
+}
+
+/** What the net knows to find a message request's prompt field. */
+export interface PromptKnowledge {
+  /** True for a text this tab sent (keyed hash). */
+  readonly isPrompt: (text: string) => boolean;
+  /** True for the text this tab sent last. */
+  readonly isLatest: (text: string) => boolean;
+  /** The path learned from the text sent last. */
+  readonly learned: string | null;
 }
 
 export interface RequestTexts {
@@ -100,7 +133,9 @@ function describeWrite(
   url: URL,
   parsed: readonly unknown[],
   forms: readonly (DecodedForm | null)[],
+  decoded: readonly PercentDecoded[],
   rules: SiteNetRules,
+  prompts: PromptKnowledge | null,
 ): WriteDescription {
   const { method } = request;
   const endpoint = rules.endpoints.find((e) => e.matches(url, method));
@@ -116,6 +151,29 @@ function describeWrite(
   const narrowed = { by: false };
   const fields: string[] = [];
   let json = false;
+  const flags = { unreadable: false };
+  /** Picks a self-identifying endpoint's prompt fields (prompt-field.ts). */
+  const choosePrompt = (
+    candidates: readonly PromptCandidate[],
+    configured: readonly string[] | null,
+  ): void => {
+    const selection = selectPromptFields(candidates, {
+      isPrompt: prompts?.isPrompt ?? (() => false),
+      isLatest: prompts?.isLatest ?? (() => false),
+      learned: prompts?.learned ?? null,
+      configured,
+    });
+    prompt.field ??= {
+      path: selection.path ?? '-',
+      by: selection.by,
+      latest: selection.latest,
+    };
+    const chosen = selection.fields.map((field) => field.text);
+    raw.push(...chosen);
+    fullRaw.push(...chosen);
+    narrowed.by = true;
+  };
+  const prompt: { field: WriteDescription['promptField'] } = { field: null };
 
   for (const [key, value] of url.searchParams) {
     if (isFreeText(key, value)) raw.push(value);
@@ -127,6 +185,15 @@ function describeWrite(
       // A form sent as text: the endpoint's fields, else the free-text
       // selection over every decoded text and JSON value.
       const selected = endpoint?.formFields?.(form.fields) ?? null;
+      if (selected !== null && endpoint?.selfIdentify === true) {
+        // Only the prompt gets tier 1 and the full check; every other
+        // string (tokens, IDs, labels, earlier turns) gets tier 2 only.
+        choosePrompt(selected, endpoint.fullCheckPaths ?? null);
+        for (const field of form.fields) {
+          if (field.kind === 'value') fields.push(field.path);
+        }
+        return;
+      }
       if (selected !== null) {
         raw.push(...selected.map((field) => field.text));
         const paths = endpoint?.fullCheckPaths ?? null;
@@ -143,7 +210,7 @@ function describeWrite(
       }
       for (const field of form.fields) {
         if (
-          field.kind !== 'json' &&
+          (field.kind === 'value' || field.kind === 'protobuf') &&
           isFreeText(field.kind === 'value' ? field.path : null, field.text)
         ) {
           raw.push(field.text);
@@ -151,6 +218,13 @@ function describeWrite(
         if (field.kind === 'value') fields.push(field.path);
       }
       for (const value of form.json) raw.push(...freeTextStrings(value));
+    } else if (body !== undefined && endpoint?.selfIdentify === true) {
+      json = true;
+      // A JSON message body: only the prompt (and the configured paths,
+      // e.g. attachment text) gets tier 1 and the full check; tool
+      // definitions, settings and IDs get tier 2 only.
+      choosePrompt(jsonStringFields(body), endpoint.fullCheckPaths ?? null);
+      fields.push(...keyNames(body, endpoint.loggedObjects));
     } else if (body !== undefined) {
       json = true;
       // The adapter's fields always count; the free-text selection also
@@ -161,9 +235,15 @@ function describeWrite(
     } else if (request.body.form) {
       // Keys and values of form bodies, and the encoded form.
       if (isFreeText(null, text)) raw.push(text);
-    } else if (!isTokenShaped(text)) {
-      // Plain text bodies are text, unless they are a single token.
-      raw.push(text);
+    } else {
+      // Plain text bodies are text, unless they are a single token; one
+      // that looks URL-encoded is also read decoded.
+      const plain = decoded[index] ?? null;
+      if (plain?.kind === 'unreadable') flags.unreadable = true;
+      else if (plain?.kind === 'text' && !isTokenShaped(plain.text)) {
+        raw.push(plain.text);
+      }
+      if (!isTokenShaped(text)) raw.push(text);
     }
   });
   const clean = (texts: readonly string[]): string[] =>
@@ -180,6 +260,8 @@ function describeWrite(
     full: narrowed.by ? clean(fullRaw) : user,
     fields,
     json,
+    unreadable: flags.unreadable && !skipped,
+    promptField: skipped ? null : prompt.field,
   };
 }
 
@@ -190,10 +272,12 @@ function describeWrite(
 export function requestTexts(
   request: DescribedRequest,
   rules: SiteNetRules,
+  prompts: PromptKnowledge | null = null,
 ): RequestTexts {
   const all: string[] = request.url ? urlTexts(request.url) : [];
   const parsed: unknown[] = [];
   const forms: (DecodedForm | null)[] = [];
+  const decoded: PercentDecoded[] = [];
   const firstParty =
     request.url !== null &&
     rules.isFirstPartyWrite(request.url, request.method);
@@ -204,6 +288,7 @@ export function requestTexts(
     if (json !== undefined) {
       all.push(...collectJsonStrings(json));
       forms.push(null);
+      decoded.push(null);
       continue;
     }
     // A form body sent as a string (Google's sites): its fields, JSON in
@@ -213,10 +298,23 @@ export function requestTexts(
       : decodeFormBody(text, { protobuf: firstParty });
     forms.push(form);
     if (form !== null) all.push(...form.fields.map((field) => field.text));
+    // URL-encoded text that is not a form read above: checked decoded too.
+    const plain =
+      form === null && !request.body.form ? percentDecoded(text) : null;
+    decoded.push(plain);
+    if (plain?.kind === 'text') all.push(plain.text);
   }
   const write =
     firstParty && request.url !== null
-      ? describeWrite(request, request.url, parsed, forms, rules)
+      ? describeWrite(
+          request,
+          request.url,
+          parsed,
+          forms,
+          decoded,
+          rules,
+          prompts,
+        )
       : null;
   return { all, write };
 }

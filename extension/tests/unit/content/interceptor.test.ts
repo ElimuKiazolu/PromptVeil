@@ -29,10 +29,15 @@ describe('installInterceptor', () => {
     controller.abort();
   });
 
+  let announced: string[];
   const install = (transform: PromptTransform = upperCase): void => {
+    announced = [];
     installInterceptor({
       adapter: h.adapter,
       transform,
+      beforeSend: (text) => {
+        announced.push(text);
+      },
       signal: controller.signal,
       isContextValid: () => contextValid,
       onOrphaned: () => {
@@ -50,6 +55,32 @@ describe('installInterceptor', () => {
     await flush();
     expect(h.triggered).toBe(1);
     expect(h.siteSends).toEqual(['HELLO']);
+  });
+
+  it('announces the masked text the editor holds before the send', async () => {
+    install();
+    h.editor.textContent = 'hello';
+    pressKey(h.editor, { key: 'Enter' });
+    await flush();
+    expect(announced).toEqual(['HELLO']);
+    expect(h.siteSends).toEqual(['HELLO']);
+  });
+
+  it('announces a text sent unchanged too', async () => {
+    install((text) => text);
+    h.editor.textContent = 'plain';
+    pressKey(h.editor, { key: 'Enter' });
+    await flush();
+    expect(announced).toEqual(['plain']);
+  });
+
+  it('announces nothing for a send it blocks', async () => {
+    netReady = false;
+    install();
+    h.editor.textContent = 'hello';
+    pressKey(h.editor, { key: 'Enter' });
+    await flush();
+    expect(announced).toEqual([]);
   });
 
   it('treats Ctrl+Enter and Cmd+Enter as sends', async () => {

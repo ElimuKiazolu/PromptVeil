@@ -106,6 +106,10 @@ export function startInstance({
       stop('orphaned');
     },
     isNetReady: () => net.isReady(),
+    // The message request's prompt field identifies itself by this text.
+    beforeSend: (text) => {
+      net.expectPrompt(text);
+    },
     target,
   });
 

@@ -5,6 +5,7 @@ import {
   randomHashKey,
 } from '@/src/core/net/hash.ts';
 import { createRollingHash, rollingBase } from '@/src/core/net/rolling.ts';
+import { promptKey } from '@/src/core/net/prompt-field.ts';
 import type { NoticeItem } from '@/src/core/notice/text.ts';
 import type { StandInMapping } from '@/src/core/restore/index.ts';
 import type { EntityType } from '@/src/shared/entities.ts';
@@ -74,6 +75,8 @@ function reportDetails(report: NetReport): DevDetails {
           reaches: report.reaches,
         },
       };
+    case 'net.prompt-field':
+      return { promptField: { path: report.path, by: report.by } };
     case 'net.added':
       return { count: report.count };
     case 'net.verified':
@@ -128,6 +131,13 @@ export interface NetBridge {
    */
   exemptFromMessages(mappings: readonly StandInMapping[]): void;
   /**
+   * Tells the net the text about to be sent (as written into the composer,
+   * masked or unchanged), as a keyed hash, so the message request's prompt
+   * field identifies itself (src/core/net/prompt-field.ts). Synchronous, so
+   * the net knows it before the send's request.
+   */
+  expectPrompt(text: string): void;
+  /**
    * True when a keyed form hash belongs to a value of the conversation shown
    * now (the last mappings synced), false for one masked in another chat of
    * this page.
@@ -176,6 +186,7 @@ export function startNetBridge(doc: Document = document): NetBridge {
   /** Form hashes of the mappings in the last sync (the current chat's). */
   let currentHashes = new Set<string>();
   const exempted = new Set<string>();
+  const prompts = new Set<string>();
   const verdictListeners: VerdictListener[] = [];
   const reportListeners: ((report: NetReport) => void)[] = [];
 
@@ -191,6 +202,7 @@ export function startNetBridge(doc: Document = document): NetBridge {
         forms: [],
         standIns: [],
         messageExempt: [],
+        prompts: [],
       };
       // Sync always receives the conversation's whole mapping list.
       currentHashes = new Set(
@@ -241,6 +253,24 @@ export function startNetBridge(doc: Document = document): NetBridge {
         forms: [],
         standIns: [],
         messageExempt: hashes,
+        prompts: [],
+      };
+      doc.dispatchEvent(
+        new CustomEvent(netChannelEvent(key, 'add'), {
+          detail: JSON.stringify(addition),
+        }),
+      );
+    },
+    expectPrompt(text) {
+      if (!ready) return;
+      const promptHash = hash(promptKey(text));
+      if (prompts.has(promptHash)) return;
+      prompts.add(promptHash);
+      const addition: NetAddition = {
+        forms: [],
+        standIns: [],
+        messageExempt: [],
+        prompts: [promptHash],
       };
       doc.dispatchEvent(
         new CustomEvent(netChannelEvent(key, 'add'), {

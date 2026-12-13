@@ -68,6 +68,13 @@ const SELECTORS = {
  *   completion with a JSON body {prompt, timezone, locale, model, …}; the
  *   reply streams back on the same request. Regenerations post to
  *   …/retry_completion. IDs are matched as patterns and never kept.
+ *   The body also carries machine fields (owner's capture, 13 Dec 2026):
+ *   parent_message_uuid, timezone, locale, model, effort, thinking_mode,
+ *   turn_message_uuids, attachments, files, sync_sources,
+ *   completion_request_id, rendering_mode, create_conversation_params
+ *   ({name, model, flags}) and tools (definitions with name, description
+ *   and input_schema). Only the prompt and attachment text get tier 1 and
+ *   the full check; tool descriptions and settings get tier 2 only.
  * Every other write to claude.ai (conversation creation, renames, project
  * and style text, document saves) is checked with the free-text selection.
  */
@@ -102,6 +109,15 @@ export function conversationIdFromUrl(url: URL): string | null {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/**
+ * The completion fields that hold the user's text: the prompt (also in
+ * another shape, blocks or parts) and text extracted from attached files.
+ */
+export const CLAUDE_PROMPT_FIELDS: readonly string[] = [
+  'prompt',
+  'attachments',
+];
+
 /** The user's message text: the completion request's prompt. */
 export function completionTexts(body: unknown): string[] | null {
   if (!isRecord(body)) return null;
@@ -117,6 +133,8 @@ const ENDPOINTS: readonly NetEndpoint[] = [
     matches: (url, method) =>
       method === 'POST' && NET.messagePath.test(url.pathname),
     userTexts: completionTexts,
+    fullCheckPaths: CLAUDE_PROMPT_FIELDS,
+    selfIdentify: true,
     loggedObjects: [],
   },
 ];

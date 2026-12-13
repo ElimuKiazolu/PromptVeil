@@ -51,6 +51,17 @@ describe('protobufStrings', () => {
     ]);
   });
 
+  it('reads a nested message whose bytes are printable both as text and as a message', () => {
+    // {1: {1: prompt}}: the inner message starts with "\n" and a printable
+    // length byte, so it also reads as text.
+    const prompt = 'Please email robin_hale@example.com about the plan.';
+    const found = protobufStrings(encodeMessage([[1, [[1, prompt]]]]));
+    expect(found).toContainEqual({ path: '1.1', text: prompt });
+    expect(
+      found?.find((item) => item.path === '1')?.text.endsWith(prompt),
+    ).toBe(true);
+  });
+
   it('reads fixed-width fields and large varints', () => {
     const bytes = Uint8Array.from([
       0x09,

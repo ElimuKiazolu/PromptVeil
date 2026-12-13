@@ -7,16 +7,23 @@
  * 6 Dec 2026 and the owner's discovery run): a Quill composer (paragraphs
  * in .ql-editor) whose Send button turns into Stop while a reply is
  * written; sends, edits and regenerations go by XHR POST to
- * geminiweb-pa.clients6.google.com/v1/processSession as a form whose f.req
- * field is a base64 protobuf message: 1 = {1: prompt, 2: language},
+ * geminiweb-pa.clients6.google.com/v1/assistant:processSession (the live
+ * path prints as /v1/:id) in WebChannel framing (owner's capture 6, 12 Dec
+ * 2026: a form starting with `count`): count, ofs (messages sent before
+ * on this channel), then req<N>___data__ per message; the prompt message
+ * is a base64 protobuf message (discovery found the marker at form →
+ * base64): 1 = {1: prompt, 2: language},
  * 2 = conversation ID ("" for a new chat), 3 = a request token, 4 = each
- * earlier turn {1: prompt, 2: reply} as the site stored it; a new chat at
+ * earlier turn {1: prompt, 2: reply} as the site stored it, 5 = machine
+ * strings and numbers (a long token, IDs, a build label, the RPC name, a
+ * JSON-shaped list). Requests the page makes itself (`processSession`)
+ * put a JSON control message first, so their prompt is req1, not req0. A new chat at
  * /app moves to /app/<16 hex> 0.8 s after the first reply; replies carry
  * aria-busy="true" while written, then "false"; an Edit button turning a
  * prompt into a Quill edit box with Cancel and Update (Enter saves); a
  * Regenerate button on replies; a rename control (fetch POST
  * /_/BardChatUi/data/batchexecute with the title in f.req, JSON held in
- * strings); and a Canvas panel (an editor) showing the last prompt as the
+ * strings, the form ending in "&"); and a Canvas panel (an editor) showing the last prompt as the
  * site received it.
  */
 import type { PageApi } from './page.ts';
@@ -33,7 +40,8 @@ export interface GeminiPageApi {
 }
 
 export function geminiPageMain(): void {
-  const API = 'https://geminiweb-pa.clients6.google.com/v1/processSession';
+  const API =
+    'https://geminiweb-pa.clients6.google.com/v1/assistant:processSession';
   const editorSel = 'input-area-v2 rich-textarea .ql-editor';
   const byId = (id: string): HTMLElement => {
     const el = document.getElementById(id);
@@ -93,8 +101,58 @@ export function geminiPageMain(): void {
     return btoa(binary);
   };
 
-  /** The processSession body for a prompt and the stored turns before it. */
-  const body = (prompt: string, history: readonly StoredMessage[]): string => {
+  const number = (num: number, value: number, out: number[]): void => {
+    varint(num * 8, out);
+    varint(value, out);
+  };
+  /**
+   * Machine strings like those beside the prompt in Gemini's request: a
+   * long anti-abuse token (letters, digits, - and _), a standard-base64
+   * blob, client and experiment labels, response and choice IDs, a client
+   * build label, the RPC name and a JSON-shaped option list.
+   * Made from a fixed seed, so every run sends the same ones.
+   */
+  const machine = ((): readonly string[] => {
+    const alphabet =
+      'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    let seed = 20261212;
+    const token = (length: number): string => {
+      let out = '';
+      for (let i = 0; i < length; i += 1) {
+        seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+        out += alphabet[(seed >>> 16) % alphabet.length] ?? 'A';
+      }
+      return out;
+    };
+    // Standard base64 (with + / and padding), as nested serialised data.
+    const blob = (length: number): string =>
+      `${token(length)}==`.replace(/-/g, '+').replace(/_/g, '/');
+    return [
+      `!${token(180)}`,
+      blob(86),
+      'Bard Frontend Web',
+      'Search Grounding Experiment Arm',
+      `rc_${token(16)}`,
+      `r_${token(16)}`,
+      'boq_assistant-bard-web-server_20261208.07_p0',
+      'BardFrontendService.StreamGenerate',
+      '[null,[1,0],"en-GB",null,[[2]],"Europe/London"]',
+      token(64),
+    ];
+  })();
+
+  /** Messages sent on the channel so far (WebChannel's `ofs`). */
+  let offset = 0;
+
+  /**
+   * The processSession body for a prompt and the stored turns before it;
+   * with `lead`, a JSON control message goes first (the prompt is req1).
+   */
+  const body = (
+    prompt: string,
+    history: readonly StoredMessage[],
+    lead: boolean,
+  ): string => {
     const head: number[] = [];
     field(1, text(prompt), head);
     field(2, text('en'), head);
@@ -102,6 +160,13 @@ export function geminiPageMain(): void {
     field(1, Uint8Array.from(head), out);
     field(2, text(current ?? ''), out);
     field(3, text('AKrAJMronikZ9wjjzmuDEwNsZvqLakd63Q'), out);
+    const extra: number[] = [];
+    machine.forEach((value, index) => {
+      field(index + 1, text(value), extra);
+    });
+    number(8, 1765497600, extra);
+    number(9, 3, extra);
+    field(5, Uint8Array.from(extra), out);
     for (let i = 0; i + 1 < history.length; i += 2) {
       const user = history[i];
       const reply = history[i + 1];
@@ -111,16 +176,25 @@ export function geminiPageMain(): void {
       field(2, text(reply.text), turn);
       field(4, Uint8Array.from(turn), out);
     }
-    return new URLSearchParams({
-      'f.req': base64(Uint8Array.from(out)),
-      at: 'AJvLN6xQ2pZ',
-    }).toString();
+    const messages = lead
+      ? ['[[1,"noop"],null,"bard-ka"]', base64(Uint8Array.from(out))]
+      : [base64(Uint8Array.from(out))];
+    const form = new URLSearchParams({
+      count: messages.length.toString(),
+      ofs: offset.toString(),
+    });
+    messages.forEach((message, index) => {
+      form.set(`req${index.toString()}___data__`, message);
+    });
+    offset += messages.length;
+    return form.toString();
   };
 
   /** Sends by XHR, as Gemini does; resolves with the conversation's ID. */
   const processSession = (
     prompt: string,
     history: readonly StoredMessage[],
+    lead = false,
   ): Promise<string> =>
     new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
@@ -136,12 +210,12 @@ export function geminiPageMain(): void {
       xhr.onerror = () => {
         reject(new Error('processSession failed'));
       };
-      xhr.send(body(prompt, history));
+      xhr.send(body(prompt, history, lead));
     });
 
   const gemini: GeminiPageApi = {
     processSession: (prompt) =>
-      processSession(prompt, stored).then(
+      processSession(prompt, stored, true).then(
         () => 'sent' as const,
         () => 'blocked' as const,
       ),
@@ -353,7 +427,7 @@ export function geminiPageMain(): void {
           headers: {
             'content-type': 'application/x-www-form-urlencoded;charset=UTF-8',
           },
-          body: `f.req=${encodeURIComponent(freq)}&at=AJvLN6xQ2pZ`,
+          body: `f.req=${encodeURIComponent(freq)}&at=${encodeURIComponent('AJvLN6xQ2pZ:1765497600000')}&`,
         },
       ).then(
         () => api.renames.push('saved'),

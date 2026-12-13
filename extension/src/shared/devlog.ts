@@ -48,6 +48,7 @@ export type DevEvent =
   | 'net.verified'
   | 'net.write'
   | 'net.redefined'
+  | 'net.prompt-field'
   | 'message.rejected'
   | 'message.failed'
   | 'prepass.failed'
@@ -190,6 +191,12 @@ export interface DevDetails {
    * how, and whether a test call still reaches the guard.
    */
   redefined?: RedefinedReport;
+  /**
+   * Where a message request's prompt was found (net.prompt-field): the
+   * decoded-field path (e.g. f.req:1.1) and how (match, learned,
+   * configured, longest, none). Never content.
+   */
+  promptField?: { path: string; by: string };
 }
 
 const TIMING_PHASES: readonly TimingPhase[] = [
@@ -261,6 +268,10 @@ export function devlog(event: DevEvent, details: DevDetails = {}): void {
       `by=${r.by}`,
       `reaches=${r.reaches ? 'yes' : 'no'}`,
     );
+  }
+  if (details.promptField !== undefined) {
+    const p = details.promptField;
+    parts.push(`path=${p.path}`, `by=${p.by}`);
   }
   // Info level is visible with DevTools' default console levels.
   console.info(parts.join(' '));

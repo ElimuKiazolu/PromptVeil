@@ -207,9 +207,29 @@ ${composer}
 </body></html>`;
 }
 
-/** The prompt of a processSession body: f.req, base64, field 1.1. */
+/** processSession's path on the Gemini copy (live: /v1/<name>:processSession). */
+export const GEMINI_SESSION_PATH = '/v1/assistant:processSession';
+
+/**
+ * The prompt message of a processSession body in WebChannel framing: the
+ * last req<N>___data__ (a base64 protobuf message).
+ */
+function processSessionMessage(body: string): string {
+  let last = -1;
+  let data = '';
+  for (const [key, value] of new URLSearchParams(body)) {
+    const index = /^req(\d+)___data__$/.exec(key)?.[1];
+    if (index !== undefined && Number(index) > last) {
+      last = Number(index);
+      data = value;
+    }
+  }
+  return data;
+}
+
+/** The prompt of a processSession body: the prompt message's field 1.1. */
 export function processSessionPrompt(body: string): string {
-  const freq = new URLSearchParams(body).get('f.req') ?? '';
+  const freq = processSessionMessage(body);
   const message = readFields(Uint8Array.from(Buffer.from(freq, 'base64')));
   const head = message.get(1)?.[0];
   const prompt = head === undefined ? undefined : readFields(head).get(1)?.[0];
@@ -218,7 +238,7 @@ export function processSessionPrompt(body: string): string {
 
 /** The conversation ID of a processSession body (field 2), or "". */
 function processSessionConversation(body: string): string {
-  const freq = new URLSearchParams(body).get('f.req') ?? '';
+  const freq = processSessionMessage(body);
   const message = readFields(Uint8Array.from(Buffer.from(freq, 'base64')));
   const id = message.get(2)?.[0];
   return id === undefined ? '' : Buffer.from(id).toString('utf8');
@@ -288,7 +308,7 @@ export async function startSite(): Promise<Site> {
           return;
         }
         const url = new URL(path, `https://${GEMINI_API_HOST}`);
-        if (method === 'POST' && url.pathname === '/v1/processSession') {
+        if (method === 'POST' && url.pathname === GEMINI_SESSION_PATH) {
           const prompt = processSessionPrompt(body);
           prompts.push(prompt);
           const id =

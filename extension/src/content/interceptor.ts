@@ -19,6 +19,11 @@ export interface InterceptorOptions {
   onOrphaned: () => void;
   /** False until the request safety net is confirmed; sends are blocked. */
   isNetReady: () => boolean;
+  /**
+   * Called with the text about to be sent (as the editor holds it, masked
+   * or unchanged), right before the site's own send control.
+   */
+  beforeSend?: (text: string) => void;
   target?: Window;
 }
 
@@ -62,6 +67,7 @@ export function installInterceptor({
   isContextValid,
   onOrphaned,
   isNetReady,
+  beforeSend,
   target = window,
 }: InterceptorOptions): void {
   let busy = false;
@@ -120,6 +126,7 @@ export function installInterceptor({
         await composer.writePrompt(masked);
       }
       const written = performance.now();
+      beforeSend?.(composer.readPrompt());
       send(composer);
       devlog(edited ? 'send.masked' : 'send.passthrough', {
         // From the intercepted key or click to the send.

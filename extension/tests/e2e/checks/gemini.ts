@@ -104,6 +104,13 @@ export const geminiChecks: readonly Check[] = [
         );
         assertNoReal(sent.received, all, 'the processSession request');
         await h.logs.waitFor(/ send\.masked /, mark, 10_000, 'page');
+        // The prompt field identified itself: the text the tab sent.
+        await h.logs.waitFor(
+          / net\.prompt-field path=req0___data__:1\.1 by=match$/,
+          mark,
+          10_000,
+          'page',
+        );
         await h.logs.waitFor(
           / net\.write category=message transport=xhr method=POST path=\/v1\/:id .* checked=full result=pass$/,
           mark,
@@ -121,6 +128,40 @@ export const geminiChecks: readonly Check[] = [
         );
         const held = holdMs(h.logs.matching(/ net\.verified /, mark, 'page'));
         return `hold ${held === null ? '?' : held.toFixed(1)} ms`;
+      }),
+  },
+  {
+    id: 'gemini-clean-send',
+    title:
+      "Gemini: a prompt with nothing to mask, and a lower-case colleague prompt, go out beside the request's machine strings (tokens, labels, base64) without a block",
+    phase: 'P8.3',
+    run: (h) =>
+      withTabs(async (track) => {
+        const tab = track(await h.openTab(undefined, GEMINI));
+        const mark = h.logs.mark();
+        const clean = 'Summarise what Barack Obama said about Microsoft.';
+        const first = await tab.send(clean, { newChat: true });
+        assert(first.received === clean, 'the clean prompt was changed');
+        const colleague = real('olivia hughes');
+        const second = await tab.send(
+          `please email my colleague ${colleague} about the rota`,
+        );
+        assertNoReal(second.received, [colleague], 'the colleague prompt');
+        const blocked = h.logs.matching(
+          / (?:net\.blocked|write-check\.blocked|send\.blocked) /,
+          mark,
+          'page',
+        );
+        assert(blocked.length === 0, `${blocked.length.toString()} blocks`);
+        const fields = h.logs.matching(/ net\.prompt-field /, mark, 'page');
+        assert(
+          fields.length >= 2 &&
+            fields.every((line) =>
+              line.text.endsWith('path=req0___data__:1.1 by=match'),
+            ),
+          'the prompt field was not matched on every send',
+        );
+        return undefined;
       }),
   },
   {
@@ -290,6 +331,9 @@ export const geminiChecks: readonly Check[] = [
             prompt,
           );
         // Only the full check finds a NINO (no email for the sync check).
+        // The page's own request puts a control message first, so its
+        // prompt is req1 while the path learned from the send is req0
+        // (WebChannel indices count per request).
         const outcome = await call(`Update my record, NI number ${nino}.`);
         assert(outcome === 'blocked', `the request was ${outcome}`);
         await h.logs.waitFor(

@@ -69,6 +69,11 @@ export interface NetAddition {
    * Every other request still checks them. Only ever grows.
    */
   messageExempt: string[];
+  /**
+   * Keyed hashes of texts this tab sent (src/core/net/prompt-field.ts), so
+   * a message request's prompt field identifies itself. Only ever grows.
+   */
+  prompts: string[];
 }
 
 /** User text the net asks the isolated side to verify. */
@@ -160,7 +165,12 @@ export function parseAddition(detail: unknown): NetAddition | null {
   ) {
     return null;
   }
-  return { forms, standIns, messageExempt: exempt };
+  const prompts =
+    record.prompts === undefined ? [] : stringArray(record.prompts);
+  if (!prompts?.every((hash) => HASH_PATTERN.test(hash))) {
+    return null;
+  }
+  return { forms, standIns, messageExempt: exempt, prompts };
 }
 
 export function parseVerifyRequest(detail: unknown): NetVerifyRequest | null {
@@ -332,8 +342,27 @@ export function parseRedefined(detail: unknown): RedefinedReport | null {
   };
 }
 
+/** How a message request's prompt field was found (prompt-field.ts). */
+export type NetPromptFieldBy =
+  'match' | 'learned' | 'configured' | 'longest' | 'none';
+const PROMPT_FIELD_BY: readonly string[] = [
+  'match',
+  'learned',
+  'configured',
+  'longest',
+  'none',
+];
+/**
+ * A decoded-field path: a key, then a protobuf field-number path
+ * (f.req:1.1) or a JSON path (req0___data__:j.0.2.text).
+ */
+const LOGGED_FIELD_PATH =
+  /^(?:-|[\w.$%*~-]{1,60}(?::(?:\d{1,10}|j)(?:\.[\w?]{1,32}){0,24})?)$/;
+
 /** What the net reports back; fixed codes only, never request content. */
 export type NetReport =
+  /** Development builds: where a message request's prompt was found. */
+  | { event: 'net.prompt-field'; path: string; by: NetPromptFieldBy }
   /** Development builds: a guarded property the page changed. */
   | ({ event: 'net.redefined' } & RedefinedReport)
   | NetBlockedReport
@@ -467,6 +496,15 @@ export function parseReport(detail: unknown): NetReport | null {
   if (import.meta.env.DEV && r.event === 'net.redefined') {
     const redefined = parseRedefined(r);
     return redefined === null ? null : { event: 'net.redefined', ...redefined };
+  }
+  if (import.meta.env.DEV && r.event === 'net.prompt-field') {
+    const { path, by } = r;
+    return typeof path === 'string' &&
+      LOGGED_FIELD_PATH.test(path) &&
+      typeof by === 'string' &&
+      PROMPT_FIELD_BY.includes(by)
+      ? { event: 'net.prompt-field', path, by: by as NetPromptFieldBy }
+      : null;
   }
   if (r.event === 'net.added') {
     const { count } = r;

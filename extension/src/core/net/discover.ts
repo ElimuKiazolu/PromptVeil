@@ -15,7 +15,8 @@
  */
 
 import { decodeBase64 } from './base64.ts';
-import { decodeFormBody, type DecodedForm } from './form-body.ts';
+// The net's own form reading, so discovery and the net never disagree.
+import { decodeFormBody, formFields, type DecodedForm } from './form-body.ts';
 import { ProtobufLimitError } from './protobuf.ts';
 
 /** A marker the owner may set: 6–40 letters and digits. */
@@ -66,11 +67,6 @@ function urlDecode(text: string): string | null {
     // Malformed percent-encoding: not URL-encoded.
     return null;
   }
-}
-
-function formFields(text: string): [string, string][] | null {
-  if (!/^[^\s=&]+=[^\s]*(?:&[^\s=&]+=[^\s]*)*$/.test(text)) return null;
-  return Array.from(new URLSearchParams(text).entries());
 }
 
 /**

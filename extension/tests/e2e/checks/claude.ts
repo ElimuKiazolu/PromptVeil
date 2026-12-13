@@ -58,6 +58,14 @@ export const claudeChecks: readonly Check[] = [
         );
         assertNoReal(sent.received, all, 'the completion request');
         await h.logs.waitFor(/ send\.masked /, mark, 10_000, 'page');
+        // The prompt identified itself; the tool definitions beside it
+        // (names, an email and a phone number) got tier 2 only.
+        await h.logs.waitFor(
+          / net\.prompt-field path=prompt by=match$/,
+          mark,
+          10_000,
+          'page',
+        );
         await tab.waitForText(all);
         await tab.reload();
         await tab.waitForText(all);

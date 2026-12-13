@@ -314,6 +314,52 @@ describe('other first-party writes', () => {
     expect(sent).toEqual(['fetch']);
   });
 
+  it('blocks URL-encoded text whose escapes are not UTF-8 (unreadable)', async () => {
+    const { win, sent } = setUp();
+    expect(
+      await outcome(
+        win.fetch('https://chatgpt.com/backend-api/x', {
+          method: 'POST',
+          body: 'title=Notes %FF%FE for the rota',
+        }),
+      ),
+    ).toBe('blocked');
+    expect(sent).toEqual([]);
+  });
+
+  it('checks URL-encoded text that is not a readable form, decoded', async () => {
+    const { win, sent } = setUp();
+    // A space makes it no form; the email is only there once decoded.
+    expect(
+      await outcome(
+        win.fetch('https://chatgpt.com/backend-api/x', {
+          method: 'POST',
+          body: 'title=Notes for sam_lee%40example.com&note=a b',
+        }),
+      ),
+    ).toBe('blocked');
+    await win.fetch('https://chatgpt.com/backend-api/x', {
+      method: 'POST',
+      body: 'title=Weekly%20plan&note=a b',
+    });
+    expect(sent).toEqual(['fetch']);
+  });
+
+  it('passes binary bytes that only look like a form start (not text)', async () => {
+    const { win, sent } = setUp();
+    const bytes = new Uint8Array([
+      ...new TextEncoder().encode('a=%FF'),
+      0xff,
+      0xfe,
+      0x00,
+    ]);
+    await win.fetch('https://chatgpt.com/backend-api/files/upload', {
+      method: 'PUT',
+      body: bytes,
+    });
+    expect(sent).toEqual(['fetch']);
+  });
+
   it('covers XHR, beacon and WebSocket writes with the synchronous email check', () => {
     const { sent, FakeNavigator, Xhr, Ws } = setUp();
     const xhr = new Xhr();

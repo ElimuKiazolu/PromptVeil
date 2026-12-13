@@ -66,12 +66,14 @@ export const DEFAULT_NER_CACHE_SIZE = 256;
 interface Waiting {
   readonly text: string;
   need: boolean;
+  /** The cache generation it was asked in; results of older ones are not kept. */
+  readonly born: number;
   readonly promise: Promise<readonly NerSpan[]>;
   readonly resolve: (spans: readonly NerSpan[]) => void;
   readonly reject: (error: unknown) => void;
 }
 
-function waiting(text: string, need: boolean): Waiting {
+function waiting(text: string, need: boolean, born: number): Waiting {
   let resolve: (spans: readonly NerSpan[]) => void = () => undefined;
   let reject: (error: unknown) => void = () => undefined;
   const promise = new Promise<readonly NerSpan[]>((ok, fail) => {
@@ -80,7 +82,7 @@ function waiting(text: string, need: boolean): Waiting {
   });
   // A dropped pre-pass unit may have no one left to listen.
   promise.catch(() => undefined);
-  return { text, need, promise, resolve, reject };
+  return { text, need, born, promise, resolve, reject };
 }
 
 export function createNerCache(
@@ -152,7 +154,9 @@ export function createNerCache(
         for (const [index, entry] of entries.entries()) {
           const spans = found[index] ?? [];
           sent.delete(entry.text);
-          if (started === generation) keep(entry.text, spans);
+          if (started === generation && entry.born === generation) {
+            keep(entry.text, spans);
+          }
           entry.resolve(spans);
         }
       }
@@ -169,7 +173,7 @@ export function createNerCache(
       if (need) existing.need = true;
       return existing.promise;
     }
-    const entry = waiting(unit, need);
+    const entry = waiting(unit, need, generation);
     queued.set(unit, entry);
     return entry.promise;
   };
@@ -215,10 +219,13 @@ export function createNerCache(
     clear() {
       generation += 1;
       results.clear();
-      for (const entry of queued.values()) {
+      // A send or check waiting for a unit still gets its answer (it is not
+      // kept); pre-pass units no one needs are dropped.
+      for (const [unit, entry] of queued) {
+        if (entry.need) continue;
+        queued.delete(unit);
         entry.reject(new NerClearedError('cleared'));
       }
-      queued.clear();
     },
   };
 }

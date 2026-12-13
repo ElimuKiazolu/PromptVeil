@@ -7,8 +7,13 @@
  * 6–8 Dec 2026): a tiptap composer whose Send button is enabled once there
  * is text; a new chat at /new that creates its conversation (POST
  * …/chat_conversations with a client-made UUID) and posts the prompt to
- * …/chat_conversations/<uuid>/completion as {prompt, timezone, locale,
- * model}; the URL moves to /chat/<uuid> 0.8 s after the first reply;
+ * …/chat_conversations/<uuid>/completion with the keys of the owner's
+ * capture of 13 Dec 2026 (prompt, parent_message_uuid, timezone, locale,
+ * model, effort, thinking_mode, turn_message_uuids, attachments, files,
+ * sync_sources, completion_request_id, rendering_mode,
+ * create_conversation_params, tools: definitions whose descriptions name
+ * people, organisations, an email and a phone number, all made up); the
+ * URL moves to /chat/<uuid> 0.8 s after the first reply;
  * replies marked data-is-streaming="true" while written, then "false"; an
  * Edit button turning a user message into a textarea with Cancel and Save
  * (Save posts the edited prompt as a new completion); a rename control
@@ -98,9 +103,43 @@ export function claudePageMain(): void {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         prompt,
-        timezone: 'UTC',
-        locale: 'en-US',
+        parent_message_uuid: '00000000-0000-4000-8000-000000000000',
+        timezone: 'Europe/London',
+        locale: 'en-GB',
         model: 'test-model',
+        effort: 'normal',
+        thinking_mode: 'auto',
+        turn_message_uuids: {
+          human_message_uuid: crypto.randomUUID(),
+          assistant_message_uuid: crypto.randomUUID(),
+        },
+        attachments: [],
+        files: [],
+        sync_sources: [],
+        completion_request_id: crypto.randomUUID(),
+        rendering_mode: 'messages',
+        create_conversation_params: { name: '', model: 'test-model' },
+        tools: [
+          {
+            name: 'web_search',
+            description:
+              'Search the web for current information. Results are summarised by Marcus Delgado of the Fernhill Research Group.',
+            input_schema: {
+              type: 'object',
+              properties: {
+                query: { type: 'string', description: 'What to search for' },
+              },
+            },
+          },
+          {
+            name: 'calendar_lookup',
+            description:
+              'Look up events. For access problems contact Priya Ostrander at Calder Systems, helpdesk@example.org or 0113 496 0000.',
+            input_schema: { type: 'object', properties: {} },
+            integration_name: 'Calendar',
+            needs_approval: false,
+          },
+        ],
       }),
     });
     return (await response.json()) as { ok: boolean };
