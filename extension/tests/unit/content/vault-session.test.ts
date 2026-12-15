@@ -24,7 +24,7 @@ import {
   type Protocol,
 } from '@/src/shared/messaging.ts';
 import type { MaskItem } from '@/src/shared/vault-protocol.ts';
-import { clearRaw, openV1, webCrypto } from '../core/vault/harness.ts';
+import { clearRaw, openLatest, webCrypto } from '../core/vault/harness.ts';
 import { FakeExtension, type FakeTab } from '../extension-fakes.ts';
 import { detectEmailsOnly } from '../spike-detect.ts';
 import { flush, pressKey, setUp as setUpPage } from './harness.ts';
@@ -488,7 +488,7 @@ describe('vault session', () => {
     const s = openSession(w, CONV_URL);
     await maskIn(s.session, [DANA]);
     w.vault.close();
-    const raw = await openV1(w.factory);
+    const raw = await openLatest(w.factory);
     await clearRaw(raw, STORE.keys);
     raw.close();
     const after = openSession(w, CONV_URL);
@@ -606,7 +606,7 @@ describe('looking values up while the user types', () => {
     const [first] = await maskIn(s.session, [DANA]);
     await s.session.peek([DANA]);
     // The mapping disappears without a notice reaching this tab.
-    const raw = await openV1(w.factory);
+    const raw = await openLatest(w.factory);
     await clearRaw(raw, STORE.mappings);
     raw.close();
     const from = s.requests.length;

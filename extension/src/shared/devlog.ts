@@ -36,6 +36,7 @@ export type DevEvent =
   | 'restore.applied'
   | 'restore.leak-check'
   | 'restore.leak'
+  | 'restore.cross'
   | 'restore.protected'
   | 'restore.unrestored'
   | 'net.ready'
@@ -204,6 +205,8 @@ export interface DevDetails {
    * elements around it (e.g. BUTTON>SPAN). Never content.
    */
   leak?: { type: string; boundary: string; why: string; at: string };
+  /** Stand-ins of other chats left alone: several real values matched. */
+  ambiguous?: number;
 }
 
 const TIMING_PHASES: readonly TimingPhase[] = [
@@ -247,6 +250,9 @@ export function devlog(event: DevEvent, details: DevDetails = {}): void {
     );
   }
   if (details.vault !== undefined) parts.push(`vault=${details.vault}`);
+  if (details.ambiguous !== undefined) {
+    parts.push(`ambiguous=${details.ambiguous.toString()}`);
+  }
   if (details.leak !== undefined) {
     const l = details.leak;
     parts.push(

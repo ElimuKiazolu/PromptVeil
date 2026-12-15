@@ -446,4 +446,58 @@ export const claudeChecks: readonly Check[] = [
       });
     },
   },
+  {
+    id: 'claude-memory-cross-chat',
+    title:
+      "claude.ai: a stand-in from an earlier chat that the AI's memory repeats in a new chat (memory line and prose) shows the real name there",
+    phase: 'P8.3',
+    run: (h) => {
+      let remembered: [string, string] | null = null;
+      const handler: ReplyHandler = (prompt) => {
+        const first = /^Write a reference for (\S+) (\S+), who works at /.exec(
+          prompt,
+        );
+        if (first?.[1] && first[2]) {
+          remembered = [first[1], first[2]];
+          return { text: 'Here is the reference.' };
+        }
+        if (prompt.startsWith('What do you remember') && remembered) {
+          const [given, family] = remembered;
+          return {
+            text: `Updated memory ${given.toLowerCase()}-${family.toLowerCase()}.md: you asked me to write a reference for ${given} ${family}.`,
+          };
+        }
+        return null;
+      };
+      h.site.replyWith(handler);
+      return withTabs(async (track) => {
+        const person = real('Priya Venkataraman');
+        const tab = track(await h.openTab(undefined, CLAUDE));
+        const sent = await tab.send(
+          `Write a reference for ${person}, who works at ${real('Corvane Logistics')}.`,
+          { newChat: true },
+        );
+        assertNoReal(sent.received, [person], 'the completion request');
+        assert(remembered !== null, 'the reply builder saw no stand-in name');
+        // A new chat: this conversation never masked the name.
+        const mark = h.logs.mark();
+        await tab.send('What do you remember about my colleague?', {
+          newChat: true,
+        });
+        await tab.waitForText([
+          real('priya-venkataraman.md'),
+          `write a reference for ${person}`,
+        ]);
+        await h.logs.waitFor(
+          / restore\.cross count=\d+ ambiguous=0$/,
+          mark,
+          10_000,
+          'page',
+        );
+        return undefined;
+      }).finally(() => {
+        h.site.replyWith(null);
+      });
+    },
+  },
 ];

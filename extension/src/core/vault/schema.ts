@@ -24,6 +24,8 @@ export const INDEX = {
   mappingsByConversation: 'by_conversation',
   mappingsByConvRealHash: 'by_conv_realHash',
   mappingsByConvSurrogate: 'by_conv_surrogate',
+  /** Version 2: stand-ins across conversations (cross-chat restoring). */
+  mappingsBySurrogate: 'by_surrogate',
   logByTimestamp: 'by_timestamp',
   logBySite: 'by_site',
   customTermsByList: 'by_list',
@@ -91,4 +93,21 @@ function createVersion1({ db, transaction, now }: MigrationContext): void {
   transaction.objectStore(STORE.meta).put({ key: 'installedAt', value: now });
 }
 
-export const MIGRATIONS: readonly Migration[] = [createVersion1];
+/**
+ * Version 2 (P8.3 fix, owner-approved): an index on the stand-in's normal
+ * form across conversations, so a stand-in the AI repeats in another chat
+ * (e.g. from its memory) can be restored there. Stand-ins are stored as
+ * the site received them (not secret); the index adds no data, and the
+ * browser builds it from the existing records inside this step.
+ */
+function createVersion2({ transaction }: MigrationContext): void {
+  transaction
+    .objectStore(STORE.mappings)
+    .createIndex(INDEX.mappingsBySurrogate, 'surrogateNorm');
+  setSchemaVersion(transaction, 2);
+}
+
+export const MIGRATIONS: readonly Migration[] = [
+  createVersion1,
+  createVersion2,
+];

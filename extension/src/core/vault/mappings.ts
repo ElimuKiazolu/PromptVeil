@@ -395,3 +395,110 @@ export async function loadConversation(
   }
   return { entries, failed };
 }
+
+/** What a stand-in from another conversation stands for (memory only). */
+export type ForeignStandIn =
+  | {
+      readonly status: 'match';
+      readonly type: EntityType;
+      readonly subtype: EntitySubtype | null;
+      /** The stand-in as stored (the form the site received). */
+      readonly surrogate: string;
+      readonly variants: readonly string[];
+      readonly real: string;
+      readonly normalised: string;
+    }
+  /** Stored for different real values in different conversations. */
+  | { readonly status: 'ambiguous' }
+  | { readonly status: 'none' };
+
+/**
+ * Stand-ins the AI repeats outside their conversation (e.g. from its
+ * memory): each text is looked up by its stand-in normal form in the
+ * other conversations of the same site (index by_surrogate, schema
+ * version 2). Only the records found are decrypted; a stand-in is
+ * resolved only when every record found decrypts to one real value (same
+ * type and normal form), else it is ambiguous. Records that fail to
+ * decrypt are left out and counted.
+ */
+export async function findForeignStandIns(
+  context: VaultContext,
+  site: SiteId,
+  conversationId: string,
+  texts: readonly string[],
+): Promise<{ results: ForeignStandIn[]; failed: number }> {
+  const norms = texts.map((text) => normaliseStandIn(text));
+  const found = await withTransaction(
+    context.db,
+    [STORE.mappings],
+    'readonly',
+    (transaction) => {
+      const index = transaction
+        .objectStore(STORE.mappings)
+        .index(INDEX.mappingsBySurrogate);
+      return Promise.all(
+        norms.map((norm) =>
+          norm === ''
+            ? Promise.resolve([])
+            : requestResult<unknown[]>(index.getAll(norm)),
+        ),
+      );
+    },
+  );
+  const prefix = `${site}:`;
+  let failed = 0;
+  const results: ForeignStandIn[] = [];
+  for (const [i, records] of found.entries()) {
+    const candidates = records.filter(
+      (record): record is Mapping =>
+        isMappingRecord(record) &&
+        record.conversationId.startsWith(prefix) &&
+        record.conversationId !== conversationId &&
+        record.surrogateNorm === norms[i],
+    );
+    const reals = new Map<string, RestoreEntry>();
+    for (const record of candidates) {
+      try {
+        const { value, normalised } = await decryptReal(
+          context.crypto,
+          context.keys.enc,
+          record.realEnc,
+          mappingBinding(record),
+        );
+        reals.set(JSON.stringify([record.type, record.subtype, normalised]), {
+          mappingId: record.id,
+          type: record.type,
+          subtype: record.subtype,
+          country: record.country,
+          surrogate: record.surrogate,
+          variants: record.variants,
+          locale: record.locale,
+          parentId: record.parentId,
+          real: value,
+          normalised,
+        });
+      } catch (error) {
+        if (error instanceof VaultError && error.code === 'decrypt-failed') {
+          failed += 1;
+          continue;
+        }
+        throw error;
+      }
+    }
+    const [only] = reals.values();
+    if (reals.size > 1) results.push({ status: 'ambiguous' });
+    else if (only === undefined) results.push({ status: 'none' });
+    else {
+      results.push({
+        status: 'match',
+        type: only.type,
+        subtype: only.subtype,
+        surrogate: only.surrogate,
+        variants: only.variants,
+        real: only.real,
+        normalised: only.normalised,
+      });
+    }
+  }
+  return { results, failed };
+}

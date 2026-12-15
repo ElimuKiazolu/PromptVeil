@@ -367,6 +367,7 @@ describe('production protocol', () => {
       'ner.warm',
       'vault.commit',
       'vault.load',
+      'vault.lookup',
       'vault.migrate',
       'vault.peek',
       'vault.prepare',

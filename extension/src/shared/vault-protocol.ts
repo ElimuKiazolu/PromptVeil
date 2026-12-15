@@ -32,6 +32,11 @@ export const MAX_VALUE_LENGTH = 4096;
 
 /** Most variants per mapping, and the longest locale id. */
 export const MAX_VARIANTS = 16;
+
+/** Candidate stand-ins in one cross-chat lookup (one settled message). */
+export const MAX_LOOKUP_TEXTS = 50;
+/** Longest candidate text looked up (a stand-in as shown). */
+export const MAX_LOOKUP_LENGTH = 256;
 /** A word-list locale: language, then a region or a script (zh_Latn). */
 const LOCALE_ID = /^[a-z]{2}(?:_(?:[A-Z]{2}|[A-Z][a-z]{3}))?$/u;
 
@@ -139,6 +144,34 @@ export interface LoadedMapping {
 export type LoadResponse =
   { status: 'ok'; mappings: LoadedMapping[]; failed: number } | VaultFailure;
 
+/**
+ * Text in a settled message that may be a stand-in from another
+ * conversation of the same site (e.g. the AI's memory). Candidates are
+ * page text (stand-ins as the site shows them), never real values.
+ */
+export interface LookupRequest {
+  /** The tab's conversation (excluded from the lookup). */
+  conversationId: string;
+  texts: string[];
+}
+
+/** One candidate's outcome; `real` goes to the requesting tab only. */
+export type LookupResult =
+  | {
+      status: 'match';
+      standIn: string;
+      real: string;
+      normalised: string;
+      type: EntityType;
+      subtype: EntitySubtype | null;
+      variants: string[];
+    }
+  | { status: 'ambiguous' }
+  | { status: 'none' };
+
+export type LookupResponse =
+  { status: 'ok'; results: LookupResult[]; failed: number } | VaultFailure;
+
 export interface MigrateRequest {
   /** The tab's pending ID. */
   from: string;
@@ -155,6 +188,7 @@ export interface VaultProtocol {
   'vault.commit': { request: CommitRequest; response: CommitResponse };
   'vault.load': { request: LoadRequest; response: LoadResponse };
   'vault.migrate': { request: MigrateRequest; response: MigrateResponse };
+  'vault.lookup': { request: LookupRequest; response: LookupResponse };
 }
 
 /** Service worker → tabs. Carry conversation IDs only. */
@@ -383,6 +417,43 @@ function isLoadResponse(value: unknown): value is LoadResponse {
   return isFailure(value);
 }
 
+function isLookupRequest(value: unknown): value is LookupRequest {
+  return (
+    isObject(value) &&
+    isConversationIdText(value.conversationId) &&
+    Array.isArray(value.texts) &&
+    value.texts.length <= MAX_LOOKUP_TEXTS &&
+    value.texts.every((text) => isBoundedString(text, MAX_LOOKUP_LENGTH))
+  );
+}
+
+function isLookupResult(value: unknown): value is LookupResult {
+  if (!isObject(value)) return false;
+  if (value.status === 'ambiguous' || value.status === 'none') return true;
+  return (
+    value.status === 'match' &&
+    isBoundedString(value.standIn, MAX_VALUE_LENGTH) &&
+    typeof value.real === 'string' &&
+    typeof value.normalised === 'string' &&
+    isEntityType(value.type) &&
+    (value.subtype === null || isEntitySubtype(value.subtype)) &&
+    isVariants(value.variants)
+  );
+}
+
+function isLookupResponse(value: unknown): value is LookupResponse {
+  if (!isObject(value)) return false;
+  if (value.status === 'ok') {
+    return (
+      Array.isArray(value.results) &&
+      value.results.length <= MAX_LOOKUP_TEXTS &&
+      value.results.every(isLookupResult) &&
+      isCount(value.failed)
+    );
+  }
+  return isFailure(value);
+}
+
 function isMigrateRequest(value: unknown): value is MigrateRequest {
   return (
     isObject(value) &&
@@ -404,6 +475,7 @@ export const VAULT_PROTOCOL: ProtocolSpec<VaultProtocol> = {
   'vault.commit': { request: isCommitRequest, response: isCommitResponse },
   'vault.load': { request: isLoadRequest, response: isLoadResponse },
   'vault.migrate': { request: isMigrateRequest, response: isMigrateResponse },
+  'vault.lookup': { request: isLookupRequest, response: isLookupResponse },
 };
 
 export function isVaultNotice(value: unknown): value is VaultNotice {

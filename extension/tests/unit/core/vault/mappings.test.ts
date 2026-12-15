@@ -6,6 +6,7 @@ import { ensureKeys } from '@/src/core/vault/keys.ts';
 import {
   createConversation,
   findByReal,
+  findForeignStandIns,
   insertMapping,
   isStandInTaken,
   loadConversation,
@@ -19,7 +20,7 @@ import {
   findPlaintext,
   getRaw,
   needles,
-  openV1,
+  openLatest,
   putRaw,
   realValue,
   webCrypto,
@@ -29,7 +30,7 @@ const CONV = 'chatgpt:conv-1';
 const OTHER_CONV = 'chatgpt:conv-2';
 
 async function setUp(factory = new IDBFactory()): Promise<VaultContext> {
-  const db = await openV1(factory);
+  const db = await openLatest(factory);
   const state = await ensureKeys(db, webCrypto, () => 1);
   if (state.status !== 'ready') throw new Error('keys not ready');
   let clock = 100;
@@ -248,7 +249,7 @@ describe('insert and find', () => {
     const factory = new IDBFactory();
     const tabA = await setUp(factory);
     // A second connection, as another context would have.
-    const db = await openV1(factory);
+    const db = await openLatest(factory);
     const tabB: VaultContext = { ...tabA, db };
     const results = await Promise.all([
       insertMapping(tabA, newMapping(PHONE, '07400 654321')),
@@ -436,5 +437,93 @@ describe('plaintext scan', () => {
     for (const [store, records] of dump) {
       expect(findPlaintext(records, forms, store)).toEqual([]);
     }
+  });
+});
+
+describe('stand-ins of other conversations (schema version 2)', () => {
+  const ROBIN = realValue({
+    type: 'PERSON',
+    subtype: null,
+    country: null,
+    value: 'Robin Hale',
+  });
+
+  it('finds a stand-in of another conversation of the site, in any written form', async () => {
+    const context = await setUp();
+    await insertMapping(
+      context,
+      newMapping(PERSON, 'Edith Gallacher', OTHER_CONV),
+    );
+    const { results, failed } = await findForeignStandIns(
+      context,
+      'chatgpt',
+      CONV,
+      ['edith-gallacher', 'EDITH GALLACHER', 'Edith Gallacher', 'Nobody Here'],
+    );
+    expect(failed).toBe(0);
+    for (const result of results.slice(0, 3)) {
+      expect(result).toMatchObject({
+        status: 'match',
+        type: 'PERSON',
+        surrogate: 'Edith Gallacher',
+        real: 'Dana Whitfield',
+      });
+    }
+    expect(results[3]).toEqual({ status: 'none' });
+  });
+
+  it('never matches the asking conversation or another site', async () => {
+    const context = await setUp();
+    await createConversation(context, {
+      id: 'claude:3d0c007c-0000-4000-8000-000000000001',
+      site: 'claude',
+      status: 'active',
+    });
+    await insertMapping(context, newMapping(PERSON, 'Edith Gallacher'));
+    await insertMapping(
+      context,
+      newMapping(
+        ROBIN,
+        'Kai Brennan',
+        'claude:3d0c007c-0000-4000-8000-000000000001',
+      ),
+    );
+    const { results } = await findForeignStandIns(context, 'chatgpt', CONV, [
+      'Edith Gallacher',
+      'Kai Brennan',
+    ]);
+    expect(results).toEqual([{ status: 'none' }, { status: 'none' }]);
+  });
+
+  it('is ambiguous when chats used the stand-in for different real values; one value in several chats matches', async () => {
+    const context = await setUp();
+    const third = 'chatgpt:conv-3';
+    await createConversation(context, {
+      id: third,
+      site: 'chatgpt',
+      status: 'active',
+    });
+    await insertMapping(
+      context,
+      newMapping(PERSON, 'Edith Gallacher', OTHER_CONV),
+    );
+    await insertMapping(context, newMapping(ROBIN, 'Edith Gallacher', third));
+    await insertMapping(
+      context,
+      newMapping(EMAIL, 'kai.hale@example.net', OTHER_CONV),
+    );
+    await insertMapping(
+      context,
+      newMapping(EMAIL, 'kai.hale@example.net', third),
+    );
+    const { results } = await findForeignStandIns(context, 'chatgpt', CONV, [
+      'Edith Gallacher',
+      'kai.hale@example.net',
+    ]);
+    expect(results[0]).toEqual({ status: 'ambiguous' });
+    expect(results[1]).toMatchObject({
+      status: 'match',
+      real: 'Dana.Whitfield@example.com',
+    });
   });
 });

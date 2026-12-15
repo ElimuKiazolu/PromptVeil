@@ -7,7 +7,12 @@ import {
 } from '@/src/core/vault/crypto.ts';
 import { VaultError } from '@/src/core/vault/errors.ts';
 import type { NewMapping } from '@/src/core/vault/mappings.ts';
-import { DB_NAME, setSchemaVersion, STORE } from '@/src/core/vault/schema.ts';
+import {
+  DB_NAME,
+  MIGRATIONS,
+  setSchemaVersion,
+  STORE,
+} from '@/src/core/vault/schema.ts';
 import { createVaultService } from '@/src/core/vault/service.ts';
 import {
   clearRaw,
@@ -15,9 +20,9 @@ import {
   dumpAll,
   forceClose,
   openRaw,
-  openV1,
+  openLatest,
   RecordingFactory,
-  testMigrations,
+  afterLatest,
   webCrypto,
 } from './harness.ts';
 
@@ -166,7 +171,7 @@ describe('vault service', () => {
     });
     await before.insertMapping(MAPPING);
     before.close();
-    const db = await openV1(factory);
+    const db = await openLatest(factory);
     await clearRaw(db, STORE.keys);
     db.close();
 
@@ -192,8 +197,8 @@ describe('vault service', () => {
     const newer = createVaultService({
       idb: factory,
       crypto: webCrypto,
-      migrations: testMigrations(({ transaction }) => {
-        setSchemaVersion(transaction, 2);
+      migrations: afterLatest(({ transaction }) => {
+        setSchemaVersion(transaction, MIGRATIONS.length + 1);
       }),
     });
     await newer.ensureKeys();

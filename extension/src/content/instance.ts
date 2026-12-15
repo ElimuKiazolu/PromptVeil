@@ -44,6 +44,8 @@ export interface InstanceOptions {
   draft?: DraftHooks;
   /** The conversation's mappings in the vault. */
   session?: InstanceSession;
+  /** Told each settled reply's text (cross-chat stand-in lookup). */
+  onReplySettled?: (text: string) => void;
   target?: Window;
   heartbeatMs?: number;
 }
@@ -69,6 +71,7 @@ export function startInstance({
   signal,
   draft,
   session,
+  onReplySettled,
   target = window,
   heartbeatMs = DEFAULT_HEARTBEAT_MS,
 }: InstanceOptions): void {
@@ -160,6 +163,7 @@ export function startInstance({
       source,
       signal: controller.signal,
       root: target.document.documentElement,
+      ...(onReplySettled === undefined ? {} : { onSettled: onReplySettled }),
     });
   });
 

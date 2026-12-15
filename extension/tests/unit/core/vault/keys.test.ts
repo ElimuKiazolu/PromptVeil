@@ -12,7 +12,7 @@ import {
   clearRaw,
   dumpAll,
   getRaw,
-  openV1,
+  openLatest,
   putRaw,
   webCrypto,
 } from './harness.ts';
@@ -56,7 +56,7 @@ const STORED_MAPPING = {
 
 describe('ensureKeys', () => {
   it('creates three non-extractable keys of the right kinds', async () => {
-    const db = await openV1(new IDBFactory());
+    const db = await openLatest(new IDBFactory());
     const keys = ready(await ensureKeys(db, webCrypto, now));
     expect(keys.enc.algorithm).toMatchObject({ name: 'AES-GCM', length: 256 });
     expect(keys.lookup.algorithm).toMatchObject({
@@ -81,10 +81,10 @@ describe('ensureKeys', () => {
 
   it('loads the same keys on the next start (structured clone)', async () => {
     const factory = new IDBFactory();
-    const first = await openV1(factory);
+    const first = await openLatest(factory);
     const created = ready(await ensureKeys(first, webCrypto, now));
     first.close();
-    const second = await openV1(factory);
+    const second = await openLatest(factory);
     const loaded = ready(await ensureKeys(second, webCrypto, () => 9_000));
     expect(await sameEncKey(created, loaded)).toBe(true);
     expect(await getRaw(second, STORE.keys, 'lookup')).toMatchObject({
@@ -94,7 +94,7 @@ describe('ensureKeys', () => {
   });
 
   it('ends with one key set when several callers start at once', async () => {
-    const db = await openV1(new IDBFactory());
+    const db = await openLatest(new IDBFactory());
     const states = await Promise.all(
       Array.from({ length: 5 }, () => ensureKeys(db, webCrypto, now)),
     );
@@ -107,7 +107,7 @@ describe('ensureKeys', () => {
   });
 
   it('reports keys-lost and creates nothing when mappings exist without keys', async () => {
-    const db = await openV1(new IDBFactory());
+    const db = await openLatest(new IDBFactory());
     await putRaw(db, STORE.mappings, STORED_MAPPING);
     const state = await ensureKeys(db, webCrypto, now);
     expect(state).toEqual({
@@ -121,7 +121,7 @@ describe('ensureKeys', () => {
   });
 
   it('reports keys-lost when custom terms exist without keys', async () => {
-    const db = await openV1(new IDBFactory());
+    const db = await openLatest(new IDBFactory());
     await putRaw(db, STORE.customTerms, {
       id: 't1',
       list: 'always_mask',
@@ -132,7 +132,7 @@ describe('ensureKeys', () => {
   });
 
   it('reports which keys are missing from a partial set while data exists', async () => {
-    const db = await openV1(new IDBFactory());
+    const db = await openLatest(new IDBFactory());
     ready(await ensureKeys(db, webCrypto, now));
     await putRaw(db, STORE.mappings, STORED_MAPPING);
     const records = (await dumpAll(db)).get(STORE.keys) ?? [];
@@ -155,7 +155,7 @@ describe('ensureKeys', () => {
   });
 
   it('replaces a partial or unusable key set as a whole when no data exists', async () => {
-    const db = await openV1(new IDBFactory());
+    const db = await openLatest(new IDBFactory());
     const extractable = await webCrypto.subtle.generateKey(
       { name: 'AES-GCM', length: 256 },
       true,
@@ -177,7 +177,7 @@ describe('ensureKeys', () => {
   });
 
   it('treats keys of the wrong algorithm as missing', async () => {
-    const db = await openV1(new IDBFactory());
+    const db = await openLatest(new IDBFactory());
     const keys = ready(await ensureKeys(db, webCrypto, now));
     // An HMAC key stored as `enc` is unusable for AES-GCM.
     await putRaw(db, STORE.keys, { id: 'enc', key: keys.lookup, createdAt: 1 });

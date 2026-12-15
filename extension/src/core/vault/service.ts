@@ -6,6 +6,7 @@
  * connection and keys are dropped and the next operation opens afresh.
  */
 import type { Mapping } from '@/src/shared/entities.ts';
+import type { SiteId } from '@/src/shared/settings.ts';
 import {
   deleteExpired,
   type CleanupOptions,
@@ -17,9 +18,11 @@ import { ensureKeys, type KeyState } from './keys.ts';
 import {
   createConversation,
   findByReal,
+  findForeignStandIns,
   insertMapping,
   isStandInTaken,
   loadConversation,
+  type ForeignStandIn,
   type InsertResult,
   type LoadedConversation,
   type NewConversation,
@@ -58,6 +61,12 @@ export interface VaultService {
   isStandInTaken(conversationId: string, surrogate: string): Promise<boolean>;
   insertMapping(input: NewMapping): Promise<InsertResult>;
   loadConversation(conversationId: string): Promise<LoadedConversation>;
+  /** Stand-ins of other conversations of the site (see mappings.ts). */
+  findForeignStandIns(
+    site: SiteId,
+    conversationId: string,
+    texts: readonly string[],
+  ): Promise<{ results: ForeignStandIn[]; failed: number }>;
   /** Masking, step 1: stored stand-ins and seeds (see mask.ts). */
   prepareMask(
     request: PrepareRequest,
@@ -171,6 +180,8 @@ export function createVaultService(deps: VaultDeps): VaultService {
     insertMapping: async (input) => insertMapping(await context(), input),
     loadConversation: async (conversationId) =>
       loadConversation(await context(), conversationId),
+    findForeignStandIns: async (site, conversationId, texts) =>
+      findForeignStandIns(await context(), site, conversationId, texts),
     prepareMask: async (request) => prepareMask(await context(), request),
     peekMask: async (conversationId, items) =>
       peekMask(await context(), conversationId, items),

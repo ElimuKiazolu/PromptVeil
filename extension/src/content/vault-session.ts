@@ -29,6 +29,7 @@ import {
 } from '@/src/core/names/email-parts.ts';
 import type { SiteAdapter } from '@/src/adapters/types.ts';
 import { nameParts } from '@/src/core/names/parts.ts';
+import { candidateKey } from '@/src/core/restore/candidates.ts';
 import {
   StaleStandInsError,
   type CommittedValue,
@@ -67,6 +68,7 @@ import {
 /** Masking 200 values can take a few seconds on a slow machine. */
 const MASK_TIMEOUT_MS = 15_000;
 const LOAD_TIMEOUT_MS = 10_000;
+const LOOKUP_TIMEOUT_MS = 10_000;
 
 export type SessionStatus =
   /** Nothing loaded (new chat, dropped, or not loaded yet). */
@@ -150,6 +152,17 @@ export interface VaultSession {
   /** The current conversation's values and stand-ins (memory only). */
   issued(): readonly IssuedValue[];
   handleNotice(notice: VaultNotice): void;
+  /**
+   * Looks up text of a settled message that may be a stand-in of another
+   * conversation of the site (the AI's memory) and restores matches here:
+   * restore only (not issued, not given to the request safety net, not
+   * carried); one distinct real value only. Resolves with the counts.
+   */
+  lookupForeign(
+    texts: readonly string[],
+  ): Promise<{ matched: number; ambiguous: number }>;
+  /** Normal forms (candidateKey) of every stand-in this tab restores. */
+  knownStandInKeys(): ReadonlySet<string>;
   /** Forgets the real values (page hidden); `resume` loads them again. */
   clear(): void;
   resume(): void;
@@ -363,6 +376,11 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
   const site = adapter.id;
 
   const byStandIn = new Map<string, Held>();
+  /**
+   * Stand-ins of other conversations shown here (the AI's memory), by
+   * their lower-case form: restore only, cleared with the conversation.
+   */
+  const foreign = new Map<string, Held>();
   let mappings: readonly StandInMapping[] = [];
   let version = 0;
   const listeners = new Set<() => void>();
@@ -439,8 +457,8 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
   };
 
   const publish = (): void => {
-    const whole = [...byStandIn.values()];
-    const wholeKeys = new Set(byStandIn.keys());
+    const whole = [...byStandIn.values(), ...foreign.values()];
+    const wholeKeys = new Set([...byStandIn.keys(), ...foreign.keys()]);
     const joined = joinedMappings(whole).filter(
       (name) => !wholeKeys.has(name.standIn.toLowerCase()),
     );
@@ -497,9 +515,74 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
 
   const forget = (): void => {
     options.onForget?.();
-    if (byStandIn.size === 0) return;
+    if (byStandIn.size === 0 && foreign.size === 0) return;
     byStandIn.clear();
+    foreign.clear();
     publish();
+  };
+
+  /** Normal forms (stand-in side) of every stand-in restored here. */
+  const knownKeys = (): Set<string> =>
+    new Set(
+      [...byStandIn.values(), ...foreign.values()].map((value) =>
+        candidateKey(value.standIn),
+      ),
+    );
+
+  const lookupForeign = async (
+    texts: readonly string[],
+  ): Promise<{ matched: number; ambiguous: number }> => {
+    const target = conversation;
+    const asked = generation;
+    if (disposed || target === null || texts.length === 0) {
+      return { matched: 0, ambiguous: 0 };
+    }
+    const result = await messenger.send(
+      'vault.lookup',
+      { conversationId: target.id, texts: [...texts] },
+      { timeoutMs: LOOKUP_TIMEOUT_MS },
+    );
+    if (asked !== generation || isDisposed() || conversation !== target) {
+      return { matched: 0, ambiguous: 0 };
+    }
+    if (!result.ok || result.value.status !== 'ok') {
+      devlog('session.failed', {
+        reason: result.ok ? 'vault-error' : result.error,
+      });
+      return { matched: 0, ambiguous: 0 };
+    }
+    let matched = 0;
+    let ambiguous = 0;
+    for (const found of result.value.results) {
+      if (found.status === 'ambiguous') ambiguous += 1;
+      if (found.status !== 'match') continue;
+      const key = found.standIn.toLowerCase();
+      if (byStandIn.has(key) || foreign.has(key)) continue;
+      const parts = found.type === 'PERSON' ? found.variants : [];
+      foreign.set(key, {
+        type: found.type,
+        real: found.real,
+        standIn: found.standIn,
+        parts,
+        mapping: {
+          standIn: found.standIn,
+          real: found.real,
+          boundary: boundaryFor(found.type, found.standIn),
+          // Restore only: the net and carry-over never learn these here.
+          netForms: [],
+          entity: found.type,
+          variants: variantsFor(
+            found.type,
+            found.standIn,
+            found.normalised,
+            parts,
+          ),
+        },
+      });
+      matched += 1;
+    }
+    if (matched > 0) publish();
+    return { matched, ambiguous };
   };
 
   const fail = (reason: DevReason): never => {
@@ -863,6 +946,8 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
       byStandIn.has(value.toLowerCase()) || isIssuedDate(value),
     issued: () => [...byStandIn.values()],
     handleNotice,
+    lookupForeign,
+    knownStandInKeys: knownKeys,
     clear: () => {
       generation += 1;
       prepared = null;

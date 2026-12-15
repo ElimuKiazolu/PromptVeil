@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 function setUp(): {
-  open: () => VaultSession;
+  open: (url?: string) => VaultSession;
   sent: CommitRequest['entries'][];
 } {
   const ext = new FakeExtension();
@@ -54,8 +54,8 @@ function setUp(): {
     tabs: ext.tabs,
   });
   const sent: CommitRequest['entries'][] = [];
-  const open = (): VaultSession => {
-    const tab = ext.openTab(CONV_URL);
+  const open = (url = CONV_URL): VaultSession => {
+    const tab = ext.openTab(url);
     const messenger = createMessenger(PROTOCOL, tab.runtime);
     const session = createVaultSession({
       adapter: {
@@ -171,6 +171,49 @@ describe('PERSON mappings in the session', () => {
     );
     expect(restore('dear shania heller')).toBe('dear priya venkataraman');
     expect(matcher.countOccurrences('see shania-heller.md')).toBe(1);
+  });
+
+  it('restore a stand-in of another chat of the site (the AI memory), whole and joined (P8.3 fix)', async () => {
+    const { open } = setUp();
+    const first = open();
+    await settle();
+    await maskAs(first, [person('Priya Venkataraman')], ['Edith Gallacher']);
+    // A new chat, where the AI recalls the person from its memory.
+    const second = open(
+      'https://chatgpt.com/c/7900b2c3-d4e5-4f60-9b0c-1d2e3f4a5b6c',
+    );
+    await settle();
+    expect(
+      createRestoreMatcher(second.source.mappings()).find(
+        'Updated memory edith-gallacher.md',
+      ),
+    ).toEqual([]);
+    expect(
+      await second.lookupForeign(['edith-gallacher', 'Nobody Here']),
+    ).toEqual({ matched: 1, ambiguous: 0 });
+    const matcher = createRestoreMatcher(second.source.mappings());
+    const restore = (text: string) => {
+      let out = text;
+      for (const found of matcher.find(text).reverse()) {
+        out = out.slice(0, found.start) + found.real + out.slice(found.end);
+      }
+      return out;
+    };
+    expect(restore('Updated memory edith-gallacher.md')).toBe(
+      'Updated memory priya-venkataraman.md',
+    );
+    expect(restore('Edith Gallacher works at the clinic.')).toBe(
+      'Priya Venkataraman works at the clinic.',
+    );
+    // Restore only: never issued here, never given to the net.
+    expect(second.isIssued('Edith Gallacher')).toBe(false);
+    expect(second.issued()).toEqual([]);
+    expect(
+      second.source
+        .mappings()
+        .every((mapping) => (mapping.netForms ?? ['x']).length === 0),
+    ).toBe(true);
+    expect(second.knownStandInKeys().has('edithgallacher')).toBe(true);
   });
 
   it('skip a part that stands for two different real parts', async () => {

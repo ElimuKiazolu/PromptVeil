@@ -72,12 +72,31 @@ export function deleteRaw(factory: IDBFactory, name: string): Promise<void> {
   });
 }
 
-export function openV1(factory: IDBFactory, now = 1_000): Promise<IDBDatabase> {
+/** The database at the current schema version (what the vault opens). */
+export function openLatest(
+  factory: IDBFactory,
+  now = 1_000,
+): Promise<IDBDatabase> {
   return openVaultDb({ idb: factory, now: () => now, migrations: MIGRATIONS });
 }
 
-export function testMigrations(...extra: Migration[]): readonly Migration[] {
+/** The current steps, then test-only steps (a database newer than the code). */
+export function afterLatest(...extra: Migration[]): readonly Migration[] {
   return [...MIGRATIONS, ...extra];
+}
+
+/** Version 1 exactly, as installed before version 2 existed. */
+export function openV1(factory: IDBFactory, now = 1_000): Promise<IDBDatabase> {
+  return openVaultDb({
+    idb: factory,
+    now: () => now,
+    migrations: MIGRATIONS.slice(0, 1),
+  });
+}
+
+/** Version 1, then test-only steps (version 2, 3…). */
+export function testMigrations(...extra: Migration[]): readonly Migration[] {
+  return [...MIGRATIONS.slice(0, 1), ...extra];
 }
 
 /** Every record of every store, read without the vault code. */
@@ -213,7 +232,7 @@ export async function readyContext(
   factory: IDBFactory = new IDBFactory(),
   now: () => number = () => 1_000,
 ): Promise<VaultContext> {
-  const db = await openV1(factory);
+  const db = await openLatest(factory);
   const state = await ensureKeys(db, webCrypto, now);
   if (state.status !== 'ready') throw new Error('keys not ready');
   return { db, crypto: webCrypto, keys: state.keys, now };

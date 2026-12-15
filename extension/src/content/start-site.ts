@@ -4,6 +4,7 @@
  * the restorer and the model warm-up. Site-agnostic: each site's entrypoint
  * passes its adapter (selectors and URL rules) and nothing else.
  */
+import { createCrossChatRestore } from '@/src/content/cross-chat.ts';
 import type { SiteAdapter } from '@/src/adapters/types.ts';
 import type { NetBridge } from '@/src/content/net-bridge.ts';
 import { createLazyDetection } from '@/src/content/detection-loader.ts';
@@ -381,6 +382,8 @@ export function startSite(
     transform: pipeline.transform,
     source: session.source,
     session: vaultLifecycle(session, browser.runtime),
+    // Stand-ins of the site's other chats (the AI's memory), restore only.
+    onReplySettled: createCrossChatRestore(session),
     net,
     isContextValid: isExtensionContextValid,
     signal: ctx.signal,

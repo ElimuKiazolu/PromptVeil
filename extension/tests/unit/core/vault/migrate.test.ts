@@ -18,7 +18,7 @@ import {
   getRaw,
   maskValues,
   numbered,
-  openV1,
+  openLatest,
   putRaw,
   readyContext,
   realValue,
@@ -272,7 +272,7 @@ describe('pending chat migration', () => {
     const base = await readyContext(factory);
     await maskInto(base, PENDING, [DANA]);
     // Another context adds a record during every preparation.
-    const other = await openV1(factory);
+    const other = await openLatest(factory);
     let added = 0;
     const encrypt: SubtleCrypto['encrypt'] = async (...args) => {
       const ct = await base.crypto.subtle.encrypt(...args);

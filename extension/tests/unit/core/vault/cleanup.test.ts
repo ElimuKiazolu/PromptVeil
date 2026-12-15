@@ -9,7 +9,7 @@ import {
   dumpAll,
   getRaw,
   maskValues,
-  openV1,
+  openLatest,
   putRaw,
   readyContext,
   realValue,
@@ -110,7 +110,7 @@ describe('auto-delete', () => {
     const context = await readyContext(factory, () => clock.now);
     await touchAt(clock, context, 'chatgpt:old-conv', NOW - 400 * DAY + 1);
     context.db.close();
-    const raw = await openV1(factory);
+    const raw = await openLatest(factory);
     await clearRaw(raw, STORE.keys);
     raw.close();
 

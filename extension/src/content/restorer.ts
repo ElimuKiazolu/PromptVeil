@@ -19,6 +19,11 @@ export interface RestorerOptions {
   root?: Node;
   /** Quiet time after which a reply counts as finished. */
   quietMs?: number;
+  /**
+   * Told the text of each reply once it settled and was restored (for the
+   * cross-chat lookup of stand-ins this conversation does not know).
+   */
+  onSettled?: (text: string) => void;
 }
 
 const DEFAULT_QUIET_MS = 1500;
@@ -211,6 +216,7 @@ export function startRestorer({
   signal,
   root = document.documentElement,
   quietMs = DEFAULT_QUIET_MS,
+  onSettled,
 }: RestorerOptions): void {
   if (signal.aborted) return;
 
@@ -336,6 +342,7 @@ export function startRestorer({
     const leaks = matcher.countOccurrences(after.text);
     devlog('restore.leak-check', { count: leaks });
     if (import.meta.env.DEV && leaks > 0) explainLeaks(after, container);
+    onSettled?.(after.text);
     reportProtected(container);
   };
 

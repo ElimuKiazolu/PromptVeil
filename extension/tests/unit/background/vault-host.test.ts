@@ -22,7 +22,7 @@ import {
   type MaskItem,
   type VaultNotice,
 } from '@/src/shared/vault-protocol.ts';
-import { clearRaw, openV1, webCrypto } from '../core/vault/harness.ts';
+import { clearRaw, openLatest, webCrypto } from '../core/vault/harness.ts';
 import {
   EXTENSION_ID,
   FakeExtension,
@@ -217,6 +217,9 @@ describe('sender checks', () => {
         ok: true,
         value: forbidden,
       });
+      expect(
+        await tab.send('vault.lookup', { conversationId, texts: ['Kai Hale'] }),
+      ).toEqual({ ok: true, value: forbidden });
     }
     for (const client of [iframe, other]) {
       expect(
@@ -235,6 +238,12 @@ describe('sender checks', () => {
       expect(await client.send('vault.load', { conversationId: CONV })).toEqual(
         { ok: true, value: forbidden },
       );
+      expect(
+        await client.send('vault.lookup', {
+          conversationId: CONV,
+          texts: ['Kai Hale'],
+        }),
+      ).toEqual({ ok: true, value: forbidden });
     }
   });
 
@@ -409,7 +418,7 @@ describe('vault requests', () => {
     const tab = client(ext.openTab(URL_CONV));
     await maskVia(tab, CONV, [DANA]);
     vault.close();
-    const raw = await openV1(factory);
+    const raw = await openLatest(factory);
     await clearRaw(raw, STORE.keys);
     raw.close();
     expect(await tab.send('vault.load', { conversationId: CONV })).toEqual({

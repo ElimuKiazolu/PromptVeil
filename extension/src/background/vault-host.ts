@@ -17,6 +17,7 @@ import type {
   Protocol,
 } from '@/src/shared/messaging.ts';
 import type {
+  LookupResult,
   PreparedItem,
   VaultFailure,
 } from '@/src/shared/vault-protocol.ts';
@@ -210,6 +211,43 @@ export function registerVaultHandlers({
                 : (standInsById.get(entry.parentId) ?? null),
           })),
           failed: loaded.failed,
+        };
+      } catch (error) {
+        return failure(error);
+      }
+    }),
+
+    // Stand-ins of other conversations of the same site, repeated here by
+    // the AI (e.g. its memory): restored only for one distinct real value.
+    messenger.handle('vault.lookup', async (request, sender) => {
+      const parsed = allowed(sender, request.conversationId);
+      if (parsed === null) return FORBIDDEN;
+      try {
+        const found = await vault.findForeignStandIns(
+          parsed.site,
+          request.conversationId,
+          request.texts,
+        );
+        if (found.failed > 0) {
+          devlog('vault.load-failed', { count: found.failed });
+        }
+        return {
+          status: 'ok',
+          results: found.results.map((result): LookupResult =>
+            result.status === 'match'
+              ? {
+                  status: 'match',
+                  // The stored form: a joined or re-cased text found it.
+                  standIn: result.surrogate,
+                  real: result.real,
+                  normalised: result.normalised,
+                  type: result.type,
+                  subtype: result.subtype,
+                  variants: [...result.variants],
+                }
+              : { status: result.status },
+          ),
+          failed: found.failed,
         };
       } catch (error) {
         return failure(error);

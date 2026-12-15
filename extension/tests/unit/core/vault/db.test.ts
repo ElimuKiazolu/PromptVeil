@@ -8,6 +8,7 @@ import {
 import { VaultError } from '@/src/core/vault/errors.ts';
 import {
   DB_NAME,
+  MIGRATIONS,
   setSchemaVersion,
   STORE,
   type Migration,
@@ -141,6 +142,62 @@ describe('schema version 1', () => {
   });
 });
 
+describe('schema version 2 (stand-ins across conversations)', () => {
+  it('upgrades a version 1 database with data: every record kept, stand-ins indexed', async () => {
+    const factory = new IDBFactory();
+    const v1 = await openV1(factory, 1_000);
+    const mapping = (
+      id: string,
+      conversationId: string,
+      surrogateNorm: string,
+    ) => ({
+      id,
+      conversationId,
+      type: 'PERSON',
+      subtype: null,
+      country: null,
+      realHash: `hash-${id}`,
+      realEnc: { iv: new Uint8Array(12), ct: new ArrayBuffer(8) },
+      surrogate: 'Shania Heller',
+      surrogateNorm,
+    });
+    await putRaw(v1, STORE.mappings, mapping('m1', 'claude:a', 'shaniaheller'));
+    await putRaw(v1, STORE.mappings, mapping('m2', 'claude:b', 'shaniaheller'));
+    await putRaw(v1, STORE.mappings, mapping('m3', 'claude:b', 'kaihale'));
+    v1.close();
+
+    const v2 = await openVaultDb({ idb: factory, now: () => 2_000 });
+    expect(v2.version).toBe(MIGRATIONS.length);
+    expect(v2.version).toBe(2);
+    expect(await getRaw(v2, 'meta', 'schemaVersion')).toEqual({
+      key: 'schemaVersion',
+      value: 2,
+    });
+    expect(await getRaw(v2, 'meta', 'installedAt')).toEqual({
+      key: 'installedAt',
+      value: 1_000,
+    });
+    const store = v2.transaction(STORE.mappings).objectStore(STORE.mappings);
+    const index = store.index('by_surrogate');
+    expect(index.keyPath).toBe('surrogateNorm');
+    expect(index.unique).toBe(false);
+    const found = await requestResult<unknown[]>(
+      v2
+        .transaction(STORE.mappings)
+        .objectStore(STORE.mappings)
+        .index('by_surrogate')
+        .getAll('shaniaheller'),
+    );
+    expect(found.map((record) => (record as { id: string }).id).sort()).toEqual(
+      ['m1', 'm2'],
+    );
+    expect(await getRaw(v2, STORE.mappings, 'm3')).toMatchObject({
+      surrogateNorm: 'kaihale',
+    });
+    v2.close();
+  });
+});
+
 describe('upgrades', () => {
   const conversation = {
     id: 'chatgpt:conv-1',
@@ -251,6 +308,7 @@ describe('other contexts', () => {
       idb: factory,
       now: () => 1,
       onVersionChange,
+      migrations: MIGRATIONS.slice(0, 1),
     });
     const v2 = await openVaultDb({
       idb: factory,
