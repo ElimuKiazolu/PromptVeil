@@ -72,6 +72,16 @@ export async function loadCommonWords(): Promise<unknown> {
   return data;
 }
 
+/** The bundled ordinary-word lists (the short-text organisation rule). */
+export async function loadOrdinaryWords(): Promise<unknown> {
+  const response = await fetch(
+    browser.runtime.getURL('/lists/ordinary-words.json'),
+  );
+  if (!response.ok) throw new WordListLoadError();
+  const data: unknown = await response.json();
+  return data;
+}
+
 export async function loadWordList(name: string): Promise<unknown> {
   const path = pathOf(name);
   if (path === null) throw new WordListLoadError();

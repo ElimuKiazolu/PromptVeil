@@ -32,8 +32,10 @@ import type { NerBatch } from '../src/core/detect/ner/cache.ts';
 import { runNer } from '../src/core/detect/ner/run.ts';
 import {
   keepUnevidencedOrgs,
+  ordinaryWordTest,
   SHORT_ORG_HIGH_SCORE,
 } from '../src/core/detect/ner/short-org.ts';
+import { isFamilyNameIn } from '../src/core/surrogate/words/infer.ts';
 import { hasOrgWords } from '../src/core/surrogate/org.ts';
 import { createWordStore } from '../src/core/surrogate/words/store.ts';
 import type { Yielder } from '../src/core/detect/schedule.ts';
@@ -248,6 +250,8 @@ const runtime = createDetection(
       Promise.resolve(readJson('../public/lists/public-names.json')),
     loadCommonWords: () =>
       Promise.resolve(readJson('../public/lists/common-words.json')),
+    loadOrdinaryWords: () =>
+      Promise.resolve(readJson('../public/lists/ordinary-words.json')),
   },
 );
 
@@ -266,15 +270,23 @@ async function blocks(
 
 // ------------------------------------------------------ threshold sweep
 
-const SWEEP = [0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.01];
+const SWEEP = [0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.01];
 const store = createWordStore((name) =>
   Promise.resolve(readJson(`../public/data/${name}.json`)),
 );
 const index = await store.loadIndex();
-const commonList = readJson('../public/lists/common-words.json') as {
-  words: Record<string, string[]>;
-};
-const commonEn = new Set(commonList.words.en ?? []);
+const listEn = (path: string): string[] =>
+  (readJson(path) as { words: Record<string, string[]> }).words.en ?? [];
+// As the extension's rule reads them (core/detect/bundle.ts): SCOWL's
+// ordinary words and Faker's, a family name of the writer's locale (en_GB
+// for home region GB) never ordinary.
+const isOrdinary = ordinaryWordTest(
+  new Set([
+    ...listEn('../public/lists/ordinary-words.json'),
+    ...listEn('../public/lists/common-words.json'),
+  ]),
+  (word) => isFamilyNameIn(index, word, ['en_GB']),
+);
 
 /** Per high score: does the rule leave a blocking value in `text`? */
 async function sweep(text: string): Promise<boolean[]> {
@@ -282,7 +294,7 @@ async function sweep(text: string): Promise<boolean[]> {
   return SWEEP.map((highScore) =>
     keepUnevidencedOrgs(text, found, {
       hasOrgWords: (value) => hasOrgWords(value, index),
-      isCommonWord: (word) => commonEn.has(word),
+      isCommonWord: isOrdinary,
       highScore,
     }).some((detection) => needsMasking(detection, types, () => false)),
   );

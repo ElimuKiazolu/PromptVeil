@@ -15,10 +15,25 @@
  * queries the Wikidata query service cannot finish. A source that
  * changes (GeoNames is updated daily, Wikidata continuously) fails the check
  * until refreshed with --update and reviewed.
+ *
+ * Files with a URL are streamed to disk and hashed on the way (the Google
+ * Books Ngram shards are up to 0.7 GB each), never held in memory whole.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  createReadStream,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import {
   OPENDATA,
   RAW,
@@ -36,6 +51,53 @@ const today = new Date().toISOString().slice(0, 10);
 
 const sha256 = (bytes: Uint8Array): string =>
   createHash('sha256').update(bytes).digest('hex');
+
+interface Hashed {
+  readonly sha256: string;
+  readonly bytes: number;
+}
+
+/** SHA-256 and size of a file on disk, read as a stream. */
+async function hashFile(path: string): Promise<Hashed> {
+  const hash = createHash('sha256');
+  let bytes = 0;
+  for await (const chunk of createReadStream(path)) {
+    const data = chunk as Buffer;
+    hash.update(data);
+    bytes += data.length;
+  }
+  return { sha256: hash.digest('hex'), bytes };
+}
+
+/** Streams `url` into `target` (through a .part file), hashing it. */
+async function downloadToFile(url: string, target: string): Promise<Hashed> {
+  const response = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
+  if (!response.ok || response.body === null) {
+    throw new Error(`HTTP ${response.status.toString()} for ${url}`);
+  }
+  const hash = createHash('sha256');
+  let bytes = 0;
+  const tap = new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      hash.update(chunk);
+      bytes += chunk.length;
+      done(null, chunk);
+    },
+  });
+  const part = `${target}.part`;
+  try {
+    await pipeline(
+      Readable.fromWeb(response.body as WebReadableStream<Uint8Array>),
+      tap,
+      createWriteStream(part),
+    );
+  } catch (error) {
+    rmSync(part, { force: true });
+    throw error;
+  }
+  renameSync(part, target);
+  return { sha256: hash.digest('hex'), bytes };
+}
 
 async function withRetries<T>(
   what: string,
@@ -121,7 +183,6 @@ async function bytesOf(
   file: SourceFile,
   dir: string,
 ): Promise<Buffer> {
-  if (file.url !== undefined) return download(file.url);
   if (file.datagovsg !== undefined) return dataGovSg(file.datagovsg);
   if (file.query !== undefined) {
     return sparql(readFileSync(join(OPENDATA, 'queries', file.query), 'utf8'));
@@ -143,29 +204,32 @@ for (const source of sources.sources) {
   mkdirSync(dir, { recursive: true });
   for (const file of source.files) {
     const target = join(dir, file.name);
-    const kept = existsSync(target) ? readFileSync(target) : null;
-    if (!update && kept !== null && sha256(kept) === file.sha256) {
+    const kept = existsSync(target) ? await hashFile(target) : null;
+    if (!update && kept !== null && kept.sha256 === file.sha256) {
       console.log(`ok       ${source.id}/${file.name}`);
       continue;
     }
     if (update && kept !== null && file.sha256 === null) {
       // Downloaded by an update that stopped before recording it.
-      file.sha256 = sha256(kept);
-      file.bytes = kept.length;
+      file.sha256 = kept.sha256;
+      file.bytes = kept.bytes;
       file.retrieved = today;
       writeSources(sources);
       console.log(`recorded ${source.id}/${file.name} (downloaded earlier)`);
       continue;
     }
-    const bytes = await withRetries(`${source.id}/${file.name}`, () =>
-      bytesOf(source.id, file, dir),
-    );
-    writeFileSync(target, bytes);
-    const actual = sha256(bytes);
+    const { url } = file;
+    const fetched = await withRetries(`${source.id}/${file.name}`, async () => {
+      if (url !== undefined) return downloadToFile(url, target);
+      const bytes = await bytesOf(source.id, file, dir);
+      writeFileSync(target, bytes);
+      return { sha256: sha256(bytes), bytes: bytes.length };
+    });
+    const actual = fetched.sha256;
     if (update) {
       if (actual !== file.sha256) file.retrieved = today;
       file.sha256 = actual;
-      file.bytes = bytes.length;
+      file.bytes = fetched.bytes;
       // Saved after each file, so a later failure keeps what was recorded.
       writeSources(sources);
       console.log(`recorded ${source.id}/${file.name} ${actual}`);

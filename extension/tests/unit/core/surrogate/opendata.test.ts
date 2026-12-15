@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -25,6 +26,7 @@ const ALLOWED_LICENCES = new Set([
   'Singapore Open Data Licence version 1.0',
   'Unicode License V3',
   'CC0 1.0 Universal (public domain dedication)',
+  'SCOWL licence (Kevin Atkinson; WordNet 1.6 notice)',
 ]);
 
 function request(
@@ -84,6 +86,7 @@ describe('open-data sources', () => {
       'Unicode-3.0.txt',
       'CC0-1.0.txt',
       'Faker-MIT.txt',
+      'SCOWL-Copyright.txt',
     ]) {
       expect(existsSync(join(LICENCES, licence)), licence).toBe(true);
     }
@@ -115,6 +118,17 @@ describe('open-data sources', () => {
     );
     expect(credits).toContain('Singapore Open Data Licence version 1.0');
     expect(credits).toContain('GeoNames');
+    expect(credits).toContain('Copyright 2000-2018 by Kevin Atkinson');
+  });
+
+  it('give an ordinary-word list that matches its recorded checksum', () => {
+    const text = readFileSync(
+      join(process.cwd(), 'opendata', 'common-words', 'en.json'),
+      'utf8',
+    );
+    expect(createHash('sha256').update(text).digest('hex')).toBe(
+      sources.commonWords?.en,
+    );
   });
 });
 

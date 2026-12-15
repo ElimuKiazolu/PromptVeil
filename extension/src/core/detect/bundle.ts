@@ -25,7 +25,9 @@ import {
   isShortText,
   keepUnevidencedOrgs,
   needsOrgEvidence,
+  ordinaryWordTest,
 } from './ner/short-org.ts';
+import { isFamilyNameIn } from '../surrogate/words/infer.ts';
 import { hasOrgWords } from '../surrogate/org.ts';
 import type { NerSpan } from './ner/run.ts';
 import { normaliseReal } from './normal-form.ts';
@@ -90,6 +92,8 @@ export interface NerAccess {
   readonly loadPublicNames: () => Promise<unknown>;
   /** Reads the bundled common-word list (public/lists/common-words.json). */
   readonly loadCommonWords: () => Promise<unknown>;
+  /** Reads the ordinary-word list (public/lists/ordinary-words.json). */
+  readonly loadOrdinaryWords: () => Promise<unknown>;
 }
 
 /** One replacement the send pipeline made: [start, end) of the original became `text`. */
@@ -235,17 +239,14 @@ export function createDetection(
       ? null
       : createNerCache(ner.batch, { maxBatchChars: NER_MAX_BATCH_CHARS });
   let publicNames: Promise<PublicNames | null> | null = null;
-  let commonWords: Promise<Readonly<
-    Record<string, readonly string[]>
-  > | null> | null = null;
+  let commonWords: Promise<WordsByLanguage | null> | null = null;
+  let ordinaryWords: Promise<WordsByLanguage | null> | null = null;
   /**
    * The common-word lists, loaded once. If they cannot be read, single-word
    * carried values are guarded by case and length only (masking more, the
    * safe side), and the next use tries again.
    */
-  const commonWordLists = (): Promise<Readonly<
-    Record<string, readonly string[]>
-  > | null> => {
+  const commonWordLists = (): Promise<WordsByLanguage | null> => {
     if (ner === null) return Promise.resolve(null);
     if (commonWords !== null) return commonWords;
     const loading = ner.loadCommonWords().then(parseCommonWords);
@@ -254,6 +255,22 @@ export function createDetection(
       return null;
     });
     commonWords = guarded;
+    return guarded;
+  };
+  /**
+   * The ordinary-word lists (SCOWL), loaded once by the short-text rule. If
+   * they cannot be read, no word is ordinary (organisations need less
+   * evidence there, the safe side), and the next use tries again.
+   */
+  const ordinaryWordLists = (): Promise<WordsByLanguage | null> => {
+    if (ner === null) return Promise.resolve(null);
+    if (ordinaryWords !== null) return ordinaryWords;
+    const loading = ner.loadOrdinaryWords().then(parseCommonWords);
+    const guarded = loading.catch(() => {
+      if (ordinaryWords === guarded) ordinaryWords = null;
+      return null;
+    });
+    ordinaryWords = guarded;
     return guarded;
   };
   /**
@@ -327,13 +344,20 @@ export function createDetection(
     }
     const index = await words.loadIndex();
     const lists = await commonWordLists();
-    const common = new Set(lists?.en ?? []);
+    const ordinary = await ordinaryWordLists();
+    const common = new Set([...(ordinary?.en ?? []), ...(lists?.en ?? [])]);
     for (const language of commonWordLanguages(preferredLocales(current))) {
+      for (const word of ordinary?.[language] ?? []) common.add(word);
       for (const word of lists?.[language] ?? []) common.add(word);
     }
     return keepUnevidencedOrgs(text, detections, {
       hasOrgWords: (value) => hasOrgWords(value, index),
-      isCommonWord: (word) => common.has(word),
+      // A surname of the writer's locales is never ordinary (Smith,
+      // Hall); one only other countries use is (Rota, an Italian surname,
+      // is an ordinary English word).
+      isCommonWord: ordinaryWordTest(common, (word) =>
+        isFamilyNameIn(index, word, preferredLocales(current)),
+      ),
     });
   };
   /**
@@ -574,25 +598,17 @@ function commonWordLanguages(locales: readonly string[]): string[] {
   return [...out];
 }
 
-/** The common-word list file: version 1, words by language. */
-function parseCommonWords(
+/** Word lists by language. */
+type WordsByLanguage = Readonly<Record<string, readonly string[]>>;
+
+function parseWordsByLanguage(
   value: unknown,
 ): Readonly<Record<string, readonly string[]>> {
-  const words: unknown =
-    typeof value === 'object' && value !== null
-      ? Reflect.get(value, 'words')
-      : null;
-  if (
-    typeof value !== 'object' ||
-    value === null ||
-    Reflect.get(value, 'version') !== 1 ||
-    typeof words !== 'object' ||
-    words === null
-  ) {
+  if (typeof value !== 'object' || value === null) {
     throw new Error('malformed common-word list');
   }
   const out: Record<string, readonly string[]> = {};
-  for (const [language, list] of Object.entries(words)) {
+  for (const [language, list] of Object.entries(value)) {
     if (
       !Array.isArray(list) ||
       !list.every((word) => typeof word === 'string')
@@ -604,4 +620,20 @@ function parseCommonWords(
     );
   }
   return out;
+}
+
+/**
+ * A word-list file (version 1, `words` by language): the common words
+ * (Faker; carry-over and the name lists) and the ordinary words (SCOWL; the
+ * short-text organisation rule only).
+ */
+function parseCommonWords(value: unknown): WordsByLanguage {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    Reflect.get(value, 'version') !== 1
+  ) {
+    throw new Error('malformed common-word list');
+  }
+  return parseWordsByLanguage(Reflect.get(value, 'words'));
 }

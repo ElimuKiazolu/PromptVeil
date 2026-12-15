@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   isShortText,
   keepUnevidencedOrgs,
+  ordinaryWordTest,
   SHORT_ORG_HIGH_SCORE,
 } from '@/src/core/detect/ner/short-org.ts';
+import { isFamilyNameIn } from '@/src/core/surrogate/words/infer.ts';
+import { nameIndex } from '../../../word-lists.ts';
 import { hasOrgWords } from '@/src/core/surrogate/org.ts';
 import type { Detection } from '@/src/shared/entities.ts';
 
@@ -100,5 +103,28 @@ describe('model-only organisations in short texts', () => {
     const long =
       'Rota notes for the warehouse team, with the shifts for next week and the week after.';
     expect(kept(long, found(long, 'Rota notes'))).toBeUndefined();
+  });
+});
+
+describe('ordinary words for the rule', () => {
+  it("are list words that are not surnames of the writer's locales", () => {
+    const index = nameIndex();
+    // Rota is an Italian surname in the lists, an ordinary English word.
+    expect(isFamilyNameIn(index, 'rota', ['it'])).toBe(true);
+    expect(isFamilyNameIn(index, 'rota', ['en_GB'])).toBe(false);
+    expect(isFamilyNameIn(index, 'hall', ['en_GB'])).toBe(true);
+    // No locale known: every list counts (the safe side).
+    expect(isFamilyNameIn(index, 'rota', [])).toBe(true);
+    expect(isFamilyNameIn(index, 'notes', ['en_GB'])).toBe(false);
+    const ordinary = ordinaryWordTest(
+      new Set(['rota', 'hall', 'notes']),
+      (word) => isFamilyNameIn(index, word, ['en_GB']),
+    );
+    expect(['rota', 'hall', 'notes', 'pemberton'].map(ordinary)).toEqual([
+      true,
+      false,
+      true,
+      false,
+    ]);
   });
 });

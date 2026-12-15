@@ -23,9 +23,13 @@ export const SHORT_TEXT_MAX_CHARS = 80;
 export const SHORT_TEXT_MAX_WORDS = 10;
 /**
  * A model score from which an organisation in a short text counts when one
- * of its words is not a common word (measured: scripts/measure-titles.ts).
+ * of its words is not an ordinary word. Chosen by `npm run measure:titles`
+ * (owner's rule: plain-title blocks at most 2 %, bare organisation names
+ * blocked as often as possible): with SCOWL up to size 55 and surnames of
+ * the writer's locales, 0.50 kept plain titles at 1.1 % and blocked every
+ * bare organisation name (ml/calibration/titles-results.md).
  */
-export const SHORT_ORG_HIGH_SCORE = 0.9;
+export const SHORT_ORG_HIGH_SCORE = 0.5;
 
 /** True for a short saved text: one line, few characters and words. */
 export function isShortText(text: string): boolean {
@@ -48,6 +52,19 @@ export interface ShortOrgEvidence {
 }
 
 const WORD = /\p{L}[\p{L}\p{M}'’-]*/gu;
+
+/**
+ * The ordinary-word test of the rule: in the lists (SCOWL's ordinary words,
+ * Faker's word lists) and not a family name of the writer's locales in the
+ * stand-in lists, since a surname such as Smith or Hall is also an
+ * ordinary word and organisations are named after people.
+ */
+export function ordinaryWordTest(
+  ordinary: ReadonlySet<string>,
+  isFamilyName: (word: string) => boolean,
+): (word: string) => boolean {
+  return (word) => ordinary.has(word) && !isFamilyName(word);
+}
 
 /** True when some word of `value` (two letters or more) is not common. */
 function hasUncommonWord(

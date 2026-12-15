@@ -1,16 +1,16 @@
 {
   "measured": "2026-12-15",
-  "highScore": 0.9,
+  "highScore": 0.5,
   "plain": {
     "n": 538,
     "before": 64,
-    "after": 9
+    "after": 6
   },
   "sensitive": {
     "person": {
       "n": 80,
       "before": 79,
-      "after": 78
+      "after": 79
     },
     "org with legal form": {
       "n": 40,
@@ -25,7 +25,7 @@
     "bare org name": {
       "n": 40,
       "before": 40,
-      "after": 25
+      "after": 40
     },
     "email": {
       "n": 40,
@@ -34,15 +34,6 @@
     }
   },
   "plainStillBlocked": [
-    {
-      "text": "Rota notes ideas",
-      "before": [
-        "ORG"
-      ],
-      "after": [
-        "ORG"
-      ]
-    },
     {
       "text": "Customer Feedback Summary",
       "before": [
@@ -62,7 +53,7 @@
       ]
     },
     {
-      "text": "Essay Outline",
+      "text": "Sql Query Help",
       "before": [
         "ORG"
       ],
@@ -71,7 +62,7 @@
       ]
     },
     {
-      "text": "Essay Outline Ideas",
+      "text": "Pricing Page Copy",
       "before": [
         "ORG"
       ],
@@ -80,7 +71,7 @@
       ]
     },
     {
-      "text": "Data Cleaning Script",
+      "text": "Notes For Pricing Page Copy",
       "before": [
         "ORG"
       ],
@@ -89,25 +80,7 @@
       ]
     },
     {
-      "text": "Help To Plan The Rota",
-      "before": [
-        "ORG"
-      ],
-      "after": [
-        "ORG"
-      ]
-    },
-    {
-      "text": "How To Plan The Rota",
-      "before": [
-        "ORG"
-      ],
-      "after": [
-        "ORG"
-      ]
-    },
-    {
-      "text": "Rota Notes next week",
+      "text": "Grant Application Review",
       "before": [
         "ORG"
       ],
@@ -133,6 +106,13 @@
     },
     {
       "text": "Rota Notes Ideas",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Rota notes ideas",
       "before": [
         "ORG"
       ],
@@ -188,7 +168,21 @@
       "after": []
     },
     {
+      "text": "Essay Outline",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
       "text": "Notes For Essay Outline",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Essay Outline Ideas",
       "before": [
         "ORG"
       ],
@@ -217,6 +211,13 @@
     },
     {
       "text": "Team Offsite Agenda Ideas",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Data Cleaning Script",
       "before": [
         "ORG"
       ],
@@ -272,13 +273,6 @@
       "after": []
     },
     {
-      "text": "Sql Query Help",
-      "before": [
-        "ORG"
-      ],
-      "after": []
-    },
-    {
       "text": "Sql Query Help Ideas",
       "before": [
         "ORG"
@@ -321,20 +315,6 @@
       "after": []
     },
     {
-      "text": "Pricing Page Copy",
-      "before": [
-        "ORG"
-      ],
-      "after": []
-    },
-    {
-      "text": "Notes For Pricing Page Copy",
-      "before": [
-        "ORG"
-      ],
-      "after": []
-    },
-    {
       "text": "Pricing Page Copy Ideas",
       "before": [
         "ORG"
@@ -343,6 +323,20 @@
     },
     {
       "text": "Questions About Pricing Page Copy",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Help To Plan The Rota",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "How To Plan The Rota",
       "before": [
         "ORG"
       ],
@@ -454,13 +448,6 @@
       "after": []
     },
     {
-      "text": "Grant Application Review",
-      "before": [
-        "ORG"
-      ],
-      "after": []
-    },
-    {
       "text": "Newsletter Ideas Q1",
       "before": [
         "ORG"
@@ -476,6 +463,13 @@
     },
     {
       "text": "Essay Outline Q2",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Rota Notes next week",
       "before": [
         "ORG"
       ],
@@ -503,74 +497,13 @@
       "after": []
     }
   ],
-  "sensitiveNoLongerBlocked": [
-    {
-      "kind": "bare org name",
-      "text": "Notes on Cox Logistics"
-    },
-    {
-      "kind": "bare org name",
-      "text": "Notes on Russell Logistics"
-    },
-    {
-      "kind": "bare org name",
-      "text": "Notes on Kennedy Logistics"
-    },
-    {
-      "kind": "bare org name",
-      "text": "Notes on Blackwell Logistics"
-    },
-    {
-      "kind": "bare org name",
-      "text": "Notes on Norris Logistics"
-    },
-    {
-      "kind": "person",
-      "text": "Call with Brody Hall"
-    },
-    {
-      "kind": "bare org name",
-      "text": "Notes on Gilmour Logistics"
-    },
-    {
-      "kind": "bare org name",
-      "text": "Notes on Finch Logistics"
-    },
-    {
-      "kind": "bare org name",
-      "text": "Notes on Gore Logistics"
-    },
-    {
-      "kind": "bare org name",
-      "text": "Notes on Scott Logistics"
-    },
-    {
-      "kind": "bare org name",
-      "text": "Notes on Black Logistics"
-    },
-    {
-      "kind": "bare org name",
-      "text": "Notes on Warren Logistics"
-    },
-    {
-      "kind": "bare org name",
-      "text": "Notes on Stokes Logistics"
-    },
-    {
-      "kind": "bare org name",
-      "text": "Notes on Hayward Logistics"
-    },
-    {
-      "kind": "bare org name",
-      "text": "Notes on Garland Logistics"
-    },
-    {
-      "kind": "bare org name",
-      "text": "Notes on Hay Logistics"
-    }
-  ],
+  "sensitiveNoLongerBlocked": [],
   "sweep": {
     "highScores": [
+      0.5,
+      0.55,
+      0.6,
+      0.65,
       0.7,
       0.75,
       0.8,
@@ -580,16 +513,24 @@
       1.01
     ],
     "plain": [
-      29,
-      23,
-      15,
-      11,
-      9,
       6,
+      6,
+      6,
+      3,
+      3,
+      2,
+      2,
+      2,
+      2,
+      2,
       2
     ],
     "sensitive": {
       "person": [
+        79,
+        79,
+        79,
+        79,
         79,
         78,
         78,
@@ -605,6 +546,10 @@
         40,
         40,
         40,
+        40,
+        40,
+        40,
+        40,
         40
       ],
       "org with kind word": [
@@ -614,9 +559,17 @@
         38,
         38,
         38,
+        38,
+        38,
+        38,
+        38,
         38
       ],
       "bare org name": [
+        40,
+        39,
+        38,
+        38,
         38,
         35,
         29,
@@ -626,6 +579,10 @@
         0
       ],
       "email": [
+        40,
+        40,
+        40,
+        40,
         40,
         40,
         40,

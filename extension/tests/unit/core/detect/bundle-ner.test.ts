@@ -56,6 +56,8 @@ function fakeNer(options: { fail?: () => Error | null } = {}) {
     batch,
     loadCommonWords: () =>
       Promise.resolve({ version: 1, words: { en: ['harvest', 'will'] } }),
+    loadOrdinaryWords: () =>
+      Promise.resolve({ version: 1, words: { en: ['notes', 'rota'] } }),
     loadPublicNames: () => {
       lists += 1;
       return Promise.resolve({

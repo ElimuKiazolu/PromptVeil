@@ -20,6 +20,7 @@ import { createNerClient } from '@/src/content/ner-client.ts';
 import { createVaultSession } from '@/src/content/vault-session.ts';
 import {
   loadCommonWords,
+  loadOrdinaryWords,
   loadPublicNames,
   loadWordList,
 } from '@/src/content/word-lists.ts';
@@ -134,7 +135,12 @@ export function startSite(
         detectionConfig(current, languageRegions),
         yielder,
         loadWordList,
-        { batch: ner.batch, loadPublicNames, loadCommonWords },
+        {
+          batch: ner.batch,
+          loadPublicNames,
+          loadCommonWords,
+          loadOrdinaryWords,
+        },
       ),
   });
   settings.subscribe((next) => {

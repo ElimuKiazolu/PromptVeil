@@ -12,16 +12,19 @@ const LICENCE_FILES: Readonly<Record<string, string>> = {
   'Singapore Open Data Licence version 1.0': 'SODL-1.0.txt',
   'Unicode License V3': 'Unicode-3.0.txt',
   'CC0 1.0 Universal (public domain dedication)': 'CC0-1.0.txt',
+  'SCOWL licence (Kevin Atkinson; WordNet 1.6 notice)': 'SCOWL-Copyright.txt',
 };
 
 export function creditsText(sources: Sources): string {
   const lines = [
     'Open data in PromptVeil',
     '',
-    'The names, places and street names PromptVeil uses for stand-ins, and the',
+    'The names, places and street names PromptVeil uses for stand-ins, the',
     'list of well-known public people and organisations it leaves unmasked,',
-    'come from the sources below. They are selected and shortened (most',
-    'frequent, most populous or most notable first), not otherwise changed.',
+    'and the English ordinary words it uses to tell short titles from',
+    'organisation names come from the sources below. They are selected and',
+    'shortened (most frequent, most populous, most notable or most common',
+    'first), not otherwise changed.',
     '',
     'Faker (https://fakerjs.dev): name, company and address lists of every',
     'locale. MIT License, see Faker-MIT.txt.',

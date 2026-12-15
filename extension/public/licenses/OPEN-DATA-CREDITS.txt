@@ -1,9 +1,11 @@
 Open data in PromptVeil
 
-The names, places and street names PromptVeil uses for stand-ins, and the
+The names, places and street names PromptVeil uses for stand-ins, the
 list of well-known public people and organisations it leaves unmasked,
-come from the sources below. They are selected and shortened (most
-frequent, most populous or most notable first), not otherwise changed.
+and the English ordinary words it uses to tell short titles from
+organisation names come from the sources below. They are selected and
+shortened (most frequent, most populous, most notable or most common
+first), not otherwise changed.
 
 Faker (https://fakerjs.dev): name, company and address lists of every
 locale. MIT License, see Faker-MIT.txt.
@@ -56,3 +58,10 @@ Used for: well-known public people (humans with at least 40 sitelinks) and organ
 Retrieved: 2026-11-30.
 Data from Wikidata (CC0).
 Licence: CC0 1.0 Universal (public domain dedication) (https://creativecommons.org/publicdomain/zero/1.0/), see CC0-1.0.txt.
+
+SCOWL (Spell Checker Oriented Word Lists), release 2020.12.07, Kevin Atkinson
+http://wordlist.aspell.net/
+Used for: English ordinary words, so the short-text organisation rule can tell ordinary words from names.
+Retrieved: 2026-12-15.
+SCOWL word lists, Copyright 2000-2018 by Kevin Atkinson (permission notice and the notices of its sources in SCOWL-Copyright.txt); WordNet 1.6 Copyright 1997 by Princeton University. Used: the English, American, British, Canadian and Australian word lists of sizes 10 to 55, lower case, without proper names, abbreviations, contractions and capitalised words.
+Licence: SCOWL licence (Kevin Atkinson; WordNet 1.6 notice) (http://wordlist.aspell.net/scowl-readme/), see SCOWL-Copyright.txt.

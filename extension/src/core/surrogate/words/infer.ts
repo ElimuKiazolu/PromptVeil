@@ -34,6 +34,21 @@ function has(mask: number, bit: number): boolean {
   return bit !== 0 && Math.floor(mask / bit) % 2 === 1;
 }
 
+/**
+ * True when the name lists of any of `locales` know `word` as a family
+ * name (all locales when none is given).
+ */
+export function isFamilyNameIn(
+  index: NameIndex | undefined,
+  word: string,
+  locales: readonly LocaleId[],
+): boolean {
+  const flags = index?.names.get(word.toLowerCase()) ?? null;
+  if (flags === null) return false;
+  if (locales.length === 0) return flags.family !== 0;
+  return locales.some((locale) => has(flags.family, bitOf(index, locale)));
+}
+
 /** Locales of the script, preferred ones first, then in LOCALES order. */
 export function rankedLocales(
   script: Script,

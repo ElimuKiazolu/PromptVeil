@@ -252,6 +252,25 @@
           "bytes": 7453146
         }
       ]
+    },
+    {
+      "id": "scowl",
+      "title": "SCOWL (Spell Checker Oriented Word Lists), release 2020.12.07",
+      "publisher": "Kevin Atkinson",
+      "page": "http://wordlist.aspell.net/",
+      "licence": "SCOWL licence (Kevin Atkinson; WordNet 1.6 notice)",
+      "licenceUrl": "http://wordlist.aspell.net/scowl-readme/",
+      "attribution": "SCOWL word lists, Copyright 2000-2018 by Kevin Atkinson (permission notice and the notices of its sources in SCOWL-Copyright.txt); WordNet 1.6 Copyright 1997 by Princeton University. Used: the English, American, British, Canadian and Australian word lists of sizes 10 to 55, lower case, without proper names, abbreviations, contractions and capitalised words",
+      "use": "English ordinary words, so the short-text organisation rule can tell ordinary words from names",
+      "files": [
+        {
+          "name": "scowl-2020.12.07.tar.gz",
+          "url": "https://sourceforge.net/projects/wordlist/files/SCOWL/2020.12.07/scowl-2020.12.07.tar.gz/download",
+          "retrieved": "2026-12-15",
+          "sha256": "5587667caa20c4891390c2d42dbb4d5c4c3f41bee77af1457ece3ba23fb859cc",
+          "bytes": 2569810
+        }
+      ]
     }
   ],
   "skipped": [
@@ -270,5 +289,8 @@
     "sv.json": "2ac9e91803b8cd54dafc8bc0414f040fe8f2907b0e5643d0ceaec95d96e1186b",
     "ja.json": "fb74d37714a2da20ab897c6687eb1e66019877b1d08c67b275badf757460ae08"
   },
-  "publicNames": "70cad1c4c381df2c5185712d9f89de879830f41a163e1fda254022ef8cf50819"
+  "publicNames": "70cad1c4c381df2c5185712d9f89de879830f41a163e1fda254022ef8cf50819",
+  "commonWords": {
+    "en": "b375d8275827eff665e4ebd7a8e9e63f2b1581ccbd5a27b3d13f8a43c22c0366"
+  }
 }
