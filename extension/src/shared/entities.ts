@@ -112,13 +112,15 @@ export interface Detection {
   alternatives: readonly DetectionAlternative[];
   /**
    * Found but deliberately left as written: a well-known public name
-   * (settings.keepPublicNames). Masked anyway when the same value was masked
-   * earlier in the conversation.
+   * (settings.keepPublicNames), or an organisation the model alone read in
+   * a short saved text without evidence (core/detect/ner/short-org.ts).
+   * Masked anyway when the same value was masked earlier in the
+   * conversation.
    */
   kept?: KeptReason;
 }
 
-export type KeptReason = 'public-name';
+export type KeptReason = 'public-name' | 'short-text';
 
 /** AES-GCM ciphertext of a real value. */
 export interface EncryptedValue {

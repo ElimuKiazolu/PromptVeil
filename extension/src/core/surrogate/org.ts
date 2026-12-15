@@ -288,6 +288,22 @@ function planOrg(
   return { suffix, words, locale };
 }
 
+/**
+ * True when `value` reads as an organisation by its own words: a legal form
+ * (Ltd, GmbH, the word lists' suffixes) or a word naming a kind of
+ * organisation (University, Bank, Group, Stiftung…).
+ */
+export function hasOrgWords(
+  value: string,
+  index: NameIndex | undefined,
+): boolean {
+  const plan = planOrg(value, index, []);
+  return (
+    plan.suffix !== null ||
+    plan.words.some((word) => KIND_WORDS.has(word.text.toLowerCase()))
+  );
+}
+
 /** The locale an ORG stand-in for `value` comes from. */
 export function orgLocale(
   value: string,

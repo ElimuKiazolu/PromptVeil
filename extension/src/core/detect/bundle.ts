@@ -21,6 +21,12 @@ import {
 } from './ner/cache.ts';
 import { mergeNer, type RuleLabels } from './ner/merge.ts';
 import { nerUnits } from './ner/units.ts';
+import {
+  isShortText,
+  keepUnevidencedOrgs,
+  needsOrgEvidence,
+} from './ner/short-org.ts';
+import { hasOrgWords } from '../surrogate/org.ts';
 import type { NerSpan } from './ner/run.ts';
 import { normaliseReal } from './normal-form.ts';
 import {
@@ -307,8 +313,38 @@ export function createDetection(
     preferredLocales: preferredLocales(current),
     keepCity: current.keepCity,
   });
-  /** `urgent`: the NER priority of runs something waits for. */
-  const analysisFor = (settings: DetectionConfig, urgent: NerPriority) => {
+  /**
+   * Short saved texts (titles, renames): a model-only organisation needs
+   * evidence (ner/short-org.ts). The lists load only when one is found; if
+   * the common words cannot load, no word counts as common (the safe side).
+   */
+  const shortTextOrgs = async (
+    text: string,
+    detections: Detection[],
+  ): Promise<Detection[]> => {
+    if (!isShortText(text) || !detections.some(needsOrgEvidence)) {
+      return detections;
+    }
+    const index = await words.loadIndex();
+    const lists = await commonWordLists();
+    const common = new Set(lists?.en ?? []);
+    for (const language of commonWordLanguages(preferredLocales(current))) {
+      for (const word of lists?.[language] ?? []) common.add(word);
+    }
+    return keepUnevidencedOrgs(text, detections, {
+      hasOrgWords: (value) => hasOrgWords(value, index),
+      isCommonWord: (word) => common.has(word),
+    });
+  };
+  /**
+   * `urgent`: the NER priority of runs something waits for; `shortTexts`:
+   * the short-text organisation rule (the write check only).
+   */
+  const analysisFor = (
+    settings: DetectionConfig,
+    urgent: NerPriority,
+    shortTexts: boolean,
+  ) => {
     const rules = rulesAnalysis({
       homeRegions: settings.homeRegions,
       preferredRegions: settings.preferredRegions,
@@ -339,21 +375,24 @@ export function createDetection(
         publicNames: names,
         labels: labelsOfRules(),
       });
-      if (!settings.entityTypes.has('PERSON')) return merged;
-      return mergeDictionary(
-        text,
-        merged,
-        await dictionaryNames(text, found, merged),
-      );
+      const named = settings.entityTypes.has('PERSON')
+        ? mergeDictionary(
+            text,
+            merged,
+            await dictionaryNames(text, found, merged),
+          )
+        : merged;
+      return shortTexts ? shortTextOrgs(text, named) : named;
     };
   };
   const analyzerFor = (
     settings: DetectionConfig,
     urgent: NerPriority,
     cacheSize?: number,
+    shortTexts = false,
   ) =>
     createDraftAnalyzer({
-      analyse: analysisFor(settings, urgent),
+      analyse: analysisFor(settings, urgent, shortTexts),
       yielder,
       onClear: () => {
         clearRuleCaches();
@@ -365,7 +404,7 @@ export function createDetection(
       ...(cacheSize === undefined ? {} : { cacheSize }),
     });
   let analyzer = analyzerFor(config, 'send');
-  let scanner = analyzerFor(config, 'write', SCAN_CACHE_SIZE);
+  let scanner = analyzerFor(config, 'write', SCAN_CACHE_SIZE, true);
   // Message checks have their own cache, so one never joins a run started
   // at a write's priority.
   let messageScanner = analyzerFor(config, 'send', SCAN_CACHE_SIZE);
@@ -455,7 +494,7 @@ export function createDetection(
       const previousScanner = scanner;
       const previousMessageScanner = messageScanner;
       analyzer = analyzerFor(next, 'send');
-      scanner = analyzerFor(next, 'write', SCAN_CACHE_SIZE);
+      scanner = analyzerFor(next, 'write', SCAN_CACHE_SIZE, true);
       messageScanner = analyzerFor(next, 'send', SCAN_CACHE_SIZE);
       previous.clear();
       previousScanner.clear();

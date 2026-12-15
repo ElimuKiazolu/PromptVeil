@@ -37,6 +37,9 @@ export function startDraftPrepass({
     const composer = pending;
     pending = null;
     if (composer === null || signal.aborted) return;
+    // An edit box saved by Enter is gone before the pause ends; its text
+    // was checked by the send itself.
+    if (composer.getEditor()?.isConnected !== true) return;
     let text: string;
     try {
       text = composer.readPrompt();

@@ -1,5 +1,6 @@
 import type {
   BoundaryRule,
+  LeakNote,
   Replacement,
   RestoreMatcher,
   StandInMapping,
@@ -144,6 +145,7 @@ function realAsShown(shown: string, mapping: StandInMapping): string {
 const EMPTY_MATCHER: RestoreMatcher = {
   find: () => [],
   countOccurrences: () => 0,
+  explainLeaks: () => [],
 };
 
 /**
@@ -236,6 +238,34 @@ function createExactMatcher(
       }
       return count;
     },
+
+    explainLeaks(text) {
+      const pattern = new RegExp(source, 'giu');
+      const out: LeakNote[] = [];
+      for (
+        let match = pattern.exec(text);
+        match !== null;
+        match = pattern.exec(text)
+      ) {
+        const mapping = byKey.get(match[0].toLowerCase());
+        if (mapping === undefined) continue;
+        const start = match.index;
+        const end = start + match[0].length;
+        const why = !isDelimited(text, start, end, mapping.boundary)
+          ? 'glued'
+          : !caseFits(match[0], mapping)
+            ? 'case'
+            : 'overlap';
+        out.push({
+          start,
+          end,
+          boundary: mapping.boundary,
+          entity: mapping.entity ?? null,
+          why,
+        });
+      }
+      return out;
+    },
   };
 }
 
@@ -264,7 +294,7 @@ export function createRestoreMatcher(
   const variants = createVariantFinder(all);
   if (all.length === 0) return EMPTY_MATCHER;
 
-  return {
+  const matcher: RestoreMatcher = {
     find(text) {
       const shown = variants.find(text).map((match): Replacement => ({
         ...match,
@@ -294,5 +324,16 @@ export function createRestoreMatcher(
     countOccurrences(text) {
       return plain.countOccurrences(text) + variants.count(text);
     },
+
+    explainLeaks(text) {
+      const restored = matcher.find(text);
+      return plain
+        .explainLeaks(text)
+        .filter(
+          (note) =>
+            !restored.some((r) => r.start === note.start && r.end === note.end),
+        );
+    },
   };
+  return matcher;
 }

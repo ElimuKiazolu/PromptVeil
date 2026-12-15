@@ -1,0 +1,639 @@
+{
+  "measured": "2026-12-15",
+  "highScore": 0.9,
+  "plain": {
+    "n": 538,
+    "before": 64,
+    "after": 9
+  },
+  "sensitive": {
+    "person": {
+      "n": 80,
+      "before": 79,
+      "after": 78
+    },
+    "org with legal form": {
+      "n": 40,
+      "before": 40,
+      "after": 40
+    },
+    "org with kind word": {
+      "n": 40,
+      "before": 38,
+      "after": 38
+    },
+    "bare org name": {
+      "n": 40,
+      "before": 40,
+      "after": 25
+    },
+    "email": {
+      "n": 40,
+      "before": 40,
+      "after": 40
+    }
+  },
+  "plainStillBlocked": [
+    {
+      "text": "Rota notes ideas",
+      "before": [
+        "ORG"
+      ],
+      "after": [
+        "ORG"
+      ]
+    },
+    {
+      "text": "Customer Feedback Summary",
+      "before": [
+        "PERSON"
+      ],
+      "after": [
+        "PERSON"
+      ]
+    },
+    {
+      "text": "Customer Feedback Summary Ideas",
+      "before": [
+        "PERSON"
+      ],
+      "after": [
+        "PERSON"
+      ]
+    },
+    {
+      "text": "Essay Outline",
+      "before": [
+        "ORG"
+      ],
+      "after": [
+        "ORG"
+      ]
+    },
+    {
+      "text": "Essay Outline Ideas",
+      "before": [
+        "ORG"
+      ],
+      "after": [
+        "ORG"
+      ]
+    },
+    {
+      "text": "Data Cleaning Script",
+      "before": [
+        "ORG"
+      ],
+      "after": [
+        "ORG"
+      ]
+    },
+    {
+      "text": "Help To Plan The Rota",
+      "before": [
+        "ORG"
+      ],
+      "after": [
+        "ORG"
+      ]
+    },
+    {
+      "text": "How To Plan The Rota",
+      "before": [
+        "ORG"
+      ],
+      "after": [
+        "ORG"
+      ]
+    },
+    {
+      "text": "Rota Notes next week",
+      "before": [
+        "ORG"
+      ],
+      "after": [
+        "ORG"
+      ]
+    }
+  ],
+  "plainUnblocked": [
+    {
+      "text": "Rota Notes",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Rota notes",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Rota Notes Ideas",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Garden Ideas Ideas",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Workout Routine Ideas",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Notes For Customer Feedback Summary",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Lesson Plan",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Notes For Lesson Plan",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Lesson Plan Ideas",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Questions About Lesson Plan",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Notes For Essay Outline",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Essay outline ideas",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Notes For Grocery List",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Grocery List Ideas",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Team Offsite Agenda Ideas",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Notes For Data Cleaning Script",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Data Cleaning Script Ideas",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Questions About Data Cleaning Script",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Moving House Checklist",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Notes For Moving House Checklist",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Questions About Moving House Checklist",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Spanish Vocabulary Ideas",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Sql Query Help",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Sql Query Help Ideas",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Newsletter Ideas",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Notes For Newsletter Ideas",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Newsletter Ideas Ideas",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Office Move Ideas",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Bug Triage Ideas",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Pricing Page Copy",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Notes For Pricing Page Copy",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Pricing Page Copy Ideas",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Questions About Pricing Page Copy",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Help To Compare Two Laptops",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "How To Compare Two Laptops",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Help To Draft A Complaint Letter",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "How To Prepare For The Exam",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "How To Organise The Shed",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Help To Choose A Paint Colour",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "How To Choose A Paint Colour",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Help To Reply To The Landlord",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "How To Reply To The Landlord",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Help To Tidy The Spreadsheet",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "How To Tidy The Spreadsheet",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Draft Email To The Team",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Email To The Team Review",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Blog Post Review",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Meeting Agenda Review",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Grant Application Review",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Newsletter Ideas Q1",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Lesson Plan March",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Essay Outline Q2",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Pricing Page Copy 2026",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Essay Outline Q3",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    },
+    {
+      "text": "Book Club Questions Q2",
+      "before": [
+        "ORG"
+      ],
+      "after": []
+    }
+  ],
+  "sensitiveNoLongerBlocked": [
+    {
+      "kind": "bare org name",
+      "text": "Notes on Cox Logistics"
+    },
+    {
+      "kind": "bare org name",
+      "text": "Notes on Russell Logistics"
+    },
+    {
+      "kind": "bare org name",
+      "text": "Notes on Kennedy Logistics"
+    },
+    {
+      "kind": "bare org name",
+      "text": "Notes on Blackwell Logistics"
+    },
+    {
+      "kind": "bare org name",
+      "text": "Notes on Norris Logistics"
+    },
+    {
+      "kind": "person",
+      "text": "Call with Brody Hall"
+    },
+    {
+      "kind": "bare org name",
+      "text": "Notes on Gilmour Logistics"
+    },
+    {
+      "kind": "bare org name",
+      "text": "Notes on Finch Logistics"
+    },
+    {
+      "kind": "bare org name",
+      "text": "Notes on Gore Logistics"
+    },
+    {
+      "kind": "bare org name",
+      "text": "Notes on Scott Logistics"
+    },
+    {
+      "kind": "bare org name",
+      "text": "Notes on Black Logistics"
+    },
+    {
+      "kind": "bare org name",
+      "text": "Notes on Warren Logistics"
+    },
+    {
+      "kind": "bare org name",
+      "text": "Notes on Stokes Logistics"
+    },
+    {
+      "kind": "bare org name",
+      "text": "Notes on Hayward Logistics"
+    },
+    {
+      "kind": "bare org name",
+      "text": "Notes on Garland Logistics"
+    },
+    {
+      "kind": "bare org name",
+      "text": "Notes on Hay Logistics"
+    }
+  ],
+  "sweep": {
+    "highScores": [
+      0.7,
+      0.75,
+      0.8,
+      0.85,
+      0.9,
+      0.95,
+      1.01
+    ],
+    "plain": [
+      29,
+      23,
+      15,
+      11,
+      9,
+      6,
+      2
+    ],
+    "sensitive": {
+      "person": [
+        79,
+        78,
+        78,
+        78,
+        78,
+        78,
+        78
+      ],
+      "org with legal form": [
+        40,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40
+      ],
+      "org with kind word": [
+        38,
+        38,
+        38,
+        38,
+        38,
+        38,
+        38
+      ],
+      "bare org name": [
+        38,
+        35,
+        29,
+        28,
+        25,
+        22,
+        0
+      ],
+      "email": [
+        40,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40
+      ]
+    }
+  }
+}

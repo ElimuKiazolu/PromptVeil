@@ -76,6 +76,23 @@ describe('startDraftPrepass', () => {
     expect(prepare).toHaveBeenCalledTimes(1);
   });
 
+  it('skips quietly when the editor is gone before the pause ends (an edit box saved by Enter)', () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const read = vi.fn(() => h.edit.editor.textContent);
+    h.edit.composer.readPrompt = read;
+    type(h.edit.editor, 'Edited text for dana@example.com');
+    h.edit.editor.remove();
+    vi.advanceTimersByTime(DEFAULT_PAUSE_MS);
+    expect(read).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(
+      info.mock.calls.some((call) =>
+        String(call[0]).includes('prepass.failed'),
+      ),
+    ).toBe(false);
+    info.mockRestore();
+  });
+
   it('stops when aborted, including a pending pause', () => {
     type(h.editor, 'pending');
     controller.abort();

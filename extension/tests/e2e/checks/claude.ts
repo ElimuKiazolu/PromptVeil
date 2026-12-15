@@ -229,6 +229,45 @@ export const claudeChecks: readonly Check[] = [
       }),
   },
   {
+    id: 'claude-rename-short-titles',
+    title:
+      'claude.ai: plain titles the model reads as an organisation ("Rota notes") save; a title naming an organisation with its legal form is still stopped',
+    phase: 'P8.3',
+    run: (h) =>
+      withTabs(async (track) => {
+        const tab = track(await h.openTab(undefined, CLAUDE));
+        await tab.send('Plan the week ahead.', { newChat: true });
+        const mark = h.logs.mark();
+        // Plain titles blocked live or in the title measurement
+        // (ml/calibration/titles-results.md) before the short-text rule.
+        for (const title of [
+          'Rota notes',
+          'Lesson Plan',
+          'Pricing Page Copy',
+        ]) {
+          const outcome = await tab.rename(title);
+          assert(outcome === 'saved', `the rename "${title}" was ${outcome}`);
+        }
+        assert(
+          h.logs.matching(/ write-check\.blocked /, mark, 'page').length === 0,
+          'a plain title was blocked',
+        );
+        const org = real('Pemberton Analytics Ltd');
+        const blocked = await tab.rename(`Notes on ${org}`);
+        assert(
+          blocked === 'failed',
+          `the rename with an organisation was ${blocked}`,
+        );
+        await h.logs.waitFor(
+          / write-check\.blocked category=write kinds=ORG$/,
+          mark,
+          10_000,
+          'page',
+        );
+        return undefined;
+      }),
+  },
+  {
     id: 'claude-reload-fail-closed',
     title:
       'claude.ai: after an extension reload an open tab blocks sends with the prompt unchanged; a new tab masks again',

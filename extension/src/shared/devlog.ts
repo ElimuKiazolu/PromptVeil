@@ -35,6 +35,7 @@ export type DevEvent =
   | 'restore.stopped'
   | 'restore.applied'
   | 'restore.leak-check'
+  | 'restore.leak'
   | 'restore.protected'
   | 'restore.unrestored'
   | 'net.ready'
@@ -197,6 +198,12 @@ export interface DevDetails {
    * configured, longest, none). Never content.
    */
   promptField?: { path: string; by: string };
+  /**
+   * A stand-in the leak check counted that was not restored (restore.leak):
+   * its type and rule, why (glued, case, overlap) and the tag names of the
+   * elements around it (e.g. BUTTON>SPAN). Never content.
+   */
+  leak?: { type: string; boundary: string; why: string; at: string };
 }
 
 const TIMING_PHASES: readonly TimingPhase[] = [
@@ -240,6 +247,15 @@ export function devlog(event: DevEvent, details: DevDetails = {}): void {
     );
   }
   if (details.vault !== undefined) parts.push(`vault=${details.vault}`);
+  if (details.leak !== undefined) {
+    const l = details.leak;
+    parts.push(
+      `type=${l.type}`,
+      `boundary=${l.boundary}`,
+      `why=${l.why}`,
+      `at=${l.at}`,
+    );
+  }
   if (details.ms !== undefined) parts.push(`ms=${ms(details.ms)}`);
   if (details.block !== undefined) parts.push(`block=${String(details.block)}`);
   if (details.timings !== undefined) {

@@ -291,6 +291,38 @@ export function startRestorer({
     }
   };
 
+  /**
+   * Development builds: why each counted stand-in stayed (its rule, the
+   * reason and the tag names around it), so a live leak count can be
+   * explained without its text. At most five per message.
+   */
+  const explainLeaks = (
+    collected: CollectedText,
+    container: HTMLElement,
+  ): void => {
+    for (const note of matcher.explainLeaks(collected.text).slice(0, 5)) {
+      const segment = collected.segments.find(
+        (s) => s.start <= note.start && note.start < s.end,
+      );
+      const tags: string[] = [];
+      for (
+        let el = segment?.node.parentElement ?? null;
+        el !== null && el !== container && tags.length < 4;
+        el = el.parentElement
+      ) {
+        tags.unshift(el.tagName);
+      }
+      devlog('restore.leak', {
+        leak: {
+          type: note.entity ?? '-',
+          boundary: note.boundary,
+          why: note.why,
+          at: tags.join('>') || '-',
+        },
+      });
+    }
+  };
+
   const finalize = (container: HTMLElement): void => {
     clearTimeout(quietTimers.get(container));
     quietTimers.delete(container);
@@ -300,9 +332,10 @@ export function startRestorer({
     const count = restoreBlock(container, container);
     if (count > 0) devlog('restore.applied', { count });
     // Leak check: stand-in text still visible after the final pass.
-    devlog('restore.leak-check', {
-      count: matcher.countOccurrences(collect(container).text),
-    });
+    const after = collect(container);
+    const leaks = matcher.countOccurrences(after.text);
+    devlog('restore.leak-check', { count: leaks });
+    if (import.meta.env.DEV && leaks > 0) explainLeaks(after, container);
     reportProtected(container);
   };
 

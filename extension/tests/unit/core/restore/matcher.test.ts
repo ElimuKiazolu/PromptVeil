@@ -329,4 +329,18 @@ describe('whole names in lower case, capitals or joined (P8.3 fix)', () => {
     expect(matcher.countOccurrences('file shania-heller.md')).toBe(1);
     expect(matcher.countOccurrences('file shania_heller.md')).toBe(1);
   });
+
+  it('explains counted stand-ins it does not restore (codes only)', () => {
+    const matcher = createRestoreMatcher(mappings);
+    expect(
+      matcher
+        .explainLeaks('xshania-heller and sHania-heller')
+        .map((note) => [note.boundary, note.entity, note.why]),
+    ).toEqual([
+      ['joined', 'PERSON', 'glued'],
+      ['joined', 'PERSON', 'case'],
+    ]);
+    // Restored ones are not leaks.
+    expect(matcher.explainLeaks('see shania-heller.md')).toEqual([]);
+  });
 });

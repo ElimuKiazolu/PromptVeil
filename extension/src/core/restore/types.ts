@@ -117,4 +117,23 @@ export interface RestoreMatcher {
    * to count stand-in text still visible, including fused forms.
    */
   countOccurrences(text: string): number;
+  /**
+   * Why stand-ins counted by countOccurrences (as shown, not variants) are
+   * not restored by find: for the leak diagnostic of development builds.
+   */
+  explainLeaks(text: string): LeakNote[];
+}
+
+/** A counted stand-in find does not restore, and why (codes only). */
+export interface LeakNote {
+  readonly start: number;
+  readonly end: number;
+  readonly boundary: BoundaryRule;
+  readonly entity: EntityType | null;
+  /**
+   * 'glued': letters or digits (or the rule's characters) touch it;
+   * 'case': written in a case its rule does not restore; 'overlap': inside
+   * or across another match find chose.
+   */
+  readonly why: 'glued' | 'case' | 'overlap';
 }
