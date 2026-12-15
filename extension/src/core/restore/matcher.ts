@@ -23,6 +23,11 @@ function isDelimited(
 ): boolean {
   const before = text.charAt(start - 1);
   const after = text.charAt(end);
+  // A joined name sits between other parts of a file name or ID
+  // ("shania_heller_notes"): only letters and digits glue onto it.
+  if (rule === 'joined') {
+    return !ALNUM.test(before) && !ALNUM.test(after);
+  }
   if (rule !== 'email') {
     return !WORD_CHAR.test(before) && !WORD_CHAR.test(after);
   }
@@ -46,11 +51,38 @@ function caseFits(shown: string, mapping: StandInMapping): boolean {
     const shape = caseShape(shown);
     return shape === 'capital' || shape === 'upper';
   }
+  if (mapping.boundary === 'joined') {
+    return joinedCases(shown, mapping) !== null;
+  }
   return (
     mapping.boundary !== 'name' ||
     shown === mapping.standIn ||
     (isCapitals(shown) && shown === mapping.standIn.toUpperCase())
   );
+}
+
+/**
+ * How each part of a joined name is written ('lower', 'upper' or 'as' the
+ * stand-in's part), or null when a part is written otherwise.
+ */
+function joinedCases(
+  shown: string,
+  mapping: StandInMapping,
+): ('lower' | 'upper' | 'as')[] | null {
+  const name = mapping.joined;
+  if (name === undefined) return null;
+  const out: ('lower' | 'upper' | 'as')[] = [];
+  let at = 0;
+  for (const [index, part] of name.standIn.entries()) {
+    if (index > 0) at += name.joiner.length;
+    const piece = shown.slice(at, at + part.length);
+    at += part.length;
+    if (piece === part) out.push('as');
+    else if (piece === part.toLowerCase()) out.push('lower');
+    else if (piece === part.toUpperCase()) out.push('upper');
+    else return null;
+  }
+  return out;
 }
 
 /** How a derived name is written: lower case, capitalised or capitals. */
@@ -64,8 +96,34 @@ function caseShape(shown: string): 'lower' | 'capital' | 'upper' | null {
     : null;
 }
 
-/** An address or a name part shown in capitals comes back in capitals. */
+/**
+ * An address or a name part shown in capitals comes back in capitals; a
+ * whole name (or a joined one) in lower case or capitals in the same case.
+ */
 function realAsShown(shown: string, mapping: StandInMapping): string {
+  if (mapping.boundary === 'joined' && mapping.joined !== undefined) {
+    const cases = joinedCases(shown, mapping) ?? [];
+    const { joiner } = mapping.joined;
+    return mapping.joined.real
+      .map((part, index) => {
+        switch (cases[index]) {
+          case 'lower':
+            return part.toLowerCase();
+          case 'upper':
+            return part.toUpperCase();
+          default:
+            return part;
+        }
+      })
+      .join(joiner);
+  }
+  if (mapping.boundary === 'word' && mapping.entity === 'PERSON') {
+    if (isCapitals(shown)) return mapping.real.toUpperCase();
+    if (shown === shown.toLowerCase() && shown !== shown.toUpperCase()) {
+      return mapping.real.toLowerCase();
+    }
+    return mapping.real;
+  }
   if (mapping.boundary === 'word' || mapping.boundary === 'exact') {
     return mapping.real;
   }

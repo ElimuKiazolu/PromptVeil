@@ -13,7 +13,12 @@ import type { CountryCode } from '../../shared/country.ts';
 import type { Detection, EntityType } from '../../shared/entities.ts';
 import { createDraftAnalyzer } from '../draft/analyzer.ts';
 import { NER_MAX_BATCH_CHARS } from '../../shared/ner-constants.ts';
-import { createNerCache, type NerBatch, type NerCache } from './ner/cache.ts';
+import {
+  createNerCache,
+  type NerBatch,
+  type NerCache,
+  type NerPriority,
+} from './ner/cache.ts';
 import { mergeNer, type RuleLabels } from './ner/merge.ts';
 import { nerUnits } from './ner/units.ts';
 import type { NerSpan } from './ner/run.ts';
@@ -53,7 +58,7 @@ import { localeForRegion, type LocaleId } from '../surrogate/words/locales.ts';
 import { createWordStore, type WordLoader } from '../surrogate/words/store.ts';
 
 /** Changes whenever the module's exports change shape. */
-export const DETECTION_API_VERSION = 9;
+export const DETECTION_API_VERSION = 10;
 
 export interface DetectionConfig {
   readonly homeRegions: readonly CountryCode[];
@@ -117,6 +122,9 @@ export type WordListRequest = Pick<
   'type' | 'value' | 'country' | 'links'
 >;
 
+/** Who waits for a scan: a message request's check, or another write's. */
+export type ScanUrgency = 'message' | 'write';
+
 /** Draft analysis with the rules, plus warm-up and cache control. */
 export interface DetectionRuntime {
   /** The detections in exactly this text (Send). */
@@ -127,8 +135,10 @@ export interface DetectionRuntime {
    * The detections in this text, for the request safety net's check of
    * text the site saves (e.g. writing blocks). Its own cache of recent texts,
    * so frequent saves never push the composer's draft out of analyse()'s.
+   * `urgency` 'message' (a message request's check) runs the model at a
+   * Send's priority, with a cache of its own; 'write' after Sends.
    */
-  scan(text: string): Promise<Detection[]>;
+  scan(text: string, urgency: ScanUrgency): Promise<Detection[]>;
   /** Forgets cached results (they hold real values). */
   clear(): void;
   /**
@@ -297,7 +307,8 @@ export function createDetection(
     preferredLocales: preferredLocales(current),
     keepCity: current.keepCity,
   });
-  const analysisFor = (settings: DetectionConfig) => {
+  /** `urgent`: the NER priority of runs something waits for. */
+  const analysisFor = (settings: DetectionConfig, urgent: NerPriority) => {
     const rules = rulesAnalysis({
       homeRegions: settings.homeRegions,
       preferredRegions: settings.preferredRegions,
@@ -314,7 +325,7 @@ export function createDetection(
       const found = await rules(text, checkpoint, need);
       if (nerCache === null || !usesNer) return found;
       // Any NER failure rejects: a Send or a write check then fails closed.
-      const spans = await nerCache.spans(text, need);
+      const spans = await nerCache.spans(text, need ? urgent : 'draft');
       const names =
         settings.keepPublicNames &&
         spans.some(
@@ -336,9 +347,13 @@ export function createDetection(
       );
     };
   };
-  const analyzerFor = (settings: DetectionConfig, cacheSize?: number) =>
+  const analyzerFor = (
+    settings: DetectionConfig,
+    urgent: NerPriority,
+    cacheSize?: number,
+  ) =>
     createDraftAnalyzer({
-      analyse: analysisFor(settings),
+      analyse: analysisFor(settings, urgent),
       yielder,
       onClear: () => {
         clearRuleCaches();
@@ -349,15 +364,22 @@ export function createDetection(
       },
       ...(cacheSize === undefined ? {} : { cacheSize }),
     });
-  let analyzer = analyzerFor(config);
-  let scanner = analyzerFor(config, SCAN_CACHE_SIZE);
+  let analyzer = analyzerFor(config, 'send');
+  let scanner = analyzerFor(config, 'write', SCAN_CACHE_SIZE);
+  // Message checks have their own cache, so one never joins a run started
+  // at a write's priority.
+  let messageScanner = analyzerFor(config, 'send', SCAN_CACHE_SIZE);
   return {
     analyse: (text) => analyzer.analyse(text),
     prepare: (text) => analyzer.prepare(text),
-    scan: (text) => scanner.analyse(text),
+    scan: (text, urgency) =>
+      urgency === 'message'
+        ? messageScanner.analyse(text)
+        : scanner.analyse(text),
     clear: () => {
       analyzer.clear();
       scanner.clear();
+      messageScanner.clear();
     },
     rememberRewrite: (original, rewrites) => {
       if (nerCache !== null) rememberRewrite(nerCache, original, rewrites);
@@ -404,6 +426,7 @@ export function createDetection(
     dispose: () => {
       analyzer.dispose();
       scanner.dispose();
+      messageScanner.dispose();
     },
     warmUp: (checkpoint) => warmUpRules(checkpoint),
     normalise: (detection) =>
@@ -430,10 +453,13 @@ export function createDetection(
       current = next;
       const previous = analyzer;
       const previousScanner = scanner;
-      analyzer = analyzerFor(next);
-      scanner = analyzerFor(next, SCAN_CACHE_SIZE);
+      const previousMessageScanner = messageScanner;
+      analyzer = analyzerFor(next, 'send');
+      scanner = analyzerFor(next, 'write', SCAN_CACHE_SIZE);
+      messageScanner = analyzerFor(next, 'send', SCAN_CACHE_SIZE);
       previous.clear();
       previousScanner.clear();
+      previousMessageScanner.clear();
     },
   };
 }

@@ -33,6 +33,25 @@ const DEV_ENTRYPOINTS = new Set([
 ]);
 
 /**
+ * Gemini's content scripts (adapter, request net, discovery). Owner
+ * decision (15 Dec 2026, P8.3 fix): until Gemini passes its live checks,
+ * production builds do not run on gemini.google.com at all (no content
+ * scripts, no host permission, no web-accessible files there); development
+ * builds (dev server, devlogs, e2e, measure) keep them so work continues.
+ * build:done refuses a production manifest that names Gemini.
+ */
+const GEMINI_ENTRYPOINTS = new Set([
+  'gemini',
+  'gemini-net',
+  'gemini-discover',
+  'gemini-discover-net',
+]);
+const GEMINI_ORIGIN = 'https://gemini.google.com/*';
+
+/** True when a build of this mode runs on gemini.google.com. */
+const runsOnGemini = (mode: string): boolean => mode !== 'production';
+
+/**
  * Benchmark builds: `npm run bench:build` (cross-origin isolated, so
  * multi-threaded WASM can be measured) and `npm run bench:build:nocoi` (not
  * isolated, for comparison). Bundled builds rather than the dev server, whose
@@ -111,7 +130,8 @@ export default defineConfig({
         const name = entrypoints[i]?.name ?? '';
         const drop =
           (BENCH_ENTRYPOINTS.has(name) && !BENCH_MODES[mode]) ||
-          (DEV_ENTRYPOINTS.has(name) && mode === 'production');
+          (DEV_ENTRYPOINTS.has(name) && mode === 'production') ||
+          (GEMINI_ENTRYPOINTS.has(name) && !runsOnGemini(mode));
         if (drop) entrypoints.splice(i, 1);
       }
     },
@@ -194,6 +214,12 @@ export default defineConfig({
             `production build lists development entrypoints: ${leaked.join(', ')}`,
           );
         }
+        // Not on Gemini until it passes live (owner, P8.3 fix).
+        if (/gemini/i.test(manifest)) {
+          throw new Error(
+            'production build names Gemini (content scripts, host permission or web-accessible matches); Gemini stays out of production until it passes its live checks',
+          );
+        }
       }
     },
   },
@@ -205,7 +231,7 @@ export default defineConfig({
     permissions: ['storage', 'unlimitedStorage', 'offscreen', 'alarms'],
     host_permissions: [
       'https://chatgpt.com/*',
-      'https://gemini.google.com/*',
+      ...(runsOnGemini(mode) ? [GEMINI_ORIGIN] : []),
       'https://claude.ai/*',
     ],
     // Only the content scripts on the chat sites read them (the
@@ -218,7 +244,7 @@ export default defineConfig({
         matches: [
           'https://chatgpt.com/*',
           'https://claude.ai/*',
-          'https://gemini.google.com/*',
+          ...(runsOnGemini(mode) ? [GEMINI_ORIGIN] : []),
         ],
         use_dynamic_url: true,
       },

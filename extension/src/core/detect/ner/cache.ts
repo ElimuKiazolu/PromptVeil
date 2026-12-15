@@ -8,9 +8,16 @@
  * together in the next one. A unit already in a batch is never sent again;
  * its callers wait for that batch.
  *
- * Pre-pass requests (`need` false) give way: when a newer draft asks, the
- * older draft's units that have not been sent yet are dropped (their callers
- * get NerSupersededError). Units a Send or a write check needs are never
+ * Each request has a priority (`NerPriority`): a Send or a message check
+ * first, then the check of another write, then the typing pre-pass. A batch
+ * takes the queued units of the highest priority first (in the order asked
+ * within one priority), and a unit asked for again at a higher priority
+ * moves up, so a long telemetry or document write never holds a Send behind
+ * it for more than the batch already running.
+ *
+ * Pre-pass requests give way: when a newer draft asks, the older draft's
+ * units that have not been sent yet are dropped (their callers get
+ * NerSupersededError). Units a Send or a write check needs are never
  * dropped.
  *
  * Failures are not cached: every caller of a failed batch gets its error and
@@ -29,14 +36,26 @@ export type NerBatch = (
   texts: readonly string[],
 ) => Promise<readonly (readonly NerSpan[])[]>;
 
+/**
+ * Who waits for a request: 'send' (a Send, a message check), 'write' (the
+ * check of another write, a card or typed text), 'draft' (the typing
+ * pre-pass; dropped by a newer draft).
+ */
+export type NerPriority = 'send' | 'write' | 'draft';
+
+const RANK: Readonly<Record<NerPriority, number>> = {
+  send: 0,
+  write: 1,
+  draft: 2,
+};
+
 export interface NerCache {
   /**
    * The spans in `text` (offsets in `text`): cached units at once, the rest
-   * from the model. `need`: a Send or a write check waits for this (never
-   * dropped); false for a pre-pass.
+   * from the model, in priority order.
    */
-  spans(text: string, need: boolean): Promise<NerSpan[]>;
-  /** A Send now waits for this text's units: they are no longer dropped. */
+  spans(text: string, priority: NerPriority): Promise<NerSpan[]>;
+  /** A Send now waits for this text's units: they move up and stay. */
   need(text: string): void;
   /** Records the spans of a unit found another way (a rewritten sentence). */
   remember(unit: string, spans: readonly NerSpan[]): void;
@@ -65,7 +84,7 @@ export const DEFAULT_NER_CACHE_SIZE = 256;
 
 interface Waiting {
   readonly text: string;
-  need: boolean;
+  priority: NerPriority;
   /** The cache generation it was asked in; results of older ones are not kept. */
   readonly born: number;
   readonly promise: Promise<readonly NerSpan[]>;
@@ -73,7 +92,7 @@ interface Waiting {
   readonly reject: (error: unknown) => void;
 }
 
-function waiting(text: string, need: boolean, born: number): Waiting {
+function waiting(text: string, priority: NerPriority, born: number): Waiting {
   let resolve: (spans: readonly NerSpan[]) => void = () => undefined;
   let reject: (error: unknown) => void = () => undefined;
   const promise = new Promise<readonly NerSpan[]>((ok, fail) => {
@@ -82,7 +101,7 @@ function waiting(text: string, need: boolean, born: number): Waiting {
   });
   // A dropped pre-pass unit may have no one left to listen.
   promise.catch(() => undefined);
-  return { text, need, born, promise, resolve, reject };
+  return { text, priority, born, promise, resolve, reject };
 }
 
 export function createNerCache(
@@ -119,7 +138,11 @@ export function createNerCache(
   const takeBatch = (): Waiting[] => {
     const out: Waiting[] = [];
     let chars = 0;
-    for (const entry of queued.values()) {
+    // The highest priority first; insertion order within one (stable sort).
+    const ordered = [...queued.values()].sort(
+      (a, b) => RANK[a.priority] - RANK[b.priority],
+    );
+    for (const entry of ordered) {
       if (out.length > 0 && chars + entry.text.length > maxBatchChars) break;
       out.push(entry);
       chars += entry.text.length;
@@ -165,33 +188,40 @@ export function createNerCache(
     }
   };
 
-  const want = (unit: string, need: boolean): Promise<readonly NerSpan[]> => {
+  const raise = (entry: Waiting, priority: NerPriority): void => {
+    if (RANK[priority] < RANK[entry.priority]) entry.priority = priority;
+  };
+
+  const want = (
+    unit: string,
+    priority: NerPriority,
+  ): Promise<readonly NerSpan[]> => {
     const cached = hit(unit);
     if (cached !== undefined) return Promise.resolve(cached);
     const existing = sent.get(unit) ?? queued.get(unit);
     if (existing !== undefined) {
-      if (need) existing.need = true;
+      raise(existing, priority);
       return existing.promise;
     }
-    const entry = waiting(unit, need, generation);
+    const entry = waiting(unit, priority, generation);
     queued.set(unit, entry);
     return entry.promise;
   };
 
   return {
-    async spans(text, need) {
+    async spans(text, priority) {
       const units = nerUnits(text);
-      if (!need) {
+      if (priority === 'draft') {
         // A newer draft: the older drafts' units not sent yet give way.
         const current = new Set(units.map((unit) => unit.text));
         for (const [unit, entry] of queued) {
-          if (!entry.need && !current.has(unit)) {
+          if (entry.priority === 'draft' && !current.has(unit)) {
             queued.delete(unit);
             entry.reject(new NerSupersededError('draft changed'));
           }
         }
       }
-      const pending = units.map((unit) => want(unit.text, need));
+      const pending = units.map((unit) => want(unit.text, priority));
       void pump();
       const found = await Promise.all(pending);
       const out: NerSpan[] = [];
@@ -209,7 +239,7 @@ export function createNerCache(
     need(text) {
       for (const unit of nerUnits(text)) {
         const entry = queued.get(unit.text) ?? sent.get(unit.text);
-        if (entry !== undefined) entry.need = true;
+        if (entry !== undefined) raise(entry, 'send');
       }
     },
     remember(unit, spans) {
@@ -222,7 +252,7 @@ export function createNerCache(
       // A send or check waiting for a unit still gets its answer (it is not
       // kept); pre-pass units no one needs are dropped.
       for (const [unit, entry] of queued) {
-        if (entry.need) continue;
+        if (entry.priority !== 'draft') continue;
         queued.delete(unit);
         entry.reject(new NerClearedError('cleared'));
       }

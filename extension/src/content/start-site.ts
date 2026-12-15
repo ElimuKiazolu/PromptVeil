@@ -25,7 +25,10 @@ import {
 import { createCarryOver } from '@/src/content/carry-over.ts';
 import { isSingleWord } from '@/src/core/detect/carried.ts';
 import { withoutIssued } from '@/src/core/detect/issued.ts';
-import type { DetectionRuntime } from '@/src/core/detect/bundle.ts';
+import type {
+  DetectionRuntime,
+  ScanUrgency,
+} from '@/src/core/detect/bundle.ts';
 import type { Detection } from '@/src/shared/entities.ts';
 import {
   createUnrestoredCheck,
@@ -290,11 +293,13 @@ export function startSite(
   });
   // The send pipeline's rule, applied to text written elsewhere on the
   // page (first-party writes, card editors).
-  const writeCheck = async (): Promise<WriteCheckOptions> => {
+  const writeCheck = async (
+    urgency: ScanUrgency,
+  ): Promise<WriteCheckOptions> => {
     // Waits for the module like a send does; a load failure rejects.
     const runtime = await detection.ready();
     return {
-      scan: (text) => detectWithCarry(text, () => runtime.scan(text)),
+      scan: (text) => detectWithCarry(text, () => runtime.scan(text, urgency)),
       needsMasking: (found) =>
         needsMasking(
           found,
@@ -327,7 +332,11 @@ export function startSite(
     return [...hashes];
   };
   net.setVerifier(async (texts, category) => {
-    const result = await checkUserTexts(texts, await writeCheck());
+    // A message request's check runs at a Send's priority.
+    const result = await checkUserTexts(
+      texts,
+      await writeCheck(category === 'message' ? 'message' : 'write'),
+    );
     if (result.block) {
       // Which kinds stopped it (codes only), e.g. to tell a false
       // positive on a machine value from typed personal data.
@@ -359,9 +368,11 @@ export function startSite(
         },
       }),
     scanCard: async (text) =>
-      (await checkUserTexts([text], await writeCheck())).items,
+      (await checkUserTexts([text], await writeCheck('write'))).items,
     scanTyped: async (text) =>
-      hashesOf((await checkUserTexts([text], await writeCheck())).values),
+      hashesOf(
+        (await checkUserTexts([text], await writeCheck('write'))).values,
+      ),
     signal: ctx.signal,
     now: () => performance.now(),
   });

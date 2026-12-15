@@ -139,12 +139,15 @@ function describeWrite(
 ): WriteDescription {
   const { method } = request;
   const endpoint = rules.endpoints.find((e) => e.matches(url, method));
-  const surface =
-    endpoint?.surface ??
-    (rules.background.some((entry) => entry.matches(url, method))
-      ? 'background'
-      : 'write');
-  const skipped = rules.skip.some((entry) => entry.matches(url, method));
+  const background = endpoint
+    ? undefined
+    : rules.background.find((entry) => entry.matches(url, method));
+  const surface = endpoint?.surface ?? (background ? 'background' : 'write');
+  // Skipped writes and tier-2 background writes give the user-text checks
+  // nothing; tier 2 still compares every text of the request.
+  const skipped =
+    rules.skip.some((entry) => entry.matches(url, method)) ||
+    background?.checks === 'tier2';
   const raw: string[] = [];
   /** What the full check reads when an endpoint narrows it. */
   const fullRaw: string[] = [];

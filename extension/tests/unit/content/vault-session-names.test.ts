@@ -150,6 +150,29 @@ describe('PERSON mappings in the session', () => {
     ).toEqual(['Ellis Hughes', 'Olivia Hughes']);
   });
 
+  it('restore a whole name joined into one word, never part by part (P8.3 fix)', async () => {
+    const { open } = setUp();
+    const session = open();
+    await settle();
+    await maskAs(session, [person('Priya Venkataraman')], ['Shania Heller']);
+    const matcher = createRestoreMatcher(session.source.mappings());
+    const restore = (text: string) => {
+      let out = text;
+      for (const found of matcher.find(text).reverse()) {
+        out = out.slice(0, found.start) + found.real + out.slice(found.end);
+      }
+      return out;
+    };
+    expect(restore('Memory: shania-Heller.md')).toBe(
+      'Memory: priya-Venkataraman.md',
+    );
+    expect(restore('shania_heller and shaniaheller')).toBe(
+      'priya_venkataraman and priyavenkataraman',
+    );
+    expect(restore('dear shania heller')).toBe('dear priya venkataraman');
+    expect(matcher.countOccurrences('see shania-heller.md')).toBe(1);
+  });
+
   it('skip a part that stands for two different real parts', async () => {
     const { open } = setUp();
     const session = open();

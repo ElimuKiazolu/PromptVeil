@@ -147,9 +147,9 @@ describe('detection runtime with NER', () => {
     await expect(runtime.analyse('Dana Whitfield called.')).rejects.toThrow(
       'timeout',
     );
-    await expect(runtime.scan('Dana Whitfield called.')).rejects.toThrow(
-      'timeout',
-    );
+    await expect(
+      runtime.scan('Dana Whitfield called.', 'write'),
+    ).rejects.toThrow('timeout');
   });
 
   it('skips the model when no type that needs it is on', async () => {
@@ -175,7 +175,7 @@ describe('detection runtime with NER', () => {
     ]);
     // The rewritten prompt (as the message check sees it) needs no model run.
     const masked = 'Olivia Hughes called. Acme Logistics wrote to her.';
-    const found = await runtime.scan(masked);
+    const found = await runtime.scan(masked, 'write');
     expect(ner.batches).toHaveLength(1);
     expect(summary(found)).toEqual(['ORG:Acme Logistics']);
   });

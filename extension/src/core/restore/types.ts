@@ -16,8 +16,13 @@ import type { DateOrder } from '../dates/writing.ts';
  *   stand-in's local part ("hale" in kai_hale@… shown as "Hale"): written
  *   capitalised or in capitals (in lower case it is an ordinary word); the
  *   real piece comes back in the same case.
+ * - 'joined': a whole person's name with its parts joined by "-", "_" or
+ *   nothing ("shania-heller" in a file name), not glued to letters or
+ *   digits; each part in lower case, in capitals or as the stand-in's part
+ *   (see `joined`); each real part comes back in its part's case.
  */
-export type BoundaryRule = 'email' | 'word' | 'name' | 'exact' | 'derived';
+export type BoundaryRule =
+  'email' | 'word' | 'name' | 'exact' | 'derived' | 'joined';
 
 /** One stand-in shown to the chatbot and the real value it replaced. */
 export interface StandInMapping {
@@ -36,9 +41,18 @@ export interface StandInMapping {
   readonly variants?: StandInVariants;
   /**
    * The value's type, for notices that name what a blocked request carried
-   * (never used for matching).
+   * and for the case of a whole name restored in lower case or capitals.
    */
   readonly entity?: EntityType;
+  /** For boundary 'joined': the name's parts on both sides and the joiner. */
+  readonly joined?: JoinedName;
+}
+
+/** A name written as one word: its parts and what joins them. */
+export interface JoinedName {
+  readonly standIn: readonly string[];
+  readonly real: readonly string[];
+  readonly joiner: string;
 }
 
 /**

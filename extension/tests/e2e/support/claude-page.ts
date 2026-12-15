@@ -20,9 +20,16 @@
  * (PUT …/chat_conversations/<uuid> {name}); and a document panel (an
  * editable tiptap document) that shows the last prompt as the site
  * received it and saves edits 1 s after the last keystroke (PUT
- * …/documents/doc-1 {content}).
+ * …/documents/doc-1 {content}). Its telemetry (`window.__claude.rum`)
+ * posts deflate-compressed text to /api/v2/rum, as claude.ai's RUM does.
  */
 import type { PageApi } from './page.ts';
+
+/** What the claude.ai checks call on `window.__claude`. */
+export interface ClaudePageApi {
+  /** Posts `text` deflate-compressed to /api/v2/rum: 'sent'/'blocked'. */
+  rum(text: string): Promise<'sent' | 'blocked'>;
+}
 
 interface StoredMessage {
   readonly role: 'user' | 'assistant';
@@ -66,6 +73,19 @@ export function claudePageMain(): void {
       ),
   };
   Reflect.set(window, '__pv', api);
+  const claude: ClaudePageApi = {
+    rum: async (text) => {
+      const stream = new Blob([text])
+        .stream()
+        .pipeThrough(new CompressionStream('deflate'));
+      const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+      return fetch('/api/v2/rum', { method: 'POST', body: bytes }).then(
+        () => 'sent' as const,
+        () => 'blocked' as const,
+      );
+    },
+  };
+  Reflect.set(window, '__claude', claude);
 
   const idFromPath = (): string | null =>
     /^\/chat\/([0-9a-f-]{36})$/.exec(location.pathname)?.[1] ?? null;

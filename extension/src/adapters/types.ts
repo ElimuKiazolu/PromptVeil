@@ -117,6 +117,13 @@ export interface NetSkip {
  */
 export interface NetBackground {
   matches(url: URL, method: string): boolean;
+  /**
+   * What the net checks: 'full' (default) like any write (tier 1 and the
+   * full check, blocked silently); 'tier2' only values masked in this tab
+   * (machine data such as RUM and event batches, where the detectors and
+   * NER find false positives and long bodies would hold other checks).
+   */
+  readonly checks?: 'full' | 'tier2';
 }
 
 /**

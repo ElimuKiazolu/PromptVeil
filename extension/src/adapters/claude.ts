@@ -142,8 +142,36 @@ const ENDPOINTS: readonly NetEndpoint[] = [
 /** Empty until a surface tour shows a write with evidence (see ChatGPT). */
 const SKIP: readonly NetSkip[] = [];
 
-/** Empty until the live log shows claude.ai's own background writes. */
-const BACKGROUND: readonly NetBackground[] = [];
+/**
+ * claude.ai's own analytics and telemetry (owner's live re-run, 15 Dec
+ * 2026, P8.3 fix): machine data the detectors misread (a full check took
+ * 12 s and blocked one for PHONE and BANK/IBAN) and long bodies that held
+ * other checks behind them in the NER queue. Owner decision: tier 2 only
+ * (values masked in this tab), silent. Matched on claude.ai hosts only
+ * (isFirstPartyWrite).
+ */
+const BACKGROUND: readonly NetBackground[] = [
+  // Real-user monitoring: POST /api/v2/rum, deflate-compressed text.
+  {
+    matches: (url, method) =>
+      method === 'POST' && /^\/api\/v2\/rum\/?$/.test(url.pathname),
+    checks: 'tier2',
+  },
+  // Event logging batches: POST /api/event_logging/v2/batch.
+  {
+    matches: (url, method) =>
+      method === 'POST' &&
+      /^\/api\/event_logging\/v2\/batch\/?$/.test(url.pathname),
+    checks: 'tier2',
+  },
+  // Experience tracking: POST /api/organizations/<org>/experiences/track.
+  {
+    matches: (url, method) =>
+      method === 'POST' &&
+      /^\/api\/organizations\/[^/]+\/experiences\/track\/?$/.test(url.pathname),
+    checks: 'tier2',
+  },
+];
 
 const isClaudeHost = (hostname: string): boolean =>
   hostname === NET.hostname || hostname.endsWith(`.${NET.hostname}`);

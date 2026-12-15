@@ -104,3 +104,63 @@ describe('claude.ai completion requests as the net reads them', () => {
     expect(write?.full).toContain(PROMPT);
   });
 });
+
+describe("claude.ai's own analytics and telemetry", () => {
+  const write = (path: string, method = 'POST'): DescribedRequest => ({
+    url: new URL(`https://claude.ai${path}`),
+    method,
+    body: {
+      // Machine data the detectors misread (made-up values).
+      texts: [
+        JSON.stringify({
+          events: [
+            {
+              name: 'page view',
+              session: 'GB82 WEST 1234 5698 7654 32 07400 123456',
+              note: 'Reported by Jordan Pierce, ops@example.net',
+            },
+          ],
+        }),
+      ],
+      skipped: null,
+      encoding: null,
+      form: false,
+    },
+  });
+
+  it('are background writes with tier 2 only: no user text to check', () => {
+    for (const path of [
+      '/api/v2/rum',
+      '/api/event_logging/v2/batch',
+      '/api/organizations/0e8c0b7e-0000-4000-8000-000000000001/experiences/track',
+    ]) {
+      const { write: described, all } = requestTexts(
+        write(path),
+        claudeNetRules,
+      );
+      expect(described?.surface).toBe('background');
+      expect(described?.skipped).toBe(true);
+      expect(described?.user).toEqual([]);
+      expect(described?.full).toEqual([]);
+      // Tier 2 still compares every text of the request.
+      expect(all.some((text) => text.includes('Jordan Pierce'))).toBe(true);
+    }
+  });
+
+  it('match exactly: other paths and methods stay ordinary writes', () => {
+    for (const [path, method] of [
+      ['/api/v2/rum/extra', 'POST'],
+      ['/api/v2/rum', 'PUT'],
+      ['/api/organizations/x/experiences/track/more', 'POST'],
+      ['/api/event_logging/v1/batch', 'POST'],
+    ] as const) {
+      const { write: described } = requestTexts(
+        write(path, method),
+        claudeNetRules,
+      );
+      expect(described?.surface).toBe('write');
+      expect(described?.skipped).toBe(false);
+      expect(described?.user.length).toBeGreaterThan(0);
+    }
+  });
+});

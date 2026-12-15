@@ -31,7 +31,7 @@ function fakeRuntime(): DetectionRuntime {
 
 function fakeModule(runtime: DetectionRuntime): DetectionModuleApi {
   return {
-    DETECTION_API_VERSION: 9,
+    DETECTION_API_VERSION: 10,
     createDetection: () => runtime,
   };
 }

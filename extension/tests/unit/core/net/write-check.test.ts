@@ -41,7 +41,7 @@ function runtime() {
 
 function checker(issued: readonly string[] = []) {
   const detection = runtime();
-  const scan = vi.fn((text: string) => detection.scan(text));
+  const scan = vi.fn((text: string) => detection.scan(text, 'write'));
   return {
     scan,
     check: (texts: readonly string[]) =>

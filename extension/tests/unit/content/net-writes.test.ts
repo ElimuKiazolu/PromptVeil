@@ -58,7 +58,7 @@ function setUp(issued: readonly string[] = [RECIPIENT]) {
   bridge.setVerifier(async (texts) => {
     asked.push([...texts]);
     const result = await checkUserTexts(texts, {
-      scan: (text) => runtime.scan(text),
+      scan: (text) => runtime.scan(text, 'write'),
       needsMasking: (found) =>
         needsMasking(found, TYPES, (value) => issued.includes(value)),
       isMaskedType: (found) => TYPES.has(found.type),

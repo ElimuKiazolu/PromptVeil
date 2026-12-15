@@ -257,6 +257,38 @@ function partMappings(held: Iterable<Held>): StandInMapping[] {
   return out;
 }
 
+/** How a reply may join a name's parts into one word (file names, IDs). */
+const NAME_JOINERS = ['-', '_', ''] as const;
+
+/**
+ * Mappings for whole PERSON names written with their parts joined
+ * ("shania-heller", "shania_heller", "shaniaheller"), so a file name or an
+ * ID made from the stand-in restores as a whole, never part by part. Only
+ * names whose stand-in and real parts pair up (two or more each).
+ */
+function joinedMappings(held: Iterable<Held>): StandInMapping[] {
+  const out: StandInMapping[] = [];
+  for (const value of held) {
+    if (value.type !== 'PERSON') continue;
+    const realParts = nameParts(value.real);
+    if (value.parts.length < 2 || realParts.length !== value.parts.length) {
+      continue;
+    }
+    for (const joiner of NAME_JOINERS) {
+      out.push({
+        standIn: value.parts.join(joiner),
+        real: realParts.join(joiner),
+        boundary: 'joined',
+        // The whole name is what the request safety net checks.
+        netForms: [],
+        entity: 'PERSON',
+        joined: { standIn: value.parts, real: realParts, joiner },
+      });
+    }
+  }
+  return out;
+}
+
 function failureReason(failure: VaultFailure): DevReason {
   return failure.status === 'keys-lost' ? 'keys-lost' : 'vault-error';
 }
@@ -409,11 +441,20 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
   const publish = (): void => {
     const whole = [...byStandIn.values()];
     const wholeKeys = new Set(byStandIn.keys());
+    const joined = joinedMappings(whole).filter(
+      (name) => !wholeKeys.has(name.standIn.toLowerCase()),
+    );
+    const joinedKeys = new Set(
+      joined.map((name) => name.standIn.toLowerCase()),
+    );
     mappings = [
       ...whole.map((value) => value.mapping),
+      ...joined,
       // A part never shadows a whole stand-in written the same way.
       ...partMappings(whole).filter(
-        (part) => !wholeKeys.has(part.standIn.toLowerCase()),
+        (part) =>
+          !wholeKeys.has(part.standIn.toLowerCase()) &&
+          !joinedKeys.has(part.standIn.toLowerCase()),
       ),
     ];
     beforePublish(mappings);

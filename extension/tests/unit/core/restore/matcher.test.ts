@@ -262,3 +262,71 @@ describe('names derived from an email stand-in (P6.5)', () => {
     expect(createRestoreMatcher(mappings).countOccurrences('Hi Hale')).toBe(0);
   });
 });
+
+describe('whole names in lower case, capitals or joined (P8.3 fix)', () => {
+  // Fictional: stand-in "Shania Heller" for "Priya Venkataraman".
+  const person: StandInMapping = {
+    standIn: 'Shania Heller',
+    real: 'Priya Venkataraman',
+    boundary: 'word',
+    entity: 'PERSON',
+  };
+  const joined = (joiner: string): StandInMapping => ({
+    standIn: ['Shania', 'Heller'].join(joiner),
+    real: ['Priya', 'Venkataraman'].join(joiner),
+    boundary: 'joined',
+    netForms: [],
+    entity: 'PERSON',
+    joined: {
+      standIn: ['Shania', 'Heller'],
+      real: ['Priya', 'Venkataraman'],
+      joiner,
+    },
+  });
+  const part = (standIn: string, real: string): StandInMapping => ({
+    standIn,
+    real,
+    boundary: 'name',
+    netForms: [],
+  });
+  const mappings = [
+    person,
+    joined('-'),
+    joined('_'),
+    joined(''),
+    part('Shania', 'Priya'),
+    part('Heller', 'Venkataraman'),
+  ];
+
+  it('restores a joined name as a whole, in the same case and joiner', () => {
+    expect(restore(mappings, 'Saved as shania-heller.md')).toBe(
+      'Saved as priya-venkataraman.md',
+    );
+    expect(restore(mappings, 'shania_heller_notes.txt')).toBe(
+      'priya_venkataraman_notes.txt',
+    );
+    expect(restore(mappings, 'user shaniaheller')).toBe(
+      'user priyavenkataraman',
+    );
+    expect(restore(mappings, 'SHANIA-HELLER')).toBe('PRIYA-VENKATARAMAN');
+    expect(restore(mappings, 'Shania-Heller')).toBe('Priya-Venkataraman');
+    // Never half restored (the live case): each part in its own case.
+    expect(restore(mappings, 'shania-Heller.md')).toBe('priya-Venkataraman.md');
+  });
+
+  it('restores the whole name in lower case or capitals in that case', () => {
+    expect(restore(mappings, 'dear shania heller,')).toBe(
+      'dear priya venkataraman,',
+    );
+    expect(restore(mappings, 'SHANIA HELLER')).toBe('PRIYA VENKATARAMAN');
+    expect(restore(mappings, 'Shania Heller')).toBe('Priya Venkataraman');
+  });
+
+  it('leaves mixed case and glued forms alone, and counts joined names as leaks', () => {
+    expect(restore(mappings, 'sHania-heller')).toBe('sHania-heller');
+    expect(restore(mappings, 'xshania-heller')).toBe('xshania-heller');
+    const matcher = createRestoreMatcher(mappings);
+    expect(matcher.countOccurrences('file shania-heller.md')).toBe(1);
+    expect(matcher.countOccurrences('file shania_heller.md')).toBe(1);
+  });
+});
