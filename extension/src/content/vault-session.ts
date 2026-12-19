@@ -163,6 +163,12 @@ export interface VaultSession {
   ): Promise<{ matched: number; ambiguous: number }>;
   /** Normal forms (candidateKey) of every stand-in this tab restores. */
   knownStandInKeys(): ReadonlySet<string>;
+  /**
+   * For each item: true when the conversation holds it or its site has an
+   * active stand-in for it (P8.4: a name part known as one person's). Looks
+   * up without writing; any failure rejects (the Send is then blocked).
+   */
+  knownOnSite(items: readonly MaskItem[]): Promise<boolean[]>;
   /** Forgets the real values (page hidden); `resume` loads them again. */
   clear(): void;
   resume(): void;
@@ -317,7 +323,12 @@ function seedBytes(seed: string): Uint8Array {
 function preparedValue(item: PreparedItem): PreparedValue {
   return item.kind === 'existing'
     ? item
-    : { kind: 'new', seed: seedBytes(item.seed), number: item.number };
+    : {
+        kind: 'new',
+        seed: seedBytes(item.seed),
+        number: item.number,
+        site: item.site,
+      };
 }
 
 /** Identifies one value: type, subtype and normal form. */
@@ -948,6 +959,31 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
     handleNotice,
     lookupForeign,
     knownStandInKeys: knownKeys,
+    knownOnSite: async (items) => {
+      const target = conversation;
+      if (disposed || target === null || items.length === 0) {
+        return items.map(() => false);
+      }
+      const out: boolean[] = [];
+      for (const batch of batches(items)) {
+        const result = await messenger.send(
+          'vault.peek',
+          { conversationId: target.id, items: batch },
+          { timeoutMs: LOAD_TIMEOUT_MS },
+        );
+        if (!result.ok) fail(result.error);
+        else if (result.value.status !== 'ok') {
+          fail(failureReason(result.value));
+        } else if (result.value.items.length !== batch.length) {
+          fail('count-mismatch');
+        } else {
+          for (const item of result.value.items) {
+            out.push(item.kind === 'existing' || item.site !== null);
+          }
+        }
+      }
+      return out;
+    },
     clear: () => {
       generation += 1;
       prepared = null;

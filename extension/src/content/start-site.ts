@@ -241,6 +241,12 @@ export function startSite(
     // A Send before the module is ready waits for it; if it cannot load,
     // the transform rejects and the Send is blocked.
     detect: (text) => detectWithCarry(text, (runtime) => runtime.analyse(text)),
+    // A known person's single name part typed alone (P8.4).
+    siteNames: {
+      candidates: async (text, found) =>
+        (await detection.ready()).siteNameCandidates(text, found),
+      known: (items) => session.knownOnSite(items),
+    },
     normalise: async (found) => (await detection.ready()).normalise(found),
     engine: async () => {
       const runtime = await detection.ready();
@@ -248,6 +254,20 @@ export function startSite(
         load: (requests) => runtime.loadWords(requests),
         standIn: (request, seed, attempt) =>
           runtime.standIn(request, seed, attempt),
+        normalise: (item, standIn) =>
+          runtime.normalise({
+            type: item.type,
+            subtype: item.subtype,
+            country: item.country,
+            start: 0,
+            end: standIn.length,
+            value: standIn,
+            confidence: 1,
+            validated: false,
+            source: 'rule',
+            status: 'confirmed',
+            alternatives: [],
+          }),
       };
     },
     // Any vault failure rejects, and the Send is blocked.
@@ -269,6 +289,10 @@ export function startSite(
       possible,
       ambiguousDates,
       cardFallbacks,
+      siteReused,
+      siteFallbacks,
+      siteParts,
+      partsSkipped,
       nextReadings,
       kept,
       carried,
@@ -289,6 +313,22 @@ export function startSite(
         devlog('pipeline.ambiguous-dates', { count: ambiguousDates });
       }
       // Card stand-ins taken from a related brand's test numbers.
+      // New values given their site's stand-in (P8.4), and site stand-ins
+      // that did not fit this chat (another one generated).
+      if ((siteReused ?? 0) > 0) {
+        devlog('pipeline.site-reused', { count: siteReused });
+      }
+      if ((siteFallbacks ?? 0) > 0) {
+        devlog('pipeline.site-fallback', { count: siteFallbacks });
+      }
+      // Single name parts masked as a known person's, and candidates the
+      // site does not know as one person's (left as written).
+      if ((siteParts ?? 0) > 0) {
+        devlog('pipeline.site-parts', { count: siteParts });
+      }
+      if ((partsSkipped ?? 0) > 0) {
+        devlog('pipeline.part-skipped', { count: partsSkipped });
+      }
       if (cardFallbacks > 0) {
         devlog('pipeline.card-fallback', { count: cardFallbacks });
       }

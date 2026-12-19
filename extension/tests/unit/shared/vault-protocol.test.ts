@@ -186,7 +186,17 @@ describe('vault message shapes', () => {
     expect(
       prepare.response(
         reply([
-          { kind: 'new', seed: SEED, number: 1 },
+          { kind: 'new', seed: SEED, number: 1, site: null },
+          {
+            kind: 'new',
+            seed: SEED,
+            number: 2,
+            site: {
+              standIn: 'Aliza Hunt',
+              variants: ['Aliza', 'Hunt'],
+              locale: 'en_GB',
+            },
+          },
           {
             kind: 'existing',
             standIn: '01/05/1991',
@@ -196,6 +206,9 @@ describe('vault message shapes', () => {
       ),
     ).toBe(true);
     for (const item of [
+      // A site offer must be a stand-in with variants and a locale.
+      { kind: 'new', seed: SEED, number: 1 },
+      { kind: 'new', seed: SEED, number: 1, site: { standIn: 'x' } },
       { kind: 'new', seed: 'A'.repeat(44), number: 1 },
       { kind: 'new', seed: SEED, number: 0 },
       { kind: 'new', seed: SEED, number: 1.5 },

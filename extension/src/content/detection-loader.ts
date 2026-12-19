@@ -10,7 +10,7 @@ import { devlog } from '@/src/shared/devlog.ts';
  * code is part of the document_start script.
  */
 export interface DetectionModuleApi {
-  DETECTION_API_VERSION: 10;
+  DETECTION_API_VERSION: 11;
   createDetection: typeof createDetection;
 }
 
@@ -55,7 +55,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 function isDetectionModule(value: unknown): value is DetectionModuleApi {
   return (
     isRecord(value) &&
-    value.DETECTION_API_VERSION === 10 &&
+    value.DETECTION_API_VERSION === 11 &&
     typeof value.createDetection === 'function'
   );
 }

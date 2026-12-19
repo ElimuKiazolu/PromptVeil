@@ -87,7 +87,7 @@ export const maskingChecks: readonly Check[] = [
   {
     id: 'email-prepare-commit',
     title:
-      'email: one vault commit per send, a reserved-domain stand-in, another in another chat, reused on return',
+      'email: one vault commit per send, a reserved-domain stand-in, the same one in another chat of the site (P8.4), reused on return',
     phase: 'P5.1',
     run: (h) =>
       withTabs(async (track) => {
@@ -115,7 +115,11 @@ export const maskingChecks: readonly Check[] = [
             })
           ).received,
         );
-        assert(other !== first, 'another conversation reused the stand-in');
+        // One value, one stand-in on the site (P8.4; was a new one per chat).
+        assert(
+          other === first,
+          'another chat of the site got another stand-in',
+        );
         await tab.openConversation(firstId);
         await h.logs.waitFor(
           / session\.loaded count=1\b/,

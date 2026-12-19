@@ -40,6 +40,7 @@ import {
   type PrepareResult,
 } from './mask.ts';
 import { migrateConversation, type MigrationOutcome } from './migrate.ts';
+import { backfillSiteStandIns } from './site-backfill.ts';
 import type { Migration } from './schema.ts';
 import type { ConversationRecord } from './types.ts';
 
@@ -148,10 +149,29 @@ export function createVaultService(deps: VaultDeps): VaultService {
     return keyState;
   };
 
+  /** The site backfill of this connection (schema version 3), run once. */
+  let backfill: { generation: number; done: Promise<void> } | null = null;
+
   const context = async (): Promise<VaultContext> => {
     const state = await keys();
     if (state.status !== 'ready') throw new VaultError('keys-lost');
-    return { db: await database(), crypto: deps.crypto, keys: state.keys, now };
+    const ready: VaultContext = {
+      db: await database(),
+      crypto: deps.crypto,
+      keys: state.keys,
+      now,
+    };
+    // Stored values get their site's stand-in before anything is masked.
+    if (backfill?.generation !== generation) {
+      const running = backfillSiteStandIns(ready).then(() => undefined);
+      backfill = { generation, done: running };
+      // A failure is reported to this operation and retried by the next.
+      running.catch(() => {
+        if (backfill?.done === running) backfill = null;
+      });
+    }
+    await backfill.done;
+    return ready;
   };
 
   const close = (): void => {

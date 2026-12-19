@@ -29,6 +29,7 @@ const AAD_TAG = 'pv-aad/1';
 const REAL_TAG = 'pv-real/1';
 const LOOKUP_TAG = 'pv-lookup/1';
 const SEED_TAG = 'pv-seed/1';
+const SITE_TAG = 'pv-site/1';
 
 /** Identifies the record a ciphertext belongs to. */
 export interface RecordBinding {
@@ -127,6 +128,40 @@ export async function realHash(
     encodeFields([
       LOOKUP_TAG,
       input.conversationId,
+      input.type,
+      input.subtype,
+      input.normalised,
+    ]),
+  );
+  return toBase64(new Uint8Array(mac));
+}
+
+export interface SiteHashInput {
+  site: string;
+  type: string;
+  subtype: string | null;
+  normalised: string;
+}
+
+/**
+ * HMAC-SHA-256(lookup, "pv-site/1", site, type, subtype, normalised), base64
+ * (P8.4, owner-approved reversal of the P4.1 rule for this key only): the
+ * same for one real value in every conversation of a site, so its stand-in
+ * can be the same everywhere there. It links a value's records across that
+ * site's conversations on disk (never across sites); the value stays
+ * encrypted.
+ */
+export async function siteHash(
+  crypto: Crypto,
+  lookupKey: CryptoKey,
+  input: SiteHashInput,
+): Promise<string> {
+  const mac = await crypto.subtle.sign(
+    'HMAC',
+    lookupKey,
+    encodeFields([
+      SITE_TAG,
+      input.site,
       input.type,
       input.subtype,
       input.normalised,

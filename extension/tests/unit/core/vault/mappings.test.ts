@@ -422,6 +422,7 @@ describe('plaintext scan', () => {
         'log',
         'mappings',
         'meta',
+        'siteStandIns',
       ].sort(),
     );
     expect(dump.get(STORE.mappings)).toHaveLength(values.length);

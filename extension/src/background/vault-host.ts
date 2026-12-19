@@ -90,7 +90,12 @@ export function createConversationQueue(): <T>(
 function preparedItem(value: PreparedValue): PreparedItem {
   return value.kind === 'existing'
     ? value
-    : { kind: 'new', seed: toBase64(value.seed), number: value.number };
+    : {
+        kind: 'new',
+        seed: toBase64(value.seed),
+        number: value.number,
+        site: value.site,
+      };
 }
 
 /** Registers the vault handlers; returns their removal. */

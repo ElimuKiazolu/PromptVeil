@@ -14,6 +14,8 @@ export const STORE = {
   log: 'log',
   customTerms: 'customTerms',
   meta: 'meta',
+  /** Version 3: each real value's stand-in for its site (P8.4). */
+  siteStandIns: 'siteStandIns',
 } as const;
 
 export type StoreName = (typeof STORE)[keyof typeof STORE];
@@ -26,6 +28,8 @@ export const INDEX = {
   mappingsByConvSurrogate: 'by_conv_surrogate',
   /** Version 2: stand-ins across conversations (cross-chat restoring). */
   mappingsBySurrogate: 'by_surrogate',
+  /** Version 3: a real value's mappings across the site's conversations. */
+  mappingsBySiteHash: 'by_siteHash',
   logByTimestamp: 'by_timestamp',
   logBySite: 'by_site',
   customTermsByList: 'by_list',
@@ -107,7 +111,24 @@ function createVersion2({ transaction }: MigrationContext): void {
   setSchemaVersion(transaction, 2);
 }
 
+/**
+ * Version 3 (P8.4, owner-approved: consistent stand-ins per site): a store
+ * of each real value's stand-in for its site (and of single name parts),
+ * keyed by HMAC(lookup, site, type, subtype, normal form), and an index of
+ * mappings by that key. Existing mappings are not changed here: the keyed
+ * hash needs the decrypted normal form, so the service fills it in after
+ * the upgrade (backfillSiteStandIns), when the keys are ready.
+ */
+function createVersion3({ db, transaction }: MigrationContext): void {
+  db.createObjectStore(STORE.siteStandIns, { keyPath: 'siteHash' });
+  transaction
+    .objectStore(STORE.mappings)
+    .createIndex(INDEX.mappingsBySiteHash, 'siteHash');
+  setSchemaVersion(transaction, 3);
+}
+
 export const MIGRATIONS: readonly Migration[] = [
   createVersion1,
   createVersion2,
+  createVersion3,
 ];

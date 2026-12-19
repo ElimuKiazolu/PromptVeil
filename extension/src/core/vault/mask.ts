@@ -22,6 +22,12 @@
  *
  * Every tab and every later page load sends the same stand-in for the same
  * value in a conversation, because the first one stored wins.
+ *
+ * Consistent stand-ins per site (P8.4, site.ts): a value new to the
+ * conversation is offered the stand-in its site gave it first (`site`); the
+ * caller sends it if it passes every check (TR-S3 in this prompt and this
+ * conversation), else generates as before. Each commit records the stand-in
+ * for the site when the site has none yet.
  */
 import type { Mapping } from '@/src/shared/entities.ts';
 import type { SiteId } from '@/src/shared/settings.ts';
@@ -38,6 +44,15 @@ import {
 import { normaliseStandIn } from './normalise.ts';
 import { isConversationRecord, isMappingRecord } from './records.ts';
 import { INDEX, STORE } from './schema.ts';
+import {
+  candidateOf,
+  recordSiteStandIn,
+  siteKeysOf,
+  siteOf,
+  siteRecordOf,
+  type SiteCandidate,
+  type SiteKeys,
+} from './site.ts';
 import type { ConversationRecord, ConversationStatus } from './types.ts';
 
 export interface PrepareRequest {
@@ -57,6 +72,8 @@ export type PreparedValue =
       seed: Uint8Array;
       /** The mapping's number if stored now (1 for the first). */
       number: number;
+      /** The stand-in the site gave this value first, to try first. */
+      site: SiteCandidate | null;
     };
 
 export interface PrepareResult {
@@ -85,7 +102,15 @@ async function lookUp(
   items: readonly RealValue[],
   fresh: ConversationRecord | null,
 ): Promise<PrepareResult> {
-  const [hashes, seeds] = await Promise.all([
+  const site = siteOf(conversationId);
+  const [siteHashes, hashes, seeds] = await Promise.all([
+    Promise.all(
+      items.map(async (real) =>
+        site === null
+          ? null
+          : (await siteKeysOf(context, site, real, [])).value,
+      ),
+    ),
     Promise.all(items.map((real) => hashOf(context, conversationId, real))),
     Promise.all(
       items.map((real) =>
@@ -97,8 +122,12 @@ async function lookUp(
       ),
     ),
   ]);
-  const stores = [STORE.conversations, STORE.mappings] as const;
-  const { conversation, found } = await withTransaction(
+  const stores = [
+    STORE.conversations,
+    STORE.mappings,
+    STORE.siteStandIns,
+  ] as const;
+  const { conversation, found, offered } = await withTransaction(
     context.db,
     stores,
     fresh === null ? 'readonly' : 'readwrite',
@@ -114,13 +143,24 @@ async function lookUp(
       const index = transaction
         .objectStore(STORE.mappings)
         .index(INDEX.mappingsByConvRealHash);
+      const siteStore = transaction.objectStore(STORE.siteStandIns);
       const mappings: (Mapping | null)[] = [];
-      for (const hash of hashes) {
-        mappings.push(
-          mappingOf(await requestResult(index.get([conversationId, hash]))),
+      const candidates: (SiteCandidate | null)[] = [];
+      for (const [position, hash] of hashes.entries()) {
+        const mapping = mappingOf(
+          await requestResult(index.get([conversationId, hash])),
+        );
+        mappings.push(mapping);
+        const keyed = siteHashes[position] ?? null;
+        candidates.push(
+          mapping !== null || keyed === null
+            ? null
+            : candidateOf(
+                siteRecordOf(await requestResult(siteStore.get(keyed))),
+              ),
         );
       }
-      return { conversation: stored, found: mappings };
+      return { conversation: stored, found: mappings, offered: candidates };
     },
   );
 
@@ -138,7 +178,12 @@ async function lookUp(
       continue;
     }
     count += 1;
-    values.push({ kind: 'new', seed, number: count });
+    values.push({
+      kind: 'new',
+      seed,
+      number: count,
+      site: offered[index] ?? null,
+    });
   }
   return { dateOffsetDays: conversation?.dateOffsetDays ?? null, values };
 }
@@ -213,6 +258,8 @@ interface PreparedEntry {
   mapping: Mapping;
   /** realHash of the stand-in read as a real value (TR-S3). */
   standInHash: string;
+  /** The value's and its name parts' keyed site hashes. */
+  siteKeys: SiteKeys | null;
 }
 
 /**
@@ -226,6 +273,7 @@ export async function commitMask(
   reused: readonly RealValue[] = [],
 ): Promise<CommitResult> {
   const now = context.now();
+  const site = siteOf(conversationId);
   const parents = entries.map((entry) =>
     entry.parent === undefined || entry.parent === null
       ? null
@@ -235,7 +283,10 @@ export async function commitMask(
     entries.map(async (entry) => {
       const { real } = entry;
       const id = context.crypto.randomUUID();
-      const [realHash, standInHash, realEnc] = await Promise.all([
+      const [siteKeys, realHash, standInHash, realEnc] = await Promise.all([
+        site === null
+          ? null
+          : siteKeysOf(context, site, real, entry.variants ?? []),
         hashOf(context, conversationId, real),
         hashOf(context, conversationId, {
           ...real,
@@ -270,8 +321,9 @@ export async function commitMask(
         confidence: 1,
         createdAt: now,
         hitCount: 0,
+        ...(siteKeys === null ? {} : { siteHash: siteKeys.value }),
       };
-      return { mapping, standInHash };
+      return { mapping, standInHash, siteKeys };
     }),
   );
   const reusedHashes = await Promise.all(
@@ -280,7 +332,7 @@ export async function commitMask(
 
   return withTransaction(
     context.db,
-    [STORE.conversations, STORE.mappings],
+    [STORE.conversations, STORE.mappings, STORE.siteStandIns],
     'readwrite',
     async (transaction) => {
       const conversations = transaction.objectStore(STORE.conversations);
@@ -289,6 +341,7 @@ export async function commitMask(
       );
       if (conversation === null) throw new VaultError('no-conversation');
       const mappings = transaction.objectStore(STORE.mappings);
+      const siteStore = transaction.objectStore(STORE.siteStandIns);
       const byRealHash = mappings.index(INDEX.mappingsByConvRealHash);
       const bySurrogate = mappings.index(INDEX.mappingsByConvSurrogate);
 
@@ -307,7 +360,10 @@ export async function commitMask(
 
       const values: CommittedValue[] = [];
       let inserted = 0;
-      for (const [position, { mapping, standInHash }] of prepared.entries()) {
+      for (const [
+        position,
+        { mapping, standInHash, siteKeys },
+      ] of prepared.entries()) {
         // Stored meanwhile (another tab, or earlier in this request).
         const existing = await reuse(mapping.realHash);
         if (existing !== null) {
@@ -340,6 +396,21 @@ export async function commitMask(
         await requestResult(
           mappings.add({ ...mapping, parentId: parentRecord?.id ?? null }),
         );
+        if (site !== null && siteKeys !== null) {
+          await recordSiteStandIn(
+            siteStore,
+            {
+              site,
+              type: mapping.type,
+              subtype: mapping.subtype,
+              surrogate: mapping.surrogate,
+              variants: mapping.variants,
+              locale: mapping.locale,
+              keys: siteKeys,
+            },
+            now,
+          );
+        }
         inserted += 1;
         values.push({ kind: 'inserted', standIn: mapping.surrogate });
       }

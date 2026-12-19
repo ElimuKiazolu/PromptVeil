@@ -28,6 +28,12 @@ import {
   ordinaryWordTest,
 } from './ner/short-org.ts';
 import { isFamilyNameIn } from '../surrogate/words/infer.ts';
+import {
+  nameWordCandidates,
+  type NameWordCandidate,
+} from './names/site-parts.ts';
+import { extendNameSpans, personsReadAsOrgs } from './names/fix-spans.ts';
+import { lookUpName } from '../names/parts.ts';
 import { hasOrgWords } from '../surrogate/org.ts';
 import type { NerSpan } from './ner/run.ts';
 import { normaliseReal } from './normal-form.ts';
@@ -66,7 +72,7 @@ import { localeForRegion, type LocaleId } from '../surrogate/words/locales.ts';
 import { createWordStore, type WordLoader } from '../surrogate/words/store.ts';
 
 /** Changes whenever the module's exports change shape. */
-export const DETECTION_API_VERSION = 10;
+export const DETECTION_API_VERSION = 11;
 
 export interface DetectionConfig {
   readonly homeRegions: readonly CountryCode[];
@@ -151,6 +157,15 @@ export interface DetectionRuntime {
   scan(text: string, urgency: ScanUrgency): Promise<Detection[]>;
   /** Forgets cached results (they hold real values). */
   clear(): void;
+  /**
+   * Single capitalised name words outside `detections` that may be a name
+   * part the site's vault knows (P8.4; names/site-parts.ts guards). Loads
+   * the name index and word lists; a list that cannot load rejects.
+   */
+  siteNameCandidates(
+    text: string,
+    detections: readonly Detection[],
+  ): Promise<NameWordCandidate[]>;
   /**
    * Tells the NER cache what the sentences of a masked prompt read like
    * after the pipeline rewrote them, with the model's results for them (the
@@ -331,6 +346,47 @@ export function createDetection(
     keepCity: current.keepCity,
   });
   /**
+   * The model's names repaired (names/fix-spans.ts, P8.4): a given and a
+   * family name read as an organisation becomes a person, and a person's
+   * span grows over neighbouring name words it missed.
+   */
+  const fixNameSpans = async (
+    text: string,
+    detections: Detection[],
+    settings: DetectionConfig,
+  ): Promise<Detection[]> => {
+    const relevant = detections.some(
+      (found) =>
+        (found.type === 'ORG' && found.source === 'ner') ||
+        (found.type === 'PERSON' &&
+          (found.source === 'ner' || found.source === 'dictionary')),
+    );
+    if (!settings.entityTypes.has('PERSON') || !relevant) return detections;
+    const index = await words.loadIndex();
+    const lists = await commonWordLists();
+    const ordinary = await ordinaryWordLists();
+    const common = new Set([...(ordinary?.en ?? []), ...(lists?.en ?? [])]);
+    for (const language of commonWordLanguages(preferredLocales(settings))) {
+      for (const word of ordinary?.[language] ?? []) common.add(word);
+      for (const word of lists?.[language] ?? []) common.add(word);
+    }
+    const names = {
+      isGiven: (word: string) => lookUpName(index, word).given !== 0,
+      isFamily: (word: string) => lookUpName(index, word).family !== 0,
+      isOrdinary: (word: string) => common.has(word),
+    };
+    // Read for classifying only (whatever keepPublicNames says): a listed
+    // organisation named after people stays an organisation.
+    const publicList = await publicNameList();
+    const persons = personsReadAsOrgs(text, detections, names, {
+      hasOrgWords: (value) => hasOrgWords(value, index),
+      // Without the list (it could not load), such names read as persons
+      // (masked either way).
+      isPublicOrg: (value) => publicList?.isPublic('ORG', value) ?? false,
+    });
+    return extendNameSpans(text, persons, names);
+  };
+  /**
    * Short saved texts (titles, renames): a model-only organisation needs
    * evidence (ner/short-org.ts). The lists load only when one is found; if
    * the common words cannot load, no word counts as common (the safe side).
@@ -406,7 +462,8 @@ export function createDetection(
             await dictionaryNames(text, found, merged),
           )
         : merged;
-      return shortTexts ? shortTextOrgs(text, named) : named;
+      const fixed = await fixNameSpans(text, named, settings);
+      return shortTexts ? shortTextOrgs(text, fixed) : fixed;
     };
   };
   const analyzerFor = (
@@ -443,6 +500,25 @@ export function createDetection(
       analyzer.clear();
       scanner.clear();
       messageScanner.clear();
+    },
+    siteNameCandidates: async (text, detections) => {
+      // Cheap first test: no capitalised word, nothing to load.
+      if (!/\p{Lu}\p{Ll}{2}/u.test(text)) return [];
+      const index = await words.loadIndex();
+      const lists = await commonWordLists();
+      const ordinary = await ordinaryWordLists();
+      const common = new Set([...(ordinary?.en ?? []), ...(lists?.en ?? [])]);
+      for (const language of commonWordLanguages(preferredLocales(current))) {
+        for (const word of ordinary?.[language] ?? []) common.add(word);
+        for (const word of lists?.[language] ?? []) common.add(word);
+      }
+      return nameWordCandidates(text, detections, {
+        isName: (word) => {
+          const hit = lookUpName(index, word);
+          return hit.given !== 0 || hit.family !== 0;
+        },
+        isOrdinary: (word) => common.has(word),
+      });
     },
     rememberRewrite: (original, rewrites) => {
       if (nerCache !== null) rememberRewrite(nerCache, original, rewrites);

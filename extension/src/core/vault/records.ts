@@ -43,6 +43,7 @@ const SOURCES: readonly unknown[] = [
   'ner',
   'dictionary',
   'carried',
+  'site',
   'custom',
   'manual',
 ];
@@ -65,6 +66,7 @@ export function isMappingRecord(value: unknown): value is Mapping {
     Array.isArray(v.variants) &&
     v.variants.every((variant) => typeof variant === 'string') &&
     isStringOrNull(v.parentId) &&
+    (v.siteHash === undefined || typeof v.siteHash === 'string') &&
     SOURCES.includes(v.source) &&
     isNumber(v.confidence) &&
     isNumber(v.createdAt) &&

@@ -72,7 +72,14 @@ export function isEntitySubtype(value: unknown): value is EntitySubtype {
 }
 
 export type DetectionSource =
-  'rule' | 'ner' | 'dictionary' | 'carried' | 'custom' | 'manual';
+  | 'rule'
+  | 'ner'
+  | 'dictionary'
+  | 'carried'
+  | 'custom'
+  | 'manual'
+  /** A name part the site's vault knows as one person's (P8.4). */
+  | 'site';
 
 /**
  * confirmed: masked automatically. possible: the kind of value is unclear
@@ -154,6 +161,12 @@ export interface Mapping {
   confidence: number;
   /** Epoch ms. */
   createdAt: number;
+  /**
+   * Version 3: HMAC of site + type + subtype + normalised real value, the
+   * same in every conversation of the site (consistent stand-ins, P8.4);
+   * absent on records stored before it until the backfill fills it in.
+   */
+  siteHash?: string;
   /** Times reused in the conversation. */
   hitCount: number;
 }

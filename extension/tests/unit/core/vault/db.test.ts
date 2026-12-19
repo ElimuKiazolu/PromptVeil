@@ -166,8 +166,11 @@ describe('schema version 2 (stand-ins across conversations)', () => {
     await putRaw(v1, STORE.mappings, mapping('m3', 'claude:b', 'kaihale'));
     v1.close();
 
-    const v2 = await openVaultDb({ idb: factory, now: () => 2_000 });
-    expect(v2.version).toBe(MIGRATIONS.length);
+    const v2 = await openVaultDb({
+      idb: factory,
+      now: () => 2_000,
+      migrations: MIGRATIONS.slice(0, 2),
+    });
     expect(v2.version).toBe(2);
     expect(await getRaw(v2, 'meta', 'schemaVersion')).toEqual({
       key: 'schemaVersion',

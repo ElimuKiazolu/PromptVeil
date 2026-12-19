@@ -85,7 +85,20 @@ export const MASKABLE_TYPES: ReadonlySet<EntityType> = new Set<EntityType>([
 export type PreparedValue =
   /** Stored: its stand-in and stand-in-side variants (a DOB's order). */
   | { kind: 'existing'; standIn: string; variants: readonly string[] }
-  | { kind: 'new'; seed: Uint8Array; number: number };
+  | {
+      kind: 'new';
+      seed: Uint8Array;
+      number: number;
+      /** The stand-in the site gave this value first (P8.4), tried first. */
+      site?: SiteStandInOffer | null;
+    };
+
+/** A site's stand-in for a value, as the vault offers it. */
+export interface SiteStandInOffer {
+  readonly standIn: string;
+  readonly variants: readonly string[];
+  readonly locale: string | null;
+}
 
 export interface CommitEntry {
   item: MaskItem;
@@ -154,6 +167,11 @@ export interface StandInEngine {
   /** Loads the word lists these requests need; rejects if one cannot load. */
   load(requests: readonly WordRequest[]): Promise<void>;
   standIn: StandInFactory;
+  /**
+   * A stand-in's normal form under its value's rules (for a site's stand-in
+   * offered by the vault, P8.4); without it the offer is not used.
+   */
+  normalise?: (item: MaskItem, standIn: string) => string;
 }
 
 /** A value already issued in the conversation (memory only). */
@@ -234,6 +252,14 @@ export interface PipelineReport {
   carried: number;
   /** Spans masked from the name lists (names the model missed). */
   dictionary: number;
+  /** New values given the stand-in their site gave them first (P8.4). */
+  siteReused?: number;
+  /** Name parts typed alone masked as a known person's part (P8.4). */
+  siteParts?: number;
+  /** Candidate name parts the site does not know as one person's. */
+  partsSkipped?: number;
+  /** Site stand-ins that did not fit here (another one was generated). */
+  siteFallbacks?: number;
 }
 
 /**
@@ -378,6 +404,10 @@ interface Pending {
   seed: Uint8Array;
   number: number;
   attempt: number;
+  /** The site's stand-in, until it has been tried (P8.4). */
+  site: SiteStandInOffer | null;
+  /** True while the entry being committed is the site's stand-in. */
+  fromSite: boolean;
 }
 
 /** How the values of one send relate to each other. */
@@ -413,7 +443,13 @@ export interface IssueOptions {
   /** Receives the time spent in each step (added up over rounds). */
   timings?: Pick<PipelineTimings, 'prepare' | 'generate' | 'commit'>;
   /** Counts stand-ins committed that were borrowed (card fallbacks). */
-  counts?: { fallbacks: number };
+  counts?: { fallbacks: number; siteReused?: number; siteFallbacks?: number };
+  /**
+   * The normal form of a stand-in under its value's rules (the detection
+   * module's), for a site's stand-in offered by the vault; without it the
+   * offer is not used (P8.4).
+   */
+  normalise?: (item: MaskItem, standIn: string) => string;
 }
 
 /**
@@ -428,6 +464,11 @@ export async function issueStandIns(
   options: IssueOptions,
 ): Promise<IssuedStandIn[]> {
   const clock = options.clock ?? (() => 0);
+  const countSiteFallback = (): void => {
+    if (options.counts !== undefined) {
+      options.counts.siteFallbacks = (options.counts.siteFallbacks ?? 0) + 1;
+    }
+  };
   const timings = options.timings ?? { prepare: 0, generate: 0, commit: 0 };
   const relations = options.relations ?? NO_RELATIONS;
   let started = clock();
@@ -450,7 +491,15 @@ export async function issueStandIns(
       const stage = relations.stageOf(item);
       stages.set(stage, [
         ...(stages.get(stage) ?? []),
-        { ...value, index, item, attempt: 0 },
+        {
+          seed: value.seed,
+          number: value.number,
+          index,
+          item,
+          attempt: 0,
+          site: value.site ?? null,
+          fromSite: false,
+        },
       ]);
     }
   }
@@ -488,6 +537,40 @@ export async function issueStandIns(
         started = clock();
         // Built now: a stand-in domain chosen earlier in this round applies.
         const request = requestOf(entry);
+        // The site's stand-in first (the same in every chat of the site),
+        // when it passes every check here; else generated as before.
+        const offer = entry.site;
+        entry.site = null;
+        entry.fromSite = false;
+        if (offer !== null && options.normalise !== undefined) {
+          const standIn: StandIn = {
+            value: offer.standIn,
+            normalised: options.normalise(entry.item, offer.standIn),
+            reserved: false,
+            locale: offer.locale,
+            parts: [...offer.variants],
+          };
+          if (
+            !chosen.has(compact(standIn.value)) &&
+            options.fits(entry.item, standIn)
+          ) {
+            chosen.add(compact(standIn.value));
+            relations.chosen(entry.item, standIn);
+            borrowed.push(false);
+            entry.fromSite = true;
+            entries.push({
+              item: entry.item,
+              standIn: standIn.value,
+              standInNormalised: standIn.normalised,
+              variants: standIn.parts,
+              locale: standIn.locale,
+              parent: request.links?.person?.standIn ?? null,
+            });
+            timings.generate += clock() - started;
+            continue;
+          }
+          countSiteFallback();
+        }
         for (;;) {
           if (entry.attempt >= MAX_STAND_IN_ATTEMPTS) {
             throw new NoStandInError(entry.index, new StandInsExhaustedError());
@@ -540,9 +623,16 @@ export async function issueStandIns(
         const entry = pending[position];
         if (entry === undefined) throw new RangeError('missing entry');
         if (result.kind === 'taken') {
-          entry.attempt += 1;
+          // A taken site stand-in: generation starts at its first attempt.
+          if (entry.fromSite) countSiteFallback();
+          else entry.attempt += 1;
           next.push(entry);
         } else {
+          if (result.kind === 'inserted' && entry.fromSite) {
+            if (options.counts !== undefined) {
+              options.counts.siteReused = (options.counts.siteReused ?? 0) + 1;
+            }
+          }
           if (result.kind === 'inserted' && borrowed[position] === true) {
             if (options.counts !== undefined) options.counts.fallbacks += 1;
           }
@@ -621,9 +711,23 @@ export function issueRelations(
   };
 }
 
+/**
+ * Name parts typed alone that the site's vault knows (P8.4): the guarded
+ * candidate words, and whether the vault holds each as one person's part.
+ */
+export interface SiteNameParts {
+  candidates: (
+    text: string,
+    detections: readonly Detection[],
+  ) => Promise<readonly { start: number; end: number; value: string }[]>;
+  known: (items: readonly MaskItem[]) => Promise<readonly boolean[]>;
+}
+
 export interface PipelineOptions {
   /** The rule detector run on a prompt (the detection module's analyzer). */
   detect: (text: string) => Promise<readonly Detection[]>;
+  /** Single name parts the site knows (P8.4); none without it. */
+  siteNames?: SiteNameParts;
   /** The vault normal form of a detection. */
   normalise: (detection: Detection) => string | Promise<string>;
   /**
@@ -768,7 +872,52 @@ function isAmbiguousDate(detection: Detection, now: number): boolean {
 }
 
 export function createPipeline(options: PipelineOptions): Pipeline {
-  const { detect, normalise, isIssued } = options;
+  const { normalise, isIssued } = options;
+  /** Candidates of the last detection that the site did not know. */
+  let partsSkipped = 0;
+  /**
+   * The detector's findings, plus single name parts the site's vault knows
+   * as one person's (confirmed, source 'site'); other candidates are left
+   * as written and counted.
+   */
+  const detect = async (text: string): Promise<readonly Detection[]> => {
+    const found = await options.detect(text);
+    partsSkipped = 0;
+    const site = options.siteNames;
+    if (site === undefined || !options.entityTypes().has('PERSON')) {
+      return found;
+    }
+    const candidates = await site.candidates(text, found);
+    if (candidates.length === 0) return found;
+    const detections: Detection[] = candidates.map((candidate) => ({
+      type: 'PERSON',
+      subtype: null,
+      country: null,
+      start: candidate.start,
+      end: candidate.end,
+      value: candidate.value,
+      confidence: 1,
+      validated: false,
+      source: 'site',
+      status: 'confirmed',
+      alternatives: [],
+    }));
+    const items: MaskItem[] = [];
+    for (const detection of detections) {
+      items.push({
+        type: 'PERSON',
+        subtype: null,
+        country: null,
+        value: detection.value,
+        normalised: await normalise(detection),
+      });
+    }
+    const known = await site.known(items);
+    const added = detections.filter((_, index) => known[index] === true);
+    partsSkipped = detections.length - added.length;
+    if (added.length === 0) return found;
+    return [...found, ...added].sort((a, b) => a.start - b.start);
+  };
   const clock = options.clock ?? (() => 0);
   const now = options.now ?? Date.now;
 
@@ -873,6 +1022,7 @@ export function createPipeline(options: PipelineOptions): Pipeline {
         kept,
         carried,
         dictionary,
+        partsSkipped,
       });
       return text;
     }
@@ -880,7 +1030,7 @@ export function createPipeline(options: PipelineOptions): Pipeline {
     const issued = options.issued?.() ?? [];
     const engine = await options.engine();
     const masked = now();
-    const counts = { fallbacks: 0 };
+    const counts = { fallbacks: 0, siteReused: 0, siteFallbacks: 0 };
     let nextReadings = 0;
     let unique = [...items.entries()];
     let standIns: readonly IssuedStandIn[];
@@ -902,6 +1052,9 @@ export function createPipeline(options: PipelineOptions): Pipeline {
             clock,
             timings,
             counts,
+            ...(engine.normalise === undefined
+              ? {}
+              : { normalise: engine.normalise }),
           }),
         );
         break;
@@ -966,6 +1119,11 @@ export function createPipeline(options: PipelineOptions): Pipeline {
       kept,
       carried,
       dictionary,
+      siteReused: counts.siteReused,
+      siteFallbacks: counts.siteFallbacks,
+      siteParts: spans.filter((span) => span.detection.source === 'site')
+        .length,
+      partsSkipped,
     });
     return out + text.slice(cursor);
   };

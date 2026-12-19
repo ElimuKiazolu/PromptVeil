@@ -68,8 +68,18 @@ export interface PrepareRequest {
 export type PreparedItem =
   /** Stored: the stand-in and its stand-in-side variants (a DOB's order). */
   | { kind: 'existing'; standIn: string; variants: string[] }
-  /** A value new to the conversation: its seed (base64, 32 bytes) and number. */
-  | { kind: 'new'; seed: string; number: number };
+  /**
+   * A value new to the conversation: its seed (base64, 32 bytes) and
+   * number, and the stand-in its site gave it first (P8.4), if any.
+   */
+  | { kind: 'new'; seed: string; number: number; site: SiteStandInItem | null };
+
+/** A site's stand-in for a value (stand-in-side text only). */
+export interface SiteStandInItem {
+  standIn: string;
+  variants: string[];
+  locale: string | null;
+}
 
 export type PrepareResponse =
   | { status: 'ok'; dateOffsetDays: number; items: PreparedItem[] }
@@ -285,7 +295,17 @@ function isPreparedItem(value: unknown): value is PreparedItem {
     typeof value.seed === 'string' &&
     SEED.test(value.seed) &&
     isCount(value.number) &&
-    value.number > 0
+    value.number > 0 &&
+    (value.site === null || isSiteStandInItem(value.site))
+  );
+}
+
+function isSiteStandInItem(value: unknown): value is SiteStandInItem {
+  return (
+    isObject(value) &&
+    isBoundedString(value.standIn, MAX_VALUE_LENGTH) &&
+    isVariants(value.variants) &&
+    isLocale(value.locale)
   );
 }
 

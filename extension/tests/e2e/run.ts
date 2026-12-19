@@ -26,6 +26,7 @@ import { nerChecks } from './checks/ner.ts';
 import { newChatChecks } from './checks/new-chat.ts';
 import { noticeChecks } from './checks/notices.ts';
 import { sessionChecks } from './checks/session.ts';
+import { siteNameChecks } from './checks/site-names.ts';
 import { timingChecks } from './checks/timing.ts';
 import { writeChecks } from './checks/writes.ts';
 import { buildForE2e, e2eExtensionDir } from './build.ts';
@@ -44,6 +45,7 @@ const CHECKS: readonly Check[] = [
   ...carryChecks,
   ...dictionaryChecks,
   ...claudeChecks,
+  ...siteNameChecks,
   ...geminiChecks,
   ...compatChecks,
 ];

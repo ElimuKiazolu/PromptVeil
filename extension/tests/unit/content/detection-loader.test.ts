@@ -17,6 +17,7 @@ function fakeRuntime(): DetectionRuntime {
     prepare: () => Promise.resolve(),
     scan: (text) => detectEmailsOnly(text),
     clear: vi.fn(),
+    siteNameCandidates: () => Promise.resolve([]),
     rememberRewrite: vi.fn(),
     dispose: vi.fn(),
     warmUp: () => Promise.resolve(),
@@ -31,7 +32,7 @@ function fakeRuntime(): DetectionRuntime {
 
 function fakeModule(runtime: DetectionRuntime): DetectionModuleApi {
   return {
-    DETECTION_API_VERSION: 10,
+    DETECTION_API_VERSION: 11,
     createDetection: () => runtime,
   };
 }

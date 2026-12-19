@@ -40,7 +40,8 @@
     "calibrate:ner": "node scripts/calibrate-ner.ts",
     "generate:common-words": "node scripts/generate-common-words.ts",
     "measure:names": "node scripts/measure-names.ts",
-    "measure:titles": "node scripts/measure-titles.ts"
+    "measure:titles": "node scripts/measure-titles.ts",
+    "measure:name-fixes": "node scripts/measure-name-fixes.ts"
   },
   "dependencies": {
     "@fontsource/instrument-sans": "5.3.0",
