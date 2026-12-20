@@ -99,6 +99,12 @@ export interface FormMatcher {
   readonly hash: FormHasher;
 }
 
+/** Keyed forms the net looks for: rolling values per length and hashes. */
+export interface FormSet {
+  readonly rollingByLength: ReadonlyMap<number, ReadonlySet<number>>;
+  readonly formHashes: ReadonlySet<string>;
+}
+
 export interface NetKnowledge {
   /** Email stand-ins issued in this tab, normalised. */
   readonly standIns: ReadonlySet<string>;
@@ -112,6 +118,11 @@ export interface NetKnowledge {
   readonly formHashes: ReadonlySet<string>;
   /** Form hashes not checked on message requests (see NetAddition). */
   readonly messageExempt: ReadonlySet<string>;
+  /**
+   * Forms of the values detected in the tab's drafts (typed, not masked or
+   * sent yet; see NetDraft), checked on the site's background writes only.
+   */
+  readonly draft: FormSet;
   readonly matcher: FormMatcher | null;
 }
 
@@ -169,18 +180,31 @@ export function violatesTier2(
   texts: readonly string[],
   knowledge: NetKnowledge,
   ignore: ReadonlySet<string> = EMPTY,
+  /** A background write: the draft values count too. */
+  background = false,
 ): boolean {
   const { matcher } = knowledge;
-  if (!matcher || knowledge.formHashes.size === 0) return false;
+  const sets = formSets(knowledge, background);
+  if (!matcher || sets.length === 0) return false;
   for (const text of texts) {
     for (const compact of compactForms(text)) {
-      if (scanCompact(compact, knowledge, matcher, null, ignore)) return true;
+      if (scanCompact(compact, sets, matcher, null, ignore)) return true;
     }
   }
   return false;
 }
 
 const EMPTY: ReadonlySet<string> = new Set<string>();
+
+/** The form sets a request is checked against, empty ones left out. */
+function formSets(knowledge: NetKnowledge, background: boolean): FormSet[] {
+  const sets: FormSet[] = [];
+  if (knowledge.formHashes.size > 0) sets.push(knowledge);
+  if (background && knowledge.draft.formHashes.size > 0) {
+    sets.push(knowledge.draft);
+  }
+  return sets;
+}
 
 /**
  * The keyed hashes of every masked-value form in the texts (at most
@@ -190,13 +214,15 @@ function tier2Forms(
   texts: readonly string[],
   knowledge: NetKnowledge,
   ignore: ReadonlySet<string>,
+  background: boolean,
 ): string[] {
   const { matcher } = knowledge;
   const found = new Set<string>();
   if (!matcher) return [];
+  const sets = formSets(knowledge, background);
   for (const text of texts) {
     for (const compact of compactForms(text)) {
-      if (scanCompact(compact, knowledge, matcher, found, ignore)) {
+      if (scanCompact(compact, sets, matcher, found, ignore)) {
         return [...found];
       }
     }
@@ -210,20 +236,22 @@ function tier2Forms(
  */
 function scanCompact(
   compact: string,
-  knowledge: NetKnowledge,
+  sets: readonly FormSet[],
   matcher: FormMatcher,
   collect: Set<string> | null,
   ignore: ReadonlySet<string>,
 ): boolean {
-  for (const [length, values] of knowledge.rollingByLength) {
-    const found = matcher.rolling.scan(compact, length, values, (start) => {
-      const hash = matcher.hash(compact.slice(start, start + length));
-      if (!knowledge.formHashes.has(hash) || ignore.has(hash)) return false;
-      if (collect === null) return true;
-      collect.add(hash);
-      return collect.size >= MAX_BLOCKED_FORMS;
-    });
-    if (found) return true;
+  for (const set of sets) {
+    for (const [length, values] of set.rollingByLength) {
+      const found = matcher.rolling.scan(compact, length, values, (start) => {
+        const hash = matcher.hash(compact.slice(start, start + length));
+        if (!set.formHashes.has(hash) || ignore.has(hash)) return false;
+        if (collect === null) return true;
+        collect.add(hash);
+        return collect.size >= MAX_BLOCKED_FORMS;
+      });
+      if (found) return true;
+    }
   }
   return false;
 }
@@ -244,6 +272,12 @@ export function decideRequest(
   knowledge: NetKnowledge,
   /** True for the site's message requests (sends, edits, regenerations). */
   message = false,
+  /**
+   * True for the site's background writes (telemetry): they are also
+   * checked against the values detected in the tab's drafts, since most
+   * get no full check.
+   */
+  background = false,
 ): NetVerdict {
   if (texts.user && violatesTier1(texts.user, knowledge)) {
     const emails = tier1Emails(texts.user, knowledge, false);
@@ -256,11 +290,11 @@ export function decideRequest(
     return { block: true, tier: 1, emails: emails.size, forms: [...forms] };
   }
   const ignore = message ? knowledge.messageExempt : EMPTY;
-  if (violatesTier2(texts.all, knowledge, ignore)) {
+  if (violatesTier2(texts.all, knowledge, ignore, background)) {
     return {
       block: true,
       tier: 2,
-      forms: tier2Forms(texts.all, knowledge, ignore),
+      forms: tier2Forms(texts.all, knowledge, ignore, background),
     };
   }
   return ALLOW;

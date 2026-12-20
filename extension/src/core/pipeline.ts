@@ -782,9 +782,14 @@ export interface Pipeline {
   transform: (text: string) => Promise<string>;
   /**
    * The work a Send of this draft would do before storing anything: detect
-   * (cached by the analyzer) and look the values up (peek).
+   * (cached by the analyzer) and look the values up (peek). `found` gets
+   * the values a Send would mask (each once; memory only) as soon as they
+   * are known, before the lookups, which may fail.
    */
-  prepare: (text: string) => Promise<void>;
+  prepare: (
+    text: string,
+    found?: (items: readonly MaskItem[]) => void,
+  ) => Promise<void>;
 }
 
 /** Identifies one value for the vault: type, subtype and normal form. */
@@ -980,10 +985,14 @@ export function createPipeline(options: PipelineOptions): Pipeline {
     };
   };
 
-  const prepare = async (text: string): Promise<void> => {
+  const prepare = async (
+    text: string,
+    found?: (items: readonly MaskItem[]) => void,
+  ): Promise<void> => {
     const { items } = await collect(await detect(text));
-    if (items.size === 0) return;
     const values = [...items.values()];
+    found?.(values);
+    if (values.length === 0) return;
     // The word lists a Send of this draft needs, loaded ahead.
     await (await options.engine()).load(values);
     await options.peek?.(values);

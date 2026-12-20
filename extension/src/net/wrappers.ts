@@ -23,7 +23,14 @@ export interface NetWindow {
 export type AllowRequest = (
   request: DescribedRequest,
   transport: NetTransport,
-) => boolean | Promise<boolean>;
+) => AllowAnswer | Promise<AllowAnswer>;
+
+/**
+ * True sends the request as it is, false blocks it; a rewritten body (a
+ * chat rename whose title was masked, fetch only) sends the request with
+ * that body instead. Any other transport treats a rewrite as a block.
+ */
+export type AllowAnswer = boolean | { readonly body: string };
 
 /** The current value of a function property, captured before the page runs. */
 export function originalFunction<O extends object, K extends keyof O & string>(
@@ -137,6 +144,8 @@ export function wrapNetwork(
   probe?: NetProbe,
 ): GuardedProperty[] {
   const base = (): string => win.location.href;
+  // Captured before page scripts run, like the functions it guards.
+  const RequestCtor = Request;
   const installed: GuardedProperty[] = [];
   const install = (
     name: GuardedName,
@@ -179,13 +188,20 @@ export function wrapNetwork(
           ).toUpperCase(),
           body: await readFetchBody(input, init, codecs),
         };
-        if (!(await allow(request, 'fetch'))) {
-          throw new TypeError('Failed to fetch');
+        const answer = await allow(request, 'fetch');
+        if (answer === false) throw new TypeError('Failed to fetch');
+        if (answer === true) {
+          return Reflect.apply(impl, this ?? win, [
+            input,
+            init,
+          ]) as Promise<Response>;
         }
-        return Reflect.apply(impl, this ?? win, [
-          input,
-          init,
-        ]) as Promise<Response>;
+        // The same request with the checked, rewritten body.
+        const rewritten =
+          input instanceof Request
+            ? [new RequestCtor(input, { ...init, body: answer.body })]
+            : [input, { ...init, body: answer.body }];
+        return Reflect.apply(impl, this ?? win, rewritten) as Promise<Response>;
       },
   );
 
@@ -223,7 +239,7 @@ export function wrapNetwork(
     xhr: XMLHttpRequest,
     impl: Callable,
     body: unknown,
-    decision: Promise<boolean>,
+    decision: Promise<AllowAnswer>,
   ): void => {
     const generation = opened.get(xhr)?.generation;
     held.add(xhr);
@@ -248,10 +264,16 @@ export function wrapNetwork(
         failXhr(xhr);
       }
     };
-    decision.then(release, () => {
-      // A check that failed blocks (fail closed).
-      release(false);
-    });
+    decision.then(
+      // Only a plain yes sends an XHR (a rewrite is for fetch).
+      (answer) => {
+        release(answer === true);
+      },
+      () => {
+        // A check that failed blocks (fail closed).
+        release(false);
+      },
+    );
   };
   install(
     'xhr-open',
@@ -301,7 +323,12 @@ export function wrapNetwork(
         if (decision === true) {
           return Reflect.apply(impl, this, [body]) as unknown;
         }
-        if (decision === false || request.synchronous === true) {
+        // A rewritten body is for fetch only: an XHR is blocked instead.
+        if (
+          decision === false ||
+          request.synchronous === true ||
+          'body' in decision
+        ) {
           failXhr(this);
           return undefined;
         }

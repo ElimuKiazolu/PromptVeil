@@ -30,6 +30,8 @@ export const INDEX = {
   mappingsBySurrogate: 'by_surrogate',
   /** Version 3: a real value's mappings across the site's conversations. */
   mappingsBySiteHash: 'by_siteHash',
+  /** Version 4: site records by stand-in text (name parts in titles). */
+  siteStandInsBySurrogate: 'by_surrogate',
   logByTimestamp: 'by_timestamp',
   logBySite: 'by_site',
   customTermsByList: 'by_list',
@@ -127,8 +129,23 @@ function createVersion3({ db, transaction }: MigrationContext): void {
   setSchemaVersion(transaction, 3);
 }
 
+/**
+ * Version 4 (P8.4 part B, owner decision 1a): an index of site records by
+ * their stand-in text, so a single name part the site generated into a
+ * chat title ("Recalling details about Kai") is found by its stand-in part
+ * and restored while that part's record is active (one person on the
+ * site). Records hold stand-in text only; the index adds no data.
+ */
+function createVersion4({ transaction }: MigrationContext): void {
+  transaction
+    .objectStore(STORE.siteStandIns)
+    .createIndex(INDEX.siteStandInsBySurrogate, 'surrogate');
+  setSchemaVersion(transaction, 4);
+}
+
 export const MIGRATIONS: readonly Migration[] = [
   createVersion1,
   createVersion2,
   createVersion3,
+  createVersion4,
 ];

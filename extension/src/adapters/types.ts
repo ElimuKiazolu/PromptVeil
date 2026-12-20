@@ -59,6 +59,26 @@ export interface SiteAdapter {
   cardEditorFor?(target: EventTarget | null): HTMLElement | null;
   /** A card editor's text, paragraphs separated by blank lines. */
   readCardText?(editor: HTMLElement): string;
+  /**
+   * Where the site shows chat titles it generated or the user gave
+   * (sidebar rows, the chat header), for restoring them (P8.4).
+   */
+  readonly titleSurfaces?: TitleSurfaces;
+}
+
+/**
+ * Chat titles on screen: elements whose text is a title, and attributes
+ * that repeat it (tooltips, accessible names). Display only: nothing the
+ * site reads back (links, IDs, keys) is ever listed.
+ */
+export interface TitleSurfaces {
+  /** Elements whose whole text is a chat title. */
+  readonly text: readonly string[];
+  /** Elements and the attribute on them that holds a title. */
+  readonly attributes: readonly {
+    readonly selector: string;
+    readonly attribute: 'aria-label' | 'title' | 'data-tip';
+  }[];
 }
 
 /** A site surface whose writes carry text the user typed. */
@@ -144,6 +164,22 @@ export interface SiteNetRules {
   readonly skip: readonly NetSkip[];
   /** The site's own background writes (no notice when blocked). */
   readonly background: readonly NetBackground[];
+  /** Chat renames whose title is masked instead of blocked (P8.4). */
+  readonly renames?: readonly NetRename[];
+}
+
+/**
+ * A chat rename the net may rewrite (owner, P8.4): the request is pinned
+ * exactly (method, path, a JSON body that is one object with one string
+ * field). The title is masked into the renamed chat and the body sent
+ * with the stand-ins; any other shape is checked and blocked as before.
+ */
+export interface NetRename {
+  readonly method: string;
+  /** The renamed conversation's ID from the path, or null: no match. */
+  conversationId(url: URL): string | null;
+  /** The body's only key, holding the new title. */
+  readonly field: string;
 }
 
 export type AdapterErrorCode =

@@ -5,6 +5,7 @@ import { openVaultDb, requestResult } from '@/src/core/vault/db.ts';
 import { ensureKeys } from '@/src/core/vault/keys.ts';
 import {
   createConversation,
+  findForeignStandIns,
   insertMapping,
   loadConversation,
   type RealValue,
@@ -252,7 +253,7 @@ describe('the version 3 backfill', () => {
     vault.close();
 
     const db = await openVaultDb({ idb: factory, now: () => 2 });
-    expect(db.version).toBe(3);
+    expect(db.version).toBe(MIGRATIONS.length);
     const mappings = (await dumpAll(db)).get(STORE.mappings) ?? [];
     expect(mappings).toHaveLength(2);
     expect(
@@ -293,5 +294,88 @@ describe('the version 3 backfill', () => {
       filled: 0,
       failed: 0,
     });
+  });
+});
+
+describe('name parts by stand-in (schema version 4)', () => {
+  it('finds a stand-in first name by its site record and gives the real part', async () => {
+    const context = await readyContext();
+    await store(context, CLAUDE_A, PRIYA, 'Aliza Hunt');
+    const found = await findForeignStandIns(context, 'claude', CLAUDE_B, [
+      'Aliza',
+      'Hunt',
+      'Aliza Hunt',
+    ]);
+    expect(found.results).toEqual([
+      expect.objectContaining({
+        status: 'match',
+        type: 'PERSON',
+        surrogate: 'Aliza',
+        real: 'Priya',
+        part: true,
+      }),
+      expect.objectContaining({
+        status: 'match',
+        surrogate: 'Hunt',
+        real: 'Venkataraman',
+        part: true,
+      }),
+      expect.objectContaining({
+        status: 'match',
+        surrogate: 'Aliza Hunt',
+        real: 'Priya Venkataraman',
+        part: false,
+      }),
+    ]);
+  });
+
+  it('never resolves a part on another site, or an ambiguous part', async () => {
+    const context = await readyContext();
+    await store(context, CLAUDE_A, PRIYA, 'Aliza Hunt');
+    const elsewhere = await findForeignStandIns(context, 'chatgpt', CHATGPT_A, [
+      'Aliza',
+    ]);
+    expect(elsewhere.results).toEqual([{ status: 'none' }]);
+    // "priya" now stands for two stand-in parts: ambiguous for good (its
+    // record keeps the first stand-in part; the second was never recorded).
+    await store(context, CLAUDE_B, PRIYA_SHAH, 'Mona Reyes');
+    const found = await findForeignStandIns(context, 'claude', CLAUDE_B, [
+      'Aliza',
+      'Mona',
+      'Reyes',
+    ]);
+    expect(found.results).toEqual([
+      { status: 'ambiguous' },
+      { status: 'none' },
+      expect.objectContaining({ status: 'match', real: 'Shah', part: true }),
+    ]);
+  });
+
+  it('looks only at single capitalised words, and finds nothing unknown', async () => {
+    const context = await readyContext();
+    await store(context, CLAUDE_A, PRIYA, 'Aliza Hunt');
+    const found = await findForeignStandIns(context, 'claude', CLAUDE_B, [
+      'aliza',
+      'Zebedee',
+    ]);
+    expect(found.results).toEqual([{ status: 'none' }, { status: 'none' }]);
+  });
+
+  it('upgrades a version 3 database with its records to version 4', async () => {
+    const factory = new IDBFactory();
+    const v3 = await openVaultDb({
+      idb: factory,
+      now: () => 1,
+      migrations: MIGRATIONS.slice(0, 3),
+    });
+    expect(v3.version).toBe(3);
+    v3.close();
+    const db = await openVaultDb({ idb: factory, now: () => 2 });
+    expect(db.version).toBe(4);
+    const tx = db.transaction(STORE.siteStandIns, 'readonly');
+    expect([...tx.objectStore(STORE.siteStandIns).indexNames]).toContain(
+      'by_surrogate',
+    );
+    db.close();
   });
 });

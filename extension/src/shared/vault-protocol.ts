@@ -175,6 +175,8 @@ export type LookupResult =
       type: EntityType;
       subtype: EntitySubtype | null;
       variants: string[];
+      /** A single name part (the person's real part); see the vault. */
+      part: boolean;
     }
   | { status: 'ambiguous' }
   | { status: 'none' };
@@ -457,7 +459,8 @@ function isLookupResult(value: unknown): value is LookupResult {
     typeof value.normalised === 'string' &&
     isEntityType(value.type) &&
     (value.subtype === null || isEntitySubtype(value.subtype)) &&
-    isVariants(value.variants)
+    isVariants(value.variants) &&
+    typeof value.part === 'boolean'
   );
 }
 

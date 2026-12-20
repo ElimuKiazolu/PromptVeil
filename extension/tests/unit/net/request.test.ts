@@ -232,7 +232,7 @@ describe('user text of first-party writes', () => {
 
   it('takes form bodies, plain text bodies and query values', () => {
     const url = new URL(
-      'https://chatgpt.com/ces/v1/t?note=call%20me%20later&id=7',
+      'https://chatgpt.com/backend-api/t?note=call%20me%20later&id=7',
     );
     const form: BodyContent = {
       texts: ['a=b%20c', 'a', 'b c'],

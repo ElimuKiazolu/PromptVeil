@@ -19,6 +19,7 @@ import {
   parseVerifyRequest,
   type NetAddition,
   type NetCategory,
+  type NetDraft,
   type NetReport,
 } from '@/src/shared/net-protocol.ts';
 
@@ -38,15 +39,22 @@ export interface VerifierResult {
    * channel key), so a notice can tell whether the user typed them.
    */
   readonly hashes: readonly string[];
+  /**
+   * A rename's title with its values masked into the renamed chat; the
+   * net sends it instead of the typed title (block must be false).
+   */
+  readonly title?: string;
 }
 
 /**
  * Decides whether the user's text in a first-party write may be sent. A
- * rejection blocks it.
+ * rejection blocks it. `rename`: the write is a chat rename of that
+ * conversation (the site's ID); the verifier may mask its title.
  */
 export type MessageVerifier = (
   texts: readonly string[],
   category: NetCategory,
+  rename?: string,
 ) => Promise<VerifierResult>;
 
 /**
@@ -124,6 +132,11 @@ export interface NetBridge {
    */
   sync(mappings: readonly StandInMapping[]): void;
   /**
+   * Like sync, for values of another conversation (a renamed chat that is
+   * not the one shown): the net learns them, the current chat's list stays.
+   */
+  learn(mappings: readonly StandInMapping[]): void;
+  /**
    * Tells the net not to check these mappings' forms on message requests
    * (public names masked in one chat because of their context; the message
    * check decides them per conversation). Every other request still checks
@@ -137,6 +150,14 @@ export interface NetBridge {
    * the net knows it before the send's request.
    */
   expectPrompt(text: string): void;
+  /**
+   * The net forms (src/core/net/forms.ts) of the values detected in the
+   * tab's drafts now, replacing the previous set: the net stops background
+   * writes (telemetry) that carry them. Forms of values already masked are
+   * left out (the masked set covers them everywhere); an empty list clears
+   * the set.
+   */
+  setDraft(forms: readonly string[]): void;
   /**
    * True when a keyed form hash belongs to a value of the conversation shown
    * now (the last mappings synced), false for one masked in another chat of
@@ -187,9 +208,82 @@ export function startNetBridge(doc: Document = document): NetBridge {
   let currentHashes = new Set<string>();
   const exempted = new Set<string>();
   const prompts = new Set<string>();
+  /** Hashes of every form given to the net as a masked value. */
+  const maskedForms = new Set<string>();
+  /** The draft forms as last set, keyed (masked ones included). */
+  let draftForms = new Map<string, { length: number; roll: number }>();
+  /** The draft hashes the net holds now. */
+  let sentDraft = new Set<string>();
+
+  /** Sends the draft set without the values masked since. */
+  const sendDraft = (): void => {
+    const draft: NetDraft = { forms: [] };
+    const hashes = new Set<string>();
+    for (const [formHash, form] of draftForms) {
+      if (maskedForms.has(formHash)) continue;
+      hashes.add(formHash);
+      draft.forms.push({ ...form, hash: formHash });
+    }
+    if (
+      hashes.size === sentDraft.size &&
+      [...hashes].every((formHash) => sentDraft.has(formHash))
+    ) {
+      return;
+    }
+    sentDraft = hashes;
+    doc.dispatchEvent(
+      new CustomEvent(netChannelEvent(key, 'draft'), {
+        detail: JSON.stringify(draft),
+      }),
+    );
+    devlog('net.draft', { count: hashes.size });
+  };
   const verdictListeners: VerdictListener[] = [];
   const reportListeners: ((report: NetReport) => void)[] = [];
 
+  /** Gives the net the forms (and email stand-ins) it has not seen yet. */
+  const add = (mappings: readonly StandInMapping[]): void => {
+    const addition: NetAddition = {
+      forms: [],
+      standIns: [],
+      messageExempt: [],
+      prompts: [],
+    };
+    for (const mapping of mappings) {
+      if (synced.has(mapping.standIn)) continue;
+      synced.add(mapping.standIn);
+      for (const form of formsOf(mapping)) {
+        const formHash = hash(form);
+        if (mapping.entity !== undefined) {
+          ownerByHash.set(formHash, {
+            type: mapping.entity,
+            standIn: mapping.standIn,
+          });
+        }
+        maskedForms.add(formHash);
+        addition.forms.push({
+          length: form.length,
+          roll: rolling.of(form),
+          hash: formHash,
+        });
+      }
+      // Tier 1's email check lets the email stand-ins through.
+      if (mapping.boundary === 'email') {
+        addition.standIns.push(normaliseValue('email', mapping.standIn));
+      }
+    }
+    if (addition.forms.length === 0 && addition.standIns.length === 0) {
+      return;
+    }
+    doc.dispatchEvent(
+      new CustomEvent(netChannelEvent(key, 'add'), {
+        detail: JSON.stringify(addition),
+      }),
+    );
+    devlog('net.synced', { count: addition.forms.length });
+    // A draft value masked now is covered by the masked set.
+    if (addition.forms.some((form) => sentDraft.has(form.hash))) sendDraft();
+  };
   const bridge: NetBridge = {
     isReady: () => ready,
     onReady(callback) {
@@ -198,49 +292,17 @@ export function startNetBridge(doc: Document = document): NetBridge {
     },
     sync(mappings) {
       if (!ready) return;
-      const addition: NetAddition = {
-        forms: [],
-        standIns: [],
-        messageExempt: [],
-        prompts: [],
-      };
       // Sync always receives the conversation's whole mapping list.
       currentHashes = new Set(
         mappings.flatMap((mapping) =>
           formsOf(mapping).map((form) => hash(form)),
         ),
       );
-      for (const mapping of mappings) {
-        if (synced.has(mapping.standIn)) continue;
-        synced.add(mapping.standIn);
-        for (const form of formsOf(mapping)) {
-          const formHash = hash(form);
-          if (mapping.entity !== undefined) {
-            ownerByHash.set(formHash, {
-              type: mapping.entity,
-              standIn: mapping.standIn,
-            });
-          }
-          addition.forms.push({
-            length: form.length,
-            roll: rolling.of(form),
-            hash: formHash,
-          });
-        }
-        // Tier 1's email check lets the email stand-ins through.
-        if (mapping.boundary === 'email') {
-          addition.standIns.push(normaliseValue('email', mapping.standIn));
-        }
-      }
-      if (addition.forms.length === 0 && addition.standIns.length === 0) {
-        return;
-      }
-      doc.dispatchEvent(
-        new CustomEvent(netChannelEvent(key, 'add'), {
-          detail: JSON.stringify(addition),
-        }),
-      );
-      devlog('net.synced', { count: addition.forms.length });
+      add(mappings);
+    },
+    learn(mappings) {
+      if (!ready) return;
+      add(mappings);
     },
     exemptFromMessages(mappings) {
       if (!ready) return;
@@ -278,6 +340,16 @@ export function startNetBridge(doc: Document = document): NetBridge {
         }),
       );
     },
+    setDraft(forms) {
+      if (!ready) return;
+      draftForms = new Map(
+        forms.map((form) => [
+          hash(form),
+          { length: form.length, roll: rolling.of(form) },
+        ]),
+      );
+      sendDraft();
+    },
     isCurrentForm: (formHash) => currentHashes.has(formHash),
     setVerifier(next) {
       verifier = next;
@@ -303,6 +375,9 @@ export function startNetBridge(doc: Document = document): NetBridge {
           id,
           block: result.block,
           possible: result.possible,
+          ...(result.title === undefined || result.block
+            ? {}
+            : { title: result.title }),
         }),
       }),
     );
@@ -365,7 +440,7 @@ export function startNetBridge(doc: Document = document): NetBridge {
         }),
       );
     }, VERIFY_HEARTBEAT_MS);
-    current(request.texts, request.category)
+    current(request.texts, request.category, request.rename)
       .then(
         (result) => {
           answer(request.id, result);

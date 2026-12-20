@@ -64,6 +64,7 @@ function knowledge(
     rollingByLength,
     formHashes,
     messageExempt: new Set<string>(),
+    draft: { rollingByLength: new Map(), formHashes: new Set<string>() },
     matcher,
   };
 }
@@ -239,6 +240,27 @@ describe('tier 2: known real values anywhere', () => {
 });
 
 describe('decideRequest', () => {
+  it('checks the draft values on background writes only (P8.4)', () => {
+    const k = knowledge();
+    const drafted = knowledge(['dana@example.com']);
+    const withDraft: NetKnowledge = {
+      ...k,
+      draft: {
+        rollingByLength: drafted.rollingByLength,
+        formHashes: drafted.formHashes,
+      },
+    };
+    const texts = { all: ['note: DANA@example.com'], user: null };
+    expect(decideRequest(texts, withDraft)).toEqual({ block: false });
+    expect(decideRequest(texts, withDraft, true)).toEqual({ block: false });
+    expect(decideRequest(texts, withDraft, false, true)).toEqual({
+      block: true,
+      tier: 2,
+      forms: [...drafted.formHashes],
+    });
+    expect(decideRequest(texts, k, false, true)).toEqual({ block: false });
+  });
+
   it('applies tier 1 only to the user text of first-party writes', () => {
     const k = knowledge();
     expect(decideRequest({ all: ['dana@example.com'], user: null }, k)).toEqual(
@@ -480,6 +502,8 @@ describe('background writes (P6.5 live evidence)', () => {
   it('classifies Statsig, telemetry intake and sentinel as background', () => {
     for (const path of [
       '/ces/v1/rgstr?k=client-key&gz=1',
+      '/ces/v1/telemetry/intake',
+      '/ces/statsc/flush',
       '/v1/telemetry/intake',
       '/backend-api/sentinel/chat-requirements/finalize',
       '/backend-api/sentinel/chat-requirements',
@@ -488,12 +512,10 @@ describe('background writes (P6.5 live evidence)', () => {
     }
   });
 
-  it('still reads their user text, so they are checked and blocked as before', () => {
+  it('still reads the user text of telemetry intake and sentinel writes', () => {
     const write = describeWriteOf(
-      '/ces/v1/rgstr',
-      JSON.stringify({
-        events: [{ metadata: { text: 'mail dana@example.com' } }],
-      }),
+      '/backend-api/sentinel/chat-requirements',
+      JSON.stringify({ note: 'mail dana@example.com' }),
     );
     expect(write?.user).toContain('mail dana@example.com');
     expect(
@@ -501,10 +523,27 @@ describe('background writes (P6.5 live evidence)', () => {
     ).toBe(true);
   });
 
+  it('checks /ces/ telemetry with tier 2 only (owner, P8.4)', () => {
+    for (const path of [
+      '/ces/v1/rgstr',
+      '/ces/v1/telemetry/intake',
+      '/ces/statsc/flush',
+    ]) {
+      const write = describeWriteOf(
+        path,
+        JSON.stringify({
+          events: [{ metadata: { text: 'mail dana@example.com' } }],
+        }),
+      );
+      expect(write?.surface).toBe('background');
+      expect(write?.skipped).toBe(true);
+    }
+  });
+
   it('keeps other first-party writes as unknown writes', () => {
     for (const path of [
       '/backend-api/conversation/abc',
-      '/ces/v1/rgstr-other',
+      '/cesx/v1/rgstr',
       '/backend-api/sentinelx',
     ]) {
       expect(describeWriteOf(path, '{"title":"x"}')?.surface).toBe('write');

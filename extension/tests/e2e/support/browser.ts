@@ -138,13 +138,22 @@ export interface LogLine {
   readonly source: 'page' | 'worker';
   readonly text: string;
   readonly at: number;
+  /** The check running when the line was logged ('' before the first). */
+  readonly check: string;
 }
 
 export class LogBook {
   readonly lines: LogLine[] = [];
+  /** The check running now; each line is filed under it. */
+  current = '';
 
   add(source: LogLine['source'], text: string): void {
-    this.lines.push({ source, text, at: Date.now() });
+    this.lines.push({ source, text, at: Date.now(), check: this.current });
+  }
+
+  /** Every line logged while `check` ran. */
+  ofCheck(check: string): LogLine[] {
+    return this.lines.filter((line) => line.check === check);
   }
 
   /** A position to read from later (`since`). */
@@ -362,13 +371,23 @@ export class Tab {
     await this.page.keyboard.type(text);
   }
 
-  /** Renames the chat with the copy's sidebar control; 'saved' or 'failed'. */
-  async rename(title: string): Promise<string> {
+  /**
+   * Renames the chat with the copy's sidebar control; 'saved' or 'failed'.
+   * `shape: 'unpinned'` sends the body with an extra field, a shape the
+   * net does not rewrite (P8.4), so personal data in it is blocked.
+   */
+  async rename(
+    title: string,
+    { shape = 'site' }: { shape?: 'site' | 'unpinned' } = {},
+  ): Promise<string> {
     await this.front();
     const count = (): Promise<number> =>
       this.page.evaluate(
         () => (Reflect.get(window, '__pv') as PageApi).renames.length,
       );
+    await this.page.evaluate((next) => {
+      (Reflect.get(window, '__pv') as PageApi).renameShape = next;
+    }, shape);
     const before = await count();
     await this.page.click('#rename-input', { count: 3 });
     await this.page.keyboard.type(title);
@@ -454,6 +473,16 @@ export interface Harness {
   stopWorker(): Promise<void>;
   /** Reloads the extension in place (open tabs keep the old instance). */
   reloadExtension(): Promise<void>;
+  /**
+   * Stress mode: pages and offscreen documents given CPU throttling, and
+   * targets where it could not be applied (their URLs' kinds only).
+   */
+  throttling(): {
+    readonly applied: number;
+    /** Extension documents among them (file names). */
+    readonly documents: readonly string[];
+    readonly failed: readonly string[];
+  };
   close(): Promise<void>;
 }
 
@@ -462,6 +491,13 @@ export interface LaunchOptions {
   readonly userDataDir?: string;
   /** Collects the console lines here (e.g. the main harness's log book). */
   readonly logs?: LogBook;
+  /**
+   * Stress mode: CPU throttling rate (DevTools
+   * Emulation.setCPUThrottlingRate) for every tab and the extension's
+   * offscreen documents (the NER model's), so the target laptop's timing is
+   * approached; 1 or absent for none.
+   */
+  readonly cpuThrottle?: number;
 }
 
 export async function launch(
@@ -511,9 +547,89 @@ export async function launch(
       logs.add('worker', message.text());
     });
   };
+  const throttle = options.cpuThrottle ?? 1;
+  const throttled = {
+    applied: 0,
+    documents: [] as string[],
+    failed: [] as string[],
+  };
+  /**
+   * Tabs and extension documents (the offscreen NER document). Workers
+   * cannot be throttled (DevTools refuses it), so the NER worker's
+   * inference runs at full speed; a session on it is never opened.
+   */
+  const isThrottled = (target: Target): boolean =>
+    target.type() === TargetType.PAGE ||
+    ((target.type() === TargetType.OTHER ||
+      target.type() === TargetType.BACKGROUND_PAGE) &&
+      target.url().startsWith('chrome-extension://') &&
+      new URL(target.url()).pathname.endsWith('.html'));
+  const slowDown = async (target: Target): Promise<void> => {
+    if (throttle <= 1 || !isThrottled(target)) return;
+    try {
+      const session = await target.createCDPSession();
+      await session.send('Emulation.setCPUThrottlingRate', { rate: throttle });
+      throttled.applied += 1;
+      if (target.url().startsWith('chrome-extension://')) {
+        throttled.documents.push(new URL(target.url()).pathname);
+      }
+    } catch (error) {
+      // Recorded and reported by the run: the stress result names it.
+      const kind = target.url().split('/').at(-1) ?? target.type();
+      throttled.failed.push(
+        `${kind}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  };
   browser.on('targetcreated', (target: Target) => {
     void attach(target);
+    void slowDown(target);
   });
+  // Offscreen documents (the NER model's) are not reported as targets to
+  // the driver; in stress mode they are found through DevTools directly.
+  const offscreenSeen = new Set<string>();
+  // One browser session for the run: the throttled documents' sessions hang
+  // off it, and DevTools drops their throttling when it closes.
+  const browserSession =
+    throttle > 1 ? await browser.target().createCDPSession() : null;
+  const findOffscreen = async (): Promise<void> => {
+    const session = browserSession;
+    if (session === null) return;
+    const { targetInfos } = await session.send('Target.getTargets');
+    for (const info of targetInfos) {
+      if (
+        offscreenSeen.has(info.targetId) ||
+        !info.url.startsWith('chrome-extension://') ||
+        !new URL(info.url).pathname.endsWith('.html') ||
+        info.type === 'page'
+      ) {
+        continue;
+      }
+      offscreenSeen.add(info.targetId);
+      const { sessionId } = await session.send('Target.attachToTarget', {
+        targetId: info.targetId,
+        flatten: true,
+      });
+      const child = session.connection()?.session(sessionId);
+      if (!child) {
+        throttled.failed.push(`${info.url}: no session`);
+        continue;
+      }
+      await child.send('Emulation.setCPUThrottlingRate', { rate: throttle });
+      throttled.applied += 1;
+      throttled.documents.push(new URL(info.url).pathname);
+    }
+  };
+  const offscreenTimer =
+    throttle > 1
+      ? setInterval(() => {
+          findOffscreen().catch((error: unknown) => {
+            throttled.failed.push(
+              `offscreen: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          });
+        }, 500)
+      : null;
   browser.on('targetdestroyed', (target: Target) => {
     workers.delete(target);
   });
@@ -617,12 +733,16 @@ export async function launch(
         await session.detach();
       }
     },
+    throttling: () => throttled,
     async reloadExtension() {
       const id = await browser.installExtension(extensionDir);
       if (id !== extensionId) throw new Error('extension id changed on reload');
       await waitFor(() => [...workers.values()][0], 20_000, 'new worker');
     },
-    close: () => browser.close(),
+    close: () => {
+      if (offscreenTimer !== null) clearInterval(offscreenTimer);
+      return browser.close();
+    },
   };
   return harness;
 }

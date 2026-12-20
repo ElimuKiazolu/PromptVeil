@@ -50,8 +50,20 @@ export const PUBLISHED = {
 /** AWS access key ID shape with a made-up body, built from parts. */
 export const AWS_STYLE_KEY = ['AKIA', 'Q7ZXMB2T', 'LP9WE4RJ'].join('');
 
+/**
+ * The harness round (stress repeats): from round 1 on, every generated value
+ * differs from the earlier rounds', so a repeated check masks new values.
+ */
+let round = 0;
+
+export function setRound(next: number): void {
+  round = next;
+}
+
 const sha256 = (label: string): Buffer =>
-  createHash('sha256').update(label).digest();
+  createHash('sha256')
+    .update(round === 0 ? label : `${label} round ${round.toString()}`)
+    .digest();
 
 /** Deterministic digits for a label (in memory only). */
 function digits(label: string, count: number): string {

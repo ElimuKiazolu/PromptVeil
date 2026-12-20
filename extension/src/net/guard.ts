@@ -11,6 +11,7 @@ import { isSpikeStandIn } from '@/src/core/spike-standin.ts';
 import type {
   NetBlockCause,
   NetCategory,
+  NetForm,
   NetTransport,
   NetWriteCheck,
   NetWriteResult,
@@ -21,6 +22,7 @@ import {
   loggedPath,
   requestTexts,
   type DescribedRequest,
+  type PromptKnowledge,
   type WriteDescription,
 } from './request.ts';
 import {
@@ -29,7 +31,13 @@ import {
   type ProbeWindow,
   type RedefineWatch,
 } from './redefined.ts';
-import { originalFunction, wrapNetwork, type NetWindow } from './wrappers.ts';
+import { renameRequest, renamedBody, type RenameRequest } from './rename.ts';
+import {
+  originalFunction,
+  wrapNetwork,
+  type AllowAnswer,
+  type NetWindow,
+} from './wrappers.ts';
 
 /**
  * Longest wait without a heartbeat from the isolated side while it checks a
@@ -56,6 +64,21 @@ function bodyKind(body: BodyContent, write: WriteDescription): string {
   return parts.length === 0 ? 'none' : parts.join('-');
 }
 
+/** Adds one keyed form to a form set. */
+function addForm(
+  rollingByLength: Map<number, Set<number>>,
+  formHashes: Set<string>,
+  form: NetForm,
+): void {
+  let values = rollingByLength.get(form.length);
+  if (values === undefined) {
+    values = new Set();
+    rollingByLength.set(form.length, values);
+  }
+  values.add(form.roll);
+  formHashes.add(form.hash);
+}
+
 /**
  * Body reasons that block a first-party write: text that could not be read
  * (too large, or behind a gzip header that does not decompress) may carry
@@ -75,7 +98,9 @@ const UNREADABLE = new Set(['too-large', 'corrupt']);
  * transports); for fetch, which can wait, the isolated side then runs the
  * full detector on it, and no verdict in time blocks the request. Tier 2
  * (every request, any destination): any value the user has masked in this
- * tab, in any common writing, blocks the request.
+ * tab, in any common writing, blocks the request. The site's background
+ * writes (telemetry) are also stopped by the values detected in the tab's
+ * drafts, typed but not sent yet.
  */
 export function installNetGuard(
   win: NetWindow &
@@ -88,6 +113,14 @@ export function installNetGuard(
   const rollingByLength = new Map<number, Set<number>>();
   const formHashes = new Set<string>();
   const messageExempt = new Set<string>();
+  /**
+   * Forms of the values in the tab's drafts (typed, not masked or sent),
+   * replaced as a whole on each update; background writes only.
+   */
+  const draft: {
+    rollingByLength: Map<number, Set<number>>;
+    formHashes: Set<string>;
+  } = { rollingByLength: new Map(), formHashes: new Set() };
   /** Keyed hashes of texts the tab sent (prompt-field.ts). */
   const promptHashes = new Set<string>();
   /** The hash of the text the tab sent last. */
@@ -105,6 +138,7 @@ export function installNetGuard(
     rollingByLength,
     formHashes,
     messageExempt,
+    draft,
     get matcher() {
       return matcher;
     },
@@ -119,13 +153,7 @@ export function installNetGuard(
     },
     onAdd(addition) {
       for (const form of addition.forms) {
-        let values = rollingByLength.get(form.length);
-        if (values === undefined) {
-          values = new Set();
-          rollingByLength.set(form.length, values);
-        }
-        values.add(form.roll);
-        formHashes.add(form.hash);
+        addForm(rollingByLength, formHashes, form);
       }
       for (const s of addition.standIns) {
         standIns.add(normaliseValue('email', s));
@@ -138,6 +166,13 @@ export function installNetGuard(
       // Confirms delivery, so a live test can tell whether tier 2 is armed.
       if (import.meta.env.DEV) {
         channel.report({ event: 'net.added', count: formHashes.size });
+      }
+    },
+    onDraft(update) {
+      draft.rollingByLength.clear();
+      draft.formHashes.clear();
+      for (const form of update.forms) {
+        addForm(draft.rollingByLength, draft.formHashes, form);
       }
     },
     setTimer(handler, ms) {
@@ -221,6 +256,80 @@ export function installNetGuard(
     return true;
   };
 
+  /** What the net knows of the texts the tab sent (prompt-field.ts). */
+  const promptKnowledge = (): PromptKnowledge => {
+    const keyOf = (text: string): string | null =>
+      matcher === null ? null : matcher.hash(promptKey(text));
+    return {
+      isPrompt: (text) => {
+        const hash = keyOf(text);
+        return hash !== null && promptHashes.has(hash);
+      },
+      isLatest: (text) =>
+        latestPromptHash !== null && keyOf(text) === latestPromptHash,
+      learned: learnedPromptPath,
+    };
+  };
+
+  /**
+   * A chat rename the site's rules pin exactly (rename.ts): the isolated
+   * side checks the title and, when it holds values to mask, masks them into
+   * the renamed chat and answers with the stand-in title. The request goes
+   * with that title once the synchronous checks pass on the new body; any
+   * failure or a block from either side blocks it.
+   */
+  const renameWrite = async (
+    request: DescribedRequest,
+    write: WriteDescription,
+    transport: NetTransport,
+    rename: RenameRequest,
+  ): Promise<AllowAnswer> => {
+    const started = now.call(win.performance);
+    const outcome = await channel.verify(
+      [rename.title],
+      write.surface,
+      { stallMs: VERIFY_TIMEOUT_MS, maxMs: VERIFY_MAX_MS },
+      rename.conversation,
+    );
+    const ms = now.call(win.performance) - started;
+    channel.report({ event: 'net.verified', ms, block: outcome.block });
+    if (outcome.block) {
+      logWrite(request, write, transport, 'full', 'block');
+      return blocked(1, write.surface, transport, 'verified');
+    }
+    const body =
+      outcome.title === undefined ? null : renamedBody(rename, outcome.title);
+    const sent: DescribedRequest =
+      body === null
+        ? request
+        : { ...request, body: { ...request.body, texts: [body] } };
+    const texts = requestTexts(sent, rules, promptKnowledge());
+    const verdict = decideRequest(
+      { all: texts.all, user: texts.write?.user ?? null },
+      knowledge,
+      false,
+    );
+    if (verdict.block) {
+      logWrite(request, write, transport, 'full', 'block');
+      return verdict.tier === 1
+        ? blocked(1, write.surface, transport, 'email', {
+            emails: verdict.emails,
+            forms: verdict.forms,
+          })
+        : blocked(2, write.surface, transport, 'masked', {
+            forms: verdict.forms,
+          });
+    }
+    logWrite(
+      request,
+      write,
+      transport,
+      'full',
+      body !== null ? 'masked' : outcome.possible > 0 ? 'possible' : 'pass',
+    );
+    return body === null ? true : { body };
+  };
+
   // Development builds: the diagnostic that reports guarded properties the
   // page changed (absent from production).
   const probe = import.meta.env.DEV ? createNetProbe() : undefined;
@@ -232,17 +341,7 @@ export function installNetGuard(
     (request: DescribedRequest, transport) => {
       let category: NetCategory = 'other';
       try {
-        const keyOf = (text: string): string | null =>
-          matcher === null ? null : matcher.hash(promptKey(text));
-        const texts = requestTexts(request, rules, {
-          isPrompt: (text) => {
-            const hash = keyOf(text);
-            return hash !== null && promptHashes.has(hash);
-          },
-          isLatest: (text) =>
-            latestPromptHash !== null && keyOf(text) === latestPromptHash,
-          learned: learnedPromptPath,
-        });
+        const texts = requestTexts(request, rules, promptKnowledge());
         const { write } = texts;
         category = write?.surface ?? 'other';
         const promptField = write?.promptField ?? null;
@@ -302,6 +401,15 @@ export function installNetGuard(
             return blocked(1, category, transport, 'unreadable');
           }
         }
+        // A chat rename pinned by the site's rules (fetch, which can wait):
+        // masked instead of blocked (P8.4). Any other shape goes on below.
+        const rename =
+          transport === 'fetch' && write !== null && !write.skipped
+            ? renameRequest(request, rules)
+            : null;
+        if (rename !== null && write !== null) {
+          return renameWrite(request, write, transport, rename);
+        }
         const verdict = decideRequest(
           {
             all: texts.all,
@@ -309,6 +417,7 @@ export function installNetGuard(
           },
           knowledge,
           category === 'message',
+          category === 'background',
         );
         if (verdict.block) {
           if (write !== null)

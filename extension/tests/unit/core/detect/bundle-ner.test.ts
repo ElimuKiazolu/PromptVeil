@@ -86,6 +86,39 @@ const summary = (
 ) => found.map((d) => `${d.type}${d.kept ? ':kept' : ''}:${d.value}`);
 
 describe('detection runtime with NER', () => {
+  it('gives the rule findings of a draft without waiting for the model (P8.4)', async () => {
+    const ner = fakeNer();
+    const stalled: NerAccess = {
+      ...ner.access,
+      batch: () => new Promise(() => undefined),
+    };
+    const runtime = createDetection(
+      {
+        ...CONFIG,
+        entityTypes: new Set<EntityType>([...CONFIG.entityTypes, 'PHONE']),
+      },
+      immediate,
+      diskWords,
+      stalled,
+    );
+    const text = 'Dana Whitfield (dana@example.com) on 07400 123456.';
+    expect(summary(await runtime.rules(text))).toEqual([
+      'EMAIL:dana@example.com',
+      'PHONE:07400 123456',
+    ]);
+    // The full analysis is the one that waits for the model.
+    const full = runtime.analyse(text);
+    const settled = await Promise.race([
+      full.then(() => 'done'),
+      new Promise((resolve) =>
+        setTimeout(() => {
+          resolve('waiting');
+        }, 50),
+      ),
+    ]);
+    expect(settled).toBe('waiting');
+  });
+
   it('merges rules, names, organisations and addresses', async () => {
     const ner = fakeNer();
     const runtime = createDetection(CONFIG, immediate, diskWords, ner.access);

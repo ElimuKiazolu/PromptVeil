@@ -110,8 +110,14 @@ export interface Replacement {
 }
 
 export interface RestoreMatcher {
-  /** Non-overlapping stand-ins in `text`, left to right. */
-  find(text: string): Replacement[];
+  /**
+   * Non-overlapping stand-ins in `text`, left to right. `edges`: offsets
+   * where the text of one element ends and that of another (not its
+   * ancestor or descendant) begins, e.g. a label span and a file-name span
+   * next to it ("Updated memory" | "kai-hale.md"); letters touching across
+   * such an edge do not glue a stand-in to its neighbour.
+   */
+  find(text: string, edges?: ReadonlySet<number>): Replacement[];
   /**
    * Occurrences of any stand-in, ignoring boundaries. Used by the leak check
    * to count stand-in text still visible, including fused forms.
@@ -121,7 +127,7 @@ export interface RestoreMatcher {
    * Why stand-ins counted by countOccurrences (as shown, not variants) are
    * not restored by find: for the leak diagnostic of development builds.
    */
-  explainLeaks(text: string): LeakNote[];
+  explainLeaks(text: string, edges?: ReadonlySet<number>): LeakNote[];
 }
 
 /** A counted stand-in find does not restore, and why (codes only). */

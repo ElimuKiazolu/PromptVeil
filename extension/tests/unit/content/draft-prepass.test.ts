@@ -14,16 +14,21 @@ function type(editor: HTMLElement, text: string): void {
 describe('startDraftPrepass', () => {
   let h: Harness;
   let controller: AbortController;
-  let prepare: ReturnType<typeof vi.fn<(text: string) => Promise<void>>>;
+  let prepare: ReturnType<
+    typeof vi.fn<(text: string, editor: Element) => Promise<void>>
+  >;
+  let emptied: ReturnType<typeof vi.fn<(editor: Element) => void>>;
 
   beforeEach(() => {
     vi.useFakeTimers();
     h = setUp();
     controller = new AbortController();
     prepare = vi.fn(() => Promise.resolve());
+    emptied = vi.fn();
     startDraftPrepass({
       adapter: h.adapter,
       prepare,
+      emptied,
       signal: controller.signal,
     });
   });
@@ -40,18 +45,18 @@ describe('startDraftPrepass', () => {
     vi.advanceTimersByTime(DEFAULT_PAUSE_MS - 1);
     expect(prepare).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
-    expect(prepare.mock.calls).toEqual([['Mail dana@example.com']]);
+    expect(prepare.mock.calls).toEqual([['Mail dana@example.com', h.editor]]);
   });
 
   it('analyses straight after a paste or a drop, without waiting for a pause', () => {
     h.editor.textContent = 'pasted dana@example.com';
     h.editor.dispatchEvent(new Event('paste', { bubbles: true }));
     vi.advanceTimersByTime(0);
-    expect(prepare.mock.calls).toEqual([['pasted dana@example.com']]);
+    expect(prepare.mock.calls).toEqual([['pasted dana@example.com', h.editor]]);
     h.edit.editor.textContent = 'dropped text';
     h.edit.editor.dispatchEvent(new Event('drop', { bubbles: true }));
     vi.advanceTimersByTime(0);
-    expect(prepare.mock.calls.at(-1)).toEqual(['dropped text']);
+    expect(prepare.mock.calls.at(-1)).toEqual(['dropped text', h.edit.editor]);
   });
 
   it('ignores events outside the composers and empty drafts', () => {
@@ -59,6 +64,16 @@ describe('startDraftPrepass', () => {
     type(h.editor, '   ');
     vi.advanceTimersByTime(DEFAULT_PAUSE_MS);
     expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it('reports a draft emptied, so its values are dropped (P8.4)', () => {
+    type(h.editor, 'Mail dana@example.com');
+    vi.advanceTimersByTime(DEFAULT_PAUSE_MS);
+    expect(emptied).not.toHaveBeenCalled();
+    type(h.editor, '');
+    vi.advanceTimersByTime(DEFAULT_PAUSE_MS);
+    expect(emptied.mock.calls).toEqual([[h.editor]]);
+    expect(prepare).toHaveBeenCalledTimes(1);
   });
 
   it('survives a failing read or a failing analysis', async () => {
@@ -85,6 +100,8 @@ describe('startDraftPrepass', () => {
     vi.advanceTimersByTime(DEFAULT_PAUSE_MS);
     expect(read).not.toHaveBeenCalled();
     expect(prepare).not.toHaveBeenCalled();
+    // Its values go with it.
+    expect(emptied.mock.calls).toEqual([[h.edit.editor]]);
     expect(
       info.mock.calls.some((call) =>
         String(call[0]).includes('prepass.failed'),

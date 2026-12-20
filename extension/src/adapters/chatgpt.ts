@@ -12,9 +12,11 @@ import {
   type Composer,
   type NetEndpoint,
   type NetBackground,
+  type NetRename,
   type NetSkip,
   type SiteAdapter,
   type SiteNetRules,
+  type TitleSurfaces,
 } from './types.ts';
 
 /**
@@ -203,13 +205,17 @@ const SKIP: readonly NetSkip[] = [];
  * evidence; matched on first-party hosts only (isFirstPartyWrite).
  */
 const BACKGROUND: readonly NetBackground[] = [
-  // Statsig event batches: POST …/ces/v1/rgstr, gzip JSON with events[]
-  // (@statsig/client-core 3.33.8 source, P6.3; live 3a9bcb0: blocked
-  // repeatedly after a card edit and again after a browser restart, because
-  // the SDK stores failed batches and retries them).
+  // ChatGPT's telemetry under /ces/ (owner, live 19 Dec 2026, P8.4): Statsig
+  // event batches POST /ces/v1/rgstr (gzip JSON {events, statsigMetadata};
+  // @statsig/client-core 3.33.8 source, P6.3; the SDK stores failed batches
+  // and retries them), POST /ces/v1/telemetry/intake (text) and POST
+  // /ces/statsc/flush ({counters, histograms, client_type}). The full check
+  // blocked rgstr and intake bodies with no user action. Owner decision, as
+  // on claude.ai: tier 2 only (values masked in this tab), silent.
   {
     matches: (url, method) =>
-      method === 'POST' && /\/ces\/v1\/rgstr\/?$/.test(url.pathname),
+      method === 'POST' && url.pathname.startsWith('/ces/'),
+    checks: 'tier2',
   },
   // Telemetry intake: POST /v1/telemetry/intake, text body (live 3a9bcb0,
   // blocked with the Statsig batches, no user action).
@@ -226,6 +232,39 @@ const BACKGROUND: readonly NetBackground[] = [
   },
 ];
 
+/**
+ * Chat renames (owner's live net.write line, 19 Dec 2026, P8.4): POST
+ * /backend-api/conversation/id/<id>/rename with the JSON body {title}.
+ */
+const RENAME_PATH = /^\/backend-api\/conversation\/id\/([^/]+)\/rename\/?$/;
+
+const RENAMES: readonly NetRename[] = [
+  {
+    method: 'POST',
+    conversationId: (url) => RENAME_PATH.exec(url.pathname)?.[1] ?? null,
+    field: 'title',
+  },
+];
+
+/**
+ * Chat titles (owner's snapshots, 19 Dec 2026): each sidebar row's title
+ * span (also on the active row, aria-current="page"), the row group's and
+ * the row link's aria-label, and the header's title menu button.
+ */
+export const CHATGPT_TITLES: TitleSurfaces = {
+  text: ['span[data-thread-title]', 'button[data-chat-title-menu]'],
+  attributes: [
+    {
+      selector: '[data-sidebar-archive-chatgpt-id][aria-label]',
+      attribute: 'aria-label',
+    },
+    {
+      selector: 'a[data-interactive-row-link][aria-label]',
+      attribute: 'aria-label',
+    },
+  ],
+};
+
 const isChatGptHost = (hostname: string): boolean =>
   hostname === NET.hostname || hostname.endsWith(`.${NET.hostname}`);
 
@@ -239,6 +278,7 @@ export const chatgptNetRules: SiteNetRules = {
   endpoints: ENDPOINTS,
   skip: SKIP,
   background: BACKGROUND,
+  renames: RENAMES,
 };
 
 /** The ChatGPT adapter: every optional SiteAdapter part is implemented. */
@@ -391,5 +431,6 @@ export function createChatGptAdapter(doc: Document = document): ChatGptAdapter {
     },
 
     readCardText: cardText,
+    titleSurfaces: CHATGPT_TITLES,
   };
 }

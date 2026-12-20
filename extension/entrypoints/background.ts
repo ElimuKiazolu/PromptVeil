@@ -41,10 +41,15 @@ export default defineBackground(() => {
 
   // Listeners are registered at the top level, so the events wake the worker.
   const messenger = createMessenger(PROTOCOL, browser.runtime);
+  // Development builds: masking requests can be held (vaultStall below).
+  let vaultHeld: { promise: Promise<void>; release: () => void } | null = null;
   registerVaultHandlers({
     messenger,
     vault,
     tabs: browser.tabs,
+    ...(import.meta.env.DEV
+      ? { hold: () => vaultHeld?.promise ?? Promise.resolve() }
+      : {}),
   });
 
   // NER for the content scripts (offscreen document and model worker).
@@ -92,6 +97,22 @@ export default defineBackground(() => {
     Object.assign(globalThis, {
       promptveilDev: {
         deleteAll: () => deleteEverything(deps).then((state) => state.status),
+        /**
+         * Holds every vault prepare and commit until called with false
+         * (browser checks of a stalled masking).
+         */
+        vaultStall: (on: boolean) => {
+          if (on && vaultHeld === null) {
+            let release = (): void => undefined;
+            const promise = new Promise<void>((resolve) => {
+              release = resolve;
+            });
+            vaultHeld = { promise, release };
+          } else if (!on && vaultHeld !== null) {
+            vaultHeld.release();
+            vaultHeld = null;
+          }
+        },
         /** Fails every NER request with `code` until called with null. */
         nerFail: (code: NerErrorCode | null) => {
           forcedNerFailure = code;

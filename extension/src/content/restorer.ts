@@ -1,12 +1,22 @@
 import type { SiteAdapter } from '@/src/adapters/types.ts';
 import {
   createRestoreMatcher,
-  type Replacement,
   type RestoreMatcher,
   type StandInSource,
 } from '@/src/core/restore/index.ts';
 import { devlog } from '@/src/shared/devlog.ts';
-
+import {
+  BLOCK_TAGS,
+  DISPLAY_ATTRIBUTES,
+  PROTECTED,
+  applyReplacements,
+  collect,
+  isOwnAttributeWrite,
+  isProtected,
+  restoreAttributes,
+  type CollectedText,
+  type WrittenAttributes,
+} from './dom-text.ts';
 export interface RestorerOptions {
   adapter: SiteAdapter;
   source: StandInSource;
@@ -28,70 +38,6 @@ export interface RestorerOptions {
 
 const DEFAULT_QUIET_MS = 1500;
 
-/** Inserted between blocks so stand-ins never match across them. */
-const SEPARATOR = '\n';
-
-const BLOCK_TAGS = new Set([
-  'ARTICLE',
-  'BLOCKQUOTE',
-  'DD',
-  'DIV',
-  'DL',
-  'DT',
-  'FIGCAPTION',
-  'H1',
-  'H2',
-  'H3',
-  'H4',
-  'H5',
-  'H6',
-  'LI',
-  'OL',
-  'P',
-  'PRE',
-  'SECTION',
-  'TABLE',
-  'TD',
-  'TH',
-  'TR',
-  'UL',
-]);
-
-const SKIP_TAGS = new Set([
-  'INPUT',
-  'NOSCRIPT',
-  'SCRIPT',
-  'STYLE',
-  'TEMPLATE',
-  'TEXTAREA',
-]);
-
-/**
- * Protected surfaces: text the user can edit (composer, edit boxes) and any
- * subtree a rich-text editor manages, editable at the moment or not (an
- * editor switched to read-only keeps its root class). An editor treats DOM
- * changes inside it as user edits and may save or sync them to the site, so
- * nothing in these is ever rewritten: stand-ins stay, and are counted apart
- * from leaks.
- */
-const PROTECTED = [
-  '[contenteditable]:not([contenteditable="false"])',
-  'textarea',
-  'input',
-  // ProseMirror, Lexical, Slate, CodeMirror 6, Monaco, Quill.
-  '.ProseMirror',
-  '[data-lexical-editor]',
-  '[data-slate-editor]',
-  '.cm-editor',
-  '.monaco-editor',
-  '.ql-editor',
-].join(', ');
-
-function isProtected(node: Node): boolean {
-  const el = node instanceof Element ? node : node.parentElement;
-  return el?.closest(PROTECTED) != null;
-}
-
 /** Outermost protected surfaces in or around `root`. */
 function protectedSurfaces(root: Element): Element[] {
   const around = root.closest(PROTECTED);
@@ -101,86 +47,10 @@ function protectedSurfaces(root: Element): Element[] {
   );
 }
 
-interface TextSegment {
-  node: Text;
-  start: number;
-  end: number;
-}
-
-interface CollectedText {
-  text: string;
-  segments: TextSegment[];
-}
-
-/** The text of `root` as one string, with each text node's span in it. */
-function collect(root: Element): CollectedText {
-  let text = '';
-  const segments: TextSegment[] = [];
-  const separate = (): void => {
-    if (text !== '' && !text.endsWith(SEPARATOR)) text += SEPARATOR;
-  };
-  const walk = (parent: Node): void => {
-    for (const child of Array.from(parent.childNodes)) {
-      if (child instanceof Text) {
-        const value = child.nodeValue ?? '';
-        segments.push({
-          node: child,
-          start: text.length,
-          end: text.length + value.length,
-        });
-        text += value;
-      } else if (child instanceof Element) {
-        if (
-          SKIP_TAGS.has(child.tagName) ||
-          child.tagName === 'BR' ||
-          child.matches(PROTECTED)
-        ) {
-          separate();
-          continue;
-        }
-        const block = BLOCK_TAGS.has(child.tagName);
-        if (block) separate();
-        walk(child);
-        if (block) separate();
-      }
-    }
-  };
-  if (!root.closest(PROTECTED)) walk(root);
-  return { text, segments };
-}
-
-/**
- * Writes the replacements into the existing text nodes. Each real value goes
- * into the node where its stand-in starts; characters of the stand-in that
- * spilled into later nodes are removed from those nodes. Only nodeValue is
- * changed, so the page's own element tree stays exactly as rendered.
- */
-function applyReplacements(
-  collected: CollectedText,
-  replacements: readonly Replacement[],
-  written: WeakMap<Text, string>,
-): void {
-  for (const segment of collected.segments) {
-    let out = '';
-    let pos = segment.start;
-    let touched = false;
-    for (const r of replacements) {
-      if (r.end <= segment.start || r.start >= segment.end) continue;
-      touched = true;
-      out += collected.text.slice(pos, Math.max(r.start, pos));
-      if (r.start >= segment.start) out += r.real;
-      pos = Math.min(r.end, segment.end);
-    }
-    // A surface can turn into an editor between collecting and writing.
-    if (!touched || isProtected(segment.node)) continue;
-    out += collected.text.slice(pos, segment.end);
-    if (out !== segment.node.nodeValue) {
-      written.set(segment.node, out);
-      segment.node.nodeValue = out;
-    }
-  }
-}
-
+/** `block` and its descendants that carry a display-only attribute. */
+const WITH_DISPLAY_ATTRIBUTE = DISPLAY_ATTRIBUTES.map(
+  (name) => `[${name}]`,
+).join(', ');
 /** The last non-empty text node under `root`, searching from the end. */
 function lastTextIn(root: Node): Text | null {
   for (let n = root.lastChild; n !== null; n = n.previousSibling) {
@@ -225,6 +95,7 @@ export function startRestorer({
   const pending = new Set<Element>();
   const writtenText = new WeakMap<Text, string>();
   const writtenHref = new WeakMap<Element, string>();
+  const writtenAttributes: WrittenAttributes = new WeakMap();
   const settled = new WeakSet<HTMLElement>();
   const quietTimers = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
   /** Stand-ins last reported per protected surface. */
@@ -258,7 +129,7 @@ export function startRestorer({
   /** Restores one block; returns how many stand-ins were replaced. */
   const restoreBlock = (block: Element, container: HTMLElement): number => {
     const collected = collect(block);
-    let found = matcher.find(collected.text);
+    let found = matcher.find(collected.text, collected.edges);
     if (!isSettled(container)) {
       // While a reply streams, its final word may still be growing; a
       // stand-in that ends exactly there waits until the reply settles.
@@ -268,7 +139,20 @@ export function startRestorer({
     }
     if (found.length > 0) applyReplacements(collected, found, writtenText);
     restoreLinks(block);
-    return found.length;
+    // Tooltips and accessible names inside the message (e.g. a memory
+    // line's file path): display only, outside protected surfaces.
+    const labelled = Array.from(block.querySelectorAll(WITH_DISPLAY_ATTRIBUTE));
+    if (block.matches(WITH_DISPLAY_ATTRIBUTE)) labelled.push(block);
+    let attributes = 0;
+    for (const element of labelled) {
+      attributes += restoreAttributes(
+        element,
+        DISPLAY_ATTRIBUTES,
+        matcher,
+        writtenAttributes,
+      );
+    }
+    return found.length + attributes;
   };
 
   /** Rebuilds the matcher if mappings changed; true when it did. */
@@ -306,7 +190,9 @@ export function startRestorer({
     collected: CollectedText,
     container: HTMLElement,
   ): void => {
-    for (const note of matcher.explainLeaks(collected.text).slice(0, 5)) {
+    for (const note of matcher
+      .explainLeaks(collected.text, collected.edges)
+      .slice(0, 5)) {
       const segment = collected.segments.find(
         (s) => s.start <= note.start && note.start < s.end,
       );
@@ -437,7 +323,14 @@ export function startRestorer({
       } else if (record.type === 'attributes') {
         if (
           target instanceof Element &&
-          writtenHref.get(target) === target.getAttribute('href')
+          (record.attributeName === 'href'
+            ? writtenHref.get(target) === target.getAttribute('href')
+            : record.attributeName !== null &&
+              isOwnAttributeWrite(
+                writtenAttributes,
+                target,
+                record.attributeName,
+              ))
         ) {
           continue;
         }
@@ -453,7 +346,7 @@ export function startRestorer({
     subtree: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ['href'],
+    attributeFilter: ['href', ...DISPLAY_ATTRIBUTES],
   });
 
   // Mappings can change without the page changing (loaded from the vault

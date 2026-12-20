@@ -5,6 +5,7 @@
  * passes its adapter (selectors and URL rules) and nothing else.
  */
 import { createCrossChatRestore } from '@/src/content/cross-chat.ts';
+import type { TitleRestorer } from '@/src/content/title-restorer.ts';
 import type { SiteAdapter } from '@/src/adapters/types.ts';
 import type { NetBridge } from '@/src/content/net-bridge.ts';
 import { createLazyDetection } from '@/src/content/detection-loader.ts';
@@ -50,7 +51,16 @@ import {
   createPipeline,
   maskedBefore,
   needsMasking,
+  type IssuedStandIn,
+  type PipelineOptions,
 } from '@/src/core/pipeline.ts';
+import {
+  activeConversationId,
+  isSiteConversationId,
+} from '@/src/shared/conversation-id.ts';
+import type { MaskItem } from '@/src/shared/vault-protocol.ts';
+import type { VerifierResult } from '@/src/content/net-bridge.ts';
+import type { StandInMapping } from '@/src/core/restore/index.ts';
 import {
   regionsFromLanguages,
   type CountryCode,
@@ -89,10 +99,60 @@ export interface SiteContext {
 }
 
 /**
+ * Mappings for values masked into another chat of the site (a rename), so
+ * the net knows them: the real values' forms (blocked elsewhere) and email
+ * stand-ins (let through by tier 1). Not restored from here.
+ */
+function learnedMappings(
+  items: readonly MaskItem[],
+  standIns: readonly IssuedStandIn[],
+): StandInMapping[] {
+  return items.flatMap((item, index) => {
+    const standIn = standIns[index];
+    if (standIn === undefined) return [];
+    return [
+      {
+        standIn: standIn.value,
+        real: item.value,
+        boundary: item.type === 'EMAIL' ? 'email' : 'word',
+        netForms: netForms(item.type, item.value, item.normalised),
+        entity: item.type,
+      },
+    ];
+  });
+}
+/**
  * Starts PromptVeil on a page of `adapter`'s site. `net` is the bridge to
  * the MAIN-world request net, started first by the entrypoint (its
  * handshake is only possible at document_start).
  */
+/**
+ * Longest a rename's masking may take (vault requests time out after 15 s,
+ * the model's stall limits end a stuck analysis); past it the rename is
+ * blocked. The net's own limits (10 s without a heartbeat, 120 s in all)
+ * still bound every held write.
+ */
+export const RENAME_MASK_TIMEOUT_MS = 30_000;
+
+/** The work's result, or null when it takes longer than `ms`. */
+function withinTime<T>(work: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise<T | null>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      resolve(null);
+    }, ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  });
+}
+
 export function startSite(
   ctx: SiteContext,
   adapter: SiteAdapter,
@@ -151,6 +211,8 @@ export function startSite(
   // conversation's in memory while the page shows it.
   // Values this page has held, masked again in its later chats.
   const carry = createCarryOver();
+  /** Restores chat titles once the net is ready (startInstance). */
+  let titleRestorer: TitleRestorer | null = null;
   /**
    * A text's detections with the values masked in this page's other chats
    * added (carry-over), and without anything inside a stand-in this chat
@@ -217,6 +279,7 @@ export function startSite(
     },
     onDropped: () => {
       carry.clear();
+      titleRestorer?.reset();
     },
     // Draft and NER results hold text of the conversation the tab leaves.
     onForget: () => {
@@ -237,7 +300,7 @@ export function startSite(
     source: session.source,
     signal: ctx.signal,
   });
-  const pipeline = createPipeline({
+  const pipelineOptions: PipelineOptions = {
     // A Send before the module is ready waits for it; if it cannot load,
     // the transform rejects and the Send is blocked.
     detect: (text) => detectWithCarry(text, (runtime) => runtime.analyse(text)),
@@ -337,7 +400,8 @@ export function startSite(
         devlog('pipeline.next-reading', { count: nextReadings });
       }
     },
-  });
+  };
+  const pipeline = createPipeline(pipelineOptions);
   // The send pipeline's rule, applied to text written elsewhere on the
   // page (first-party writes, card editors).
   const writeCheck = async (
@@ -378,7 +442,108 @@ export function startSite(
     }
     return [...hashes];
   };
-  net.setVerifier(async (texts, category) => {
+  /**
+   * A chat rename (P8.4, owner): the title is checked like any write; when
+   * it holds values a send would mask, they are masked into the renamed
+   * chat (the one shown, or another of the site: same stand-ins per site)
+   * and the net sends the title with the stand-ins. The masked title is
+   * checked again; anything left, or any failure, blocks the rename.
+   */
+  const renameVerdict = async (
+    texts: readonly string[],
+    rename: string,
+  ): Promise<VerifierResult> => {
+    const [title] = texts;
+    const blocked: VerifierResult = {
+      block: true,
+      possible: 0,
+      items: [],
+      hashes: [],
+    };
+    if (texts.length !== 1 || title === undefined) return blocked;
+    if (!isSiteConversationId(adapter.id, rename)) return blocked;
+    const conversationId = activeConversationId(adapter.id, rename);
+    const shown = (): boolean => session.conversationId() === conversationId;
+    // Stand-ins issued by this rename, and ones the title shows already
+    // (the site's title, which a rename box starts from).
+    const issuedHere: string[] = [];
+    const isIssued = (value: string): boolean =>
+      session.isIssued(value) ||
+      titleRestorer?.isKnown(value) === true ||
+      issuedHere.some((s) => s.toLowerCase() === value.toLowerCase());
+    const options = async (): Promise<WriteCheckOptions> => ({
+      ...(await writeCheck('write')),
+      needsMasking: (found) =>
+        needsMasking(found, current.entityTypes, isIssued, (kept) =>
+          maskedBefore(kept, shown() ? session.issued() : []),
+        ),
+    });
+    const first = await checkUserTexts([title], await options());
+    if (!first.block) {
+      return {
+        block: false,
+        possible: first.possible,
+        items: first.items,
+        hashes: [],
+      };
+    }
+    const masker = createPipeline({
+      ...pipelineOptions,
+      mask: async (items, issue) => {
+        const standIns = await session.maskIn(conversationId, items, issue);
+        issuedHere.push(...standIns.map((s) => s.value));
+        // Another chat's values: the net learns them so the stand-in title
+        // passes tier 1 and the real values stay blocked elsewhere.
+        if (!shown()) net.learn(learnedMappings(items, standIns));
+        return standIns;
+      },
+      isIssued,
+      issued: () => (shown() ? session.issued() : []),
+      report: ({ masked }) => {
+        devlog('rename.masked', { count: masked });
+      },
+    });
+    // Masking into a chat (the vault, the model) has its own bound: a
+    // rename that cannot be masked in time is blocked, never sent as typed.
+    let masked: string;
+    try {
+      const done = await withinTime(
+        masker.transform(title),
+        RENAME_MASK_TIMEOUT_MS,
+      );
+      if (done === null) {
+        devlog('rename.blocked', { reason: 'timeout' });
+        return blocked;
+      }
+      masked = done;
+    } catch (error) {
+      devlog('rename.blocked', { reason: 'transform-failed', error });
+      return blocked;
+    }
+    const second = await checkUserTexts([masked], await options());
+    if (masked === title || second.block) {
+      devlog('write-check.blocked', {
+        category: 'write',
+        kinds: first.items.map((item) =>
+          item.subtype === null ? item.type : `${item.type}/${item.subtype}`,
+        ),
+      });
+      return {
+        ...blocked,
+        items: first.items,
+        hashes: await hashesOf(first.values),
+      };
+    }
+    return {
+      block: false,
+      possible: second.possible,
+      items: [],
+      hashes: [],
+      title: masked,
+    };
+  };
+  net.setVerifier(async (texts, category, rename) => {
+    if (rename !== undefined) return renameVerdict(texts, rename);
     // A message request's check runs at a Send's priority.
     const result = await checkUserTexts(
       texts,
@@ -423,6 +588,28 @@ export function startSite(
     signal: ctx.signal,
     now: () => performance.now(),
   });
+  /**
+   * The values detected in each composer's draft (typed, not sent; memory
+   * only, as net forms): the net stops the site's background writes
+   * (telemetry, which gets no full check) that carry them. `run` tells the
+   * latest analysis of an editor from older ones still finishing.
+   */
+  const draftValues = new Map<
+    Element,
+    { run: number; forms: readonly string[] }
+  >();
+  let draftRun = 0;
+  const publishDrafts = (): void => {
+    const forms = new Set<string>();
+    for (const [editor, entry] of draftValues) {
+      if (!editor.isConnected) {
+        draftValues.delete(editor);
+        continue;
+      }
+      for (const form of entry.forms) forms.add(form);
+    }
+    net.setDraft([...forms]);
+  };
   startInstance({
     adapter,
     transform: pipeline.transform,
@@ -430,18 +617,64 @@ export function startSite(
     session: vaultLifecycle(session, browser.runtime),
     // Stand-ins of the site's other chats (the AI's memory), restore only.
     onReplySettled: createCrossChatRestore(session),
+    titles: {
+      lookup: (texts) => session.lookupTitles(texts),
+      ready: (restorer) => {
+        titleRestorer = restorer;
+      },
+    },
     net,
     isContextValid: isExtensionContextValid,
     signal: ctx.signal,
     draft: {
-      prepare: async (text) => {
-        await (await detection.ready()).prepare(text);
+      prepare: async (text, editor) => {
+        draftRun += 1;
+        const run = draftRun;
+        const earlier = draftValues.get(editor)?.forms ?? [];
+        draftValues.set(editor, { run, forms: earlier });
+        const runtime = await detection.ready();
+        // Rule findings (emails, phones, IDs, …) reach the net at once; the
+        // model's (names, organisations, addresses) when its batch answers,
+        // with the full analysis below replacing this set.
+        const ruled = (await runtime.rules(text)).filter((found) =>
+          needsMasking(found, current.entityTypes, (value) =>
+            session.isIssued(value),
+          ),
+        );
+        if (ruled.length > 0 && draftValues.get(editor)?.run === run) {
+          draftValues.set(editor, {
+            run,
+            forms: [
+              ...earlier,
+              ...ruled.flatMap((found) =>
+                netForms(found.type, found.value, runtime.normalise(found)),
+              ),
+            ],
+          });
+          publishDrafts();
+        }
+        await runtime.prepare(text);
         // The vault lookup a Send of this draft needs, done ahead.
-        await pipeline.prepare(text);
+        await pipeline.prepare(text, (items) => {
+          // A newer analysis of this editor, or a clear, came first.
+          if (draftValues.get(editor)?.run !== run) return;
+          draftValues.set(editor, {
+            run,
+            forms: items.flatMap((item) =>
+              netForms(item.type, item.value, item.normalised),
+            ),
+          });
+          publishDrafts();
+        });
+      },
+      emptied: (editor) => {
+        if (draftValues.delete(editor)) publishDrafts();
       },
       clear: () => {
         detection.current()?.clear();
         carry.clear();
+        draftValues.clear();
+        net.setDraft([]);
       },
       dispose: () => {
         carry.clear();

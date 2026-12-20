@@ -82,14 +82,17 @@ export const noticeChecks: readonly Check[] = [
   {
     id: 'notice-rename',
     title:
-      'a blocked chat rename shows the page-level notice; a clean rename hides it',
+      'a blocked chat rename (a body shape the net does not rewrite) shows the page-level notice; a clean rename hides it',
     phase: 'P6.4',
     run: (h) =>
       withTabs(async (track) => {
         const email = real(generated.email('notice rename'));
         const tab = track(await h.openTab());
         await tab.send('Hello there, a chat to rename.', { newChat: true });
-        const blocked = await tab.rename(`Notes for ${email}`);
+        // A rename body the net does not rewrite (P8.4 masks pinned ones).
+        const blocked = await tab.rename(`Notes for ${email}`, {
+          shape: 'unpinned',
+        });
         assert(blocked === 'failed', `the rename was ${blocked}`);
         const notice = await noticeTitled(tab, 'Not saved');
         assert(

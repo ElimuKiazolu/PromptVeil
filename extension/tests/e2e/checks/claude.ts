@@ -61,9 +61,13 @@ function values(label: string) {
 /** Opens a new chat in the edit box of the user message at `index`. */
 async function editMessage(tab: Tab, index: number): Promise<void> {
   await tab.front();
-  const buttons = await tab.page.$$('[data-testid="user-message-edit"]');
-  const button = buttons[index];
-  if (!button) throw new Error('no edit button');
+  // The message renders after the send resolves (later on a slow device).
+  const button = await waitFor(
+    async () =>
+      (await tab.page.$$('[data-testid="user-message-edit"]'))[index] ?? null,
+    10_000,
+    'edit button',
+  );
   await button.click();
   await waitFor(() => tab.page.$('textarea'), 5_000, 'edit box');
 }
@@ -207,7 +211,7 @@ export const claudeChecks: readonly Check[] = [
   {
     id: 'claude-rename-write-check',
     title:
-      'claude.ai: a rename with an email is stopped by the write check; a clean rename saves',
+      'claude.ai: a rename with an email in a body shape the net does not rewrite (an extra field) is stopped by the write check; a clean rename saves',
     phase: 'P8.1',
     run: (h) =>
       withTabs(async (track) => {
@@ -215,7 +219,9 @@ export const claudeChecks: readonly Check[] = [
         const tab = track(await h.openTab(undefined, CLAUDE));
         await tab.send('Plan the week ahead.', { newChat: true });
         const mark = h.logs.mark();
-        const blocked = await tab.rename(`Notes for ${email}`);
+        const blocked = await tab.rename(`Notes for ${email}`, {
+          shape: 'unpinned',
+        });
         assert(blocked === 'failed', `the rename was ${blocked}`);
         await h.logs.waitFor(
           / net\.write category=write transport=fetch method=PUT path=\/api\/organizations\/:id\/chat_conversations\/:id .* result=block$/,
@@ -253,7 +259,11 @@ export const claudeChecks: readonly Check[] = [
           'a plain title was blocked',
         );
         const org = real('Pemberton Analytics Ltd');
-        const blocked = await tab.rename(`Notes on ${org}`);
+        // In a body shape the net does not rewrite, so the write check's
+        // verdict shows (a pinned rename would mask it, P8.4).
+        const blocked = await tab.rename(`Notes on ${org}`, {
+          shape: 'unpinned',
+        });
         assert(
           blocked === 'failed',
           `the rename with an organisation was ${blocked}`,

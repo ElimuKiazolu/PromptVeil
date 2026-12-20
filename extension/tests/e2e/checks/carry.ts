@@ -125,7 +125,11 @@ export const carryChecks: readonly Check[] = [
           );
         };
         assert(
-          (await tab.rename(`Call ${phone}`)) === 'failed',
+          // A rename body the net does not rewrite (an extra field): such a
+          // write is still stopped, with the notice (P8.4 masks pinned
+          // renames instead).
+          (await tab.rename(`Call ${phone}`, { shape: 'unpinned' })) ===
+            'failed',
           'the rename in the same chat was saved',
         );
         await notice(
@@ -133,7 +137,8 @@ export const carryChecks: readonly Check[] = [
         );
         await tab.send('Hello again, a new chat.', { newChat: true });
         assert(
-          (await tab.rename(`Call ${phone} today`)) === 'failed',
+          (await tab.rename(`Call ${phone} today`, { shape: 'unpinned' })) ===
+            'failed',
           'the rename in another chat was saved',
         );
         await notice(

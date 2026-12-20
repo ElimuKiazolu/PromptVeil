@@ -29,6 +29,11 @@ export interface VaultHostDeps {
   messenger: Messenger<Protocol>;
   vault: VaultService;
   tabs: TabsLike;
+  /**
+   * Development builds: resolves when masking requests (prepare, commit)
+   * may go on, so a check can stall the vault (promptveilDev.vaultStall).
+   */
+  hold?: () => Promise<void>;
 }
 
 const FORBIDDEN: VaultFailure = { status: 'error', code: 'forbidden' };
@@ -103,6 +108,7 @@ export function registerVaultHandlers({
   messenger,
   vault,
   tabs,
+  hold,
 }: VaultHostDeps): () => void {
   const inOrder = createConversationQueue();
   const changed = (conversationId: string, sender: MessageSenderLike): void => {
@@ -118,6 +124,7 @@ export function registerVaultHandlers({
       const conversation = allowed(sender, request.conversationId);
       if (conversation === null) return FORBIDDEN;
       try {
+        await hold?.();
         const result = await inOrder([request.conversationId], () =>
           vault.prepareMask({
             conversationId: request.conversationId,
@@ -158,6 +165,7 @@ export function registerVaultHandlers({
       const conversation = allowed(sender, request.conversationId);
       if (conversation === null) return FORBIDDEN;
       try {
+        await hold?.();
         const result = await inOrder([request.conversationId], () =>
           vault.commitMask(
             request.conversationId,
@@ -249,6 +257,7 @@ export function registerVaultHandlers({
                   type: result.type,
                   subtype: result.subtype,
                   variants: [...result.variants],
+                  part: result.part,
                 }
               : { status: result.status },
           ),

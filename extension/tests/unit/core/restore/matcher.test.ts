@@ -344,3 +344,47 @@ describe('whole names in lower case, capitals or joined (P8.3 fix)', () => {
     expect(matcher.explainLeaks('see shania-heller.md')).toEqual([]);
   });
 });
+
+describe('element edges (P8.4: sibling spans are a word boundary)', () => {
+  const joined: StandInMapping = {
+    standIn: 'aliza-hunt',
+    real: 'priya-venkataraman',
+    boundary: 'joined',
+    entity: 'PERSON',
+    joined: {
+      standIn: ['Aliza', 'Hunt'],
+      real: ['Priya', 'Venkataraman'],
+      joiner: '-',
+    },
+  };
+  // "Updated memory" and the file name in two sibling spans.
+  const text = 'Updated memoryaliza-hunt.md';
+  const edge = new Set([text.indexOf('aliza')]);
+
+  it('restores a stand-in glued to a neighbour only across an element edge', () => {
+    expect(reals([joined], text)).toEqual([]);
+    expect(
+      createRestoreMatcher([joined])
+        .find(text, edge)
+        .map((r) => r.real),
+    ).toEqual(['priya-venkataraman']);
+  });
+
+  it('explains the glued case without the edge, and nothing with it', () => {
+    const matcher = createRestoreMatcher([joined]);
+    expect(matcher.explainLeaks(text).map((note) => note.why)).toEqual([
+      'glued',
+    ]);
+    expect(matcher.explainLeaks(text, edge)).toEqual([]);
+  });
+
+  it('keeps letters on both sides of a match without an edge as glue', () => {
+    const name = word('Aliza Hunt', 'Priya Venkataraman');
+    const shown = 'Aliza Huntington';
+    expect(
+      createRestoreMatcher([name])
+        .find(shown, new Set([0]))
+        .map((r) => r.real),
+    ).toEqual([]);
+  });
+});

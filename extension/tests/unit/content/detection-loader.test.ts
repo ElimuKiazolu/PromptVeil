@@ -15,6 +15,7 @@ function fakeRuntime(): DetectionRuntime {
   return {
     analyse: (text) => detectEmailsOnly(text),
     prepare: () => Promise.resolve(),
+    rules: (text) => detectEmailsOnly(text),
     scan: (text) => detectEmailsOnly(text),
     clear: vi.fn(),
     siteNameCandidates: () => Promise.resolve([]),
@@ -32,7 +33,7 @@ function fakeRuntime(): DetectionRuntime {
 
 function fakeModule(runtime: DetectionRuntime): DetectionModuleApi {
   return {
-    DETECTION_API_VERSION: 11,
+    DETECTION_API_VERSION: 12,
     createDetection: () => runtime,
   };
 }
@@ -200,6 +201,8 @@ describe('a Send before detection is ready', () => {
     onReport: () => undefined,
     valueOfForm: () => null,
     exemptFromMessages: () => undefined,
+    learn: () => undefined,
+    setDraft: () => undefined,
     expectPrompt: () => undefined,
     isCurrentForm: () => true,
     hashForm: (form: string) => form,

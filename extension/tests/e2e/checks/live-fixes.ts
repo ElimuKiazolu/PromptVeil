@@ -7,7 +7,14 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { launch, sleep, type Tab } from '../support/browser.ts';
+import {
+  CLAUDE,
+  launch,
+  sleep,
+  type Harness,
+  type Tab,
+} from '../support/browser.ts';
+import type { ClaudePageApi } from '../support/claude-page.ts';
 import type { ReplyHandler } from '../support/site.ts';
 import { generated, real } from '../support/values.ts';
 import { assert, withTabs, type Check } from './common.ts';
@@ -16,6 +23,17 @@ const regions = async (tab: Tab): Promise<string[]> =>
   (await tab.notices())
     .filter((notice) => notice.title !== '(status)')
     .map((notice) => notice.title);
+
+/** Sets or clears the dev-only forced NER failure in the service worker. */
+async function nerFail(h: Harness, code: string | null): Promise<void> {
+  const worker = await h.worker();
+  await worker.evaluate((value) => {
+    const dev = Reflect.get(globalThis, 'promptveilDev') as {
+      nerFail(code: string | null): void;
+    };
+    dev.nerFail(value);
+  }, code);
+}
 
 /** Made-up base64 of fixed bytes (no real token). */
 const base64Run = (n: number): string =>
@@ -27,18 +45,19 @@ export const liveFixChecks: readonly Check[] = [
   {
     id: 'background-silent',
     title:
-      "the site's background writes (Statsig, telemetry) carrying a typed email are blocked without a notice",
-    phase: 'P6.5',
+      "the site's background writes carrying a value typed in the composer (not sent, not masked) are blocked without a notice, on ChatGPT (Statsig /ces/, tier 2 with the draft values; telemetry intake) and claude.ai (RUM)",
+    phase: 'P8.4',
     run: (h) =>
       withTabs(async (track) => {
         const email = real(generated.email('background'));
         const tab = track(await h.openTab());
         const mark = h.logs.mark();
-        // The user types the address (e.g. into a card or a field) …
-        await tab.front();
-        await tab.page.click('#rename-input');
-        await tab.page.keyboard.type(`Notes for ${email}`);
-        await sleep(500);
+        // The user types the address into the composer and does not send …
+        await tab.type(`Notes for ${email}`);
+        // The draft's values reach the net once its analysis (rules, NER)
+        // finishes after the typing pause; a background write before that
+        // is the window recorded in the open issues.
+        await h.logs.waitFor(/ net\.draft count=1$/, mark, 30_000, 'page');
         // … and the site's analytics pick it up.
         const statsig = await tab.request({
           transport: 'fetch',
@@ -56,15 +75,67 @@ export const liveFixChecks: readonly Check[] = [
         });
         assert(statsig === 'blocked', `the Statsig batch was ${statsig}`);
         assert(intake === 'blocked', `the telemetry intake was ${intake}`);
+
+        const claude = track(await h.openTab(undefined, CLAUDE));
+        const claudeMark = h.logs.mark();
+        await claude.type(`Notes for ${email}`);
+        await h.logs.waitFor(
+          / net\.draft count=1$/,
+          claudeMark,
+          30_000,
+          'page',
+        );
+        const rum = await claude.page.evaluate(
+          (text: string) =>
+            (Reflect.get(window, '__claude') as ClaudePageApi).rum(text),
+          JSON.stringify({ events: [{ note: `to ${email}` }] }),
+        );
+        assert(rum === 'blocked', `the claude.ai RUM post was ${rum}`);
+
         await sleep(1_000);
-        const shown = await regions(tab);
-        assert(shown.length === 0, `notices shown: ${shown.join(', ')}`);
+        for (const shownOn of [tab, claude]) {
+          const shown = await regions(shownOn);
+          assert(shown.length === 0, `notices shown: ${shown.join(', ')}`);
+        }
         const silent = h.logs.matching(
           / write-notice\.silent category=background/,
           mark,
           'page',
         ).length;
-        assert(silent >= 2, `${silent.toString()} silent blocks logged`);
+        assert(silent >= 3, `${silent.toString()} silent blocks logged`);
+        return undefined;
+      }),
+  },
+  {
+    id: 'draft-rules-armed-before-ner',
+    title:
+      'a rule value typed in the composer (an email) stops background telemetry even while the model has not answered (NER failing here)',
+    phase: 'P8.4',
+    run: (h) =>
+      withTabs(async (track) => {
+        const email = real(generated.email('draft rules'));
+        const tab = track(await h.openTab());
+        await nerFail(h, 'timeout');
+        try {
+          const mark = h.logs.mark();
+          await tab.type(`Notes for ${email}`);
+          // The draft's analysis ends with the model's failure; the rule
+          // finding must already be with the net by then.
+          await h.logs.waitFor(/ prepass\.failed /, mark, 30_000, 'page');
+          const statsig = await tab.request({
+            transport: 'fetch',
+            method: 'POST',
+            url: '/ces/v1/rgstr?k=client-key',
+            body: JSON.stringify({
+              events: [{ eventName: 'edit', metadata: { text: email } }],
+            }),
+          });
+          assert(statsig === 'blocked', `the Statsig batch was ${statsig}`);
+          const shown = await regions(tab);
+          assert(shown.length === 0, `notices shown: ${shown.join(', ')}`);
+        } finally {
+          await nerFail(h, null);
+        }
         return undefined;
       }),
   },

@@ -4,6 +4,8 @@
  * log line of the pages or the service worker; first-party write lines name
  * what happened without values.
  */
+import type { Harness } from '../support/browser.ts';
+import type { RecordedRequest } from '../support/site.ts';
 import { compact, usedValues } from '../support/values.ts';
 import { assert, carries, type Check } from './common.ts';
 
@@ -19,7 +21,65 @@ function decoded(url: string): string {
 
 /** The fixed form of a net.write dev line (see src/shared/devlog.ts). */
 const WRITE_LINE =
-  /^\[PromptVeil\] dev \w{4} net\.write category=[a-z-]+ transport=[a-z]+ method=[A-Z]+ path=[A-Za-z0-9/:_.-]* fields=[A-Za-z0-9_.?,-]* body=[a-z-]+ checked=(?:full|sync|skipped) result=(?:pass|block|possible)$/;
+  /^\[PromptVeil\] dev \w{4} net\.write category=[a-z-]+ transport=[a-z]+ method=[A-Z]+ path=[A-Za-z0-9/:_.-]* fields=[A-Za-z0-9_.?,-]* body=[a-z-]+ checked=(?:full|sync|skipped) result=(?:pass|block|possible|masked)$/;
+
+/** Lines of the leaking check's dev log shown in a leak report. */
+const REPORT_LINES = 200;
+
+/**
+ * Where a value sits in a request: the JSON path of the string holding it
+ * (`messages.0.content`), else the URL or the body as a whole.
+ */
+function fieldOf(request: RecordedRequest, value: string): string {
+  if (carries(`${request.url} ${decoded(request.url)}`, value)) return 'url';
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(request.body) as unknown;
+  } catch (error) {
+    if (error instanceof SyntaxError) return 'body';
+    throw error;
+  }
+  const stack: { at: string; value: unknown }[] = [{ at: '', value: parsed }];
+  while (stack.length > 0) {
+    const item = stack.pop();
+    if (item === undefined) break;
+    if (typeof item.value === 'string') {
+      if (carries(item.value, value)) return item.at || '(root)';
+    } else if (typeof item.value === 'object' && item.value !== null) {
+      for (const [key, child] of Object.entries(item.value)) {
+        stack.push({ at: item.at ? `${item.at}.${key}` : key, value: child });
+      }
+    }
+  }
+  return 'body';
+}
+
+/**
+ * A leak, in full: the check that ran when the site received the request,
+ * the fictional test value, the request's path and field, and that check's
+ * dev-log lines (codes and counts only) leading up to it.
+ */
+function leakReport(
+  h: Harness,
+  request: RecordedRequest,
+  found: readonly string[],
+): string {
+  const lines = h.logs
+    .ofCheck(request.check)
+    .filter((line) => line.at <= request.at + 1_000)
+    .slice(-REPORT_LINES)
+    .map((line) => `  ${line.source} ${line.text}`);
+  return [
+    `a real value reached the site in ${request.method} ${request.url.split('?')[0] ?? ''}`,
+    `check: ${request.check || '(none)'}`,
+    ...found.map(
+      (value) =>
+        `value (fictional): ${value} · field: ${fieldOf(request, value)}`,
+    ),
+    `dev log of ${request.check || '(none)'} up to the request:`,
+    ...lines,
+  ].join('\n');
+}
 
 export const auditCheck: Check = {
   id: 'audit',
@@ -31,10 +91,7 @@ export const auditCheck: Check = {
     for (const request of h.site.requests) {
       const text = `${request.url} ${decoded(request.url)} ${request.body}`;
       const found = values.filter((value) => carries(text, value));
-      assert(
-        found.length === 0,
-        `a real value reached the site in ${request.method} ${request.url.split('?')[0] ?? ''}`,
-      );
+      if (found.length > 0) throw new Error(leakReport(h, request, found));
     }
     for (const line of h.logs.lines) {
       const leaked = values.some(

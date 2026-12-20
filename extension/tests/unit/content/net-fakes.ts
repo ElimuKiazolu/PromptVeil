@@ -31,6 +31,8 @@ export function fakeWindow() {
   const sent: string[] = [];
   /** What each fake transport was given, in order. */
   const payloads: unknown[] = [];
+  /** The arguments each fetch call reached the page's fetch with. */
+  const fetched: unknown[][] = [];
   class FakeXhr extends EventTarget {
     opened: [string, string] | null = null;
     open(method: string, url: string): void {
@@ -56,7 +58,8 @@ export function fakeWindow() {
     }
   }
   const win = {
-    fetch: () => {
+    fetch: (...args: unknown[]) => {
+      fetched.push(args);
       sent.push('fetch');
       return Promise.resolve(new Response('ok'));
     },
@@ -82,6 +85,7 @@ export function fakeWindow() {
       ProbeWindow & { performance: { now(): number } },
     sent,
     payloads,
+    fetched,
     FakeXhr,
     FakeWebSocket,
     FakeNavigator,

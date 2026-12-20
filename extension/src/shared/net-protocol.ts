@@ -25,7 +25,7 @@ export const NET_MAIN_HELLO = 'promptveil:net-main-hello';
 export const NET_KEY_OFFER = 'promptveil:net-key-offer';
 
 export type NetChannelMessage =
-  'ready' | 'add' | 'report' | 'verify' | 'verdict' | 'progress';
+  'ready' | 'add' | 'draft' | 'report' | 'verify' | 'verdict' | 'progress';
 
 export function netChannelEvent(
   key: string,
@@ -76,12 +76,29 @@ export interface NetAddition {
   prompts: string[];
 }
 
+/**
+ * The values detected in the tab's drafts (composers, while typing; not
+ * masked or sent yet), keyed like masked values. Each message replaces the
+ * previous set: the net checks them only on the site's background writes
+ * (telemetry), which get no full check (P8.4). It never touches the masked
+ * values, which only ever grow.
+ */
+export interface NetDraft {
+  forms: NetForm[];
+}
+
 /** User text the net asks the isolated side to verify. */
 export interface NetVerifyRequest {
   id: number;
   texts: string[];
   /** The write's surface, so a blocked write can be explained. */
   category: NetCategory;
+  /**
+   * A chat rename (src/net/rename.ts): the renamed conversation's ID as
+   * the site writes it. The text is the new title; the isolated side may
+   * answer with it masked (NetVerdict.title).
+   */
+  rename?: string;
 }
 
 /** The isolated side is still checking request `id`. */
@@ -95,7 +112,16 @@ export interface NetVerdict {
   block: boolean;
   /** "possible" values found (logged only, never blocked). */
   possible: number;
+  /**
+   * For a rename: the title with its values masked (stand-ins only), to
+   * send in place of the one typed. Absent: the title goes as typed.
+   */
+  title?: string;
 }
+
+/** Longest renamed title (src/net/rename.ts MAX_RENAME_LENGTH, masked). */
+const MAX_TITLE_LENGTH = 4_000;
+const RENAME_ID = /^[A-Za-z0-9-]{1,128}$/;
 
 const HASH_PATTERN = /^[0-9a-f]{64}$/;
 const MAX_ITEMS = 10_000;
@@ -182,9 +208,20 @@ export function parseVerifyRequest(detail: unknown): NetVerifyRequest | null {
     return null;
   }
   const texts = stringArray(record.texts);
-  const { category } = record;
+  const { category, rename } = record;
   if (texts === null || !isCategory(category)) return null;
-  return { id: record.id as number, texts, category };
+  if (rename === undefined) return { id: record.id as number, texts, category };
+  if (typeof rename !== 'string' || !RENAME_ID.test(rename)) return null;
+  return { id: record.id as number, texts, category, rename };
+}
+
+export function parseDraft(detail: unknown): NetDraft | null {
+  const record = parseObject(detail);
+  if (record === null) return null;
+  const { forms } = record;
+  if (!Array.isArray(forms) || forms.length > MAX_ITEMS) return null;
+  if (!forms.every(isNetForm)) return null;
+  return { forms };
 }
 
 export function parseProgress(detail: unknown): NetProgress | null {
@@ -208,10 +245,18 @@ export function parseVerdict(detail: unknown): NetVerdict | null {
   ) {
     return null;
   }
+  const { title } = record;
+  if (
+    title !== undefined &&
+    (typeof title !== 'string' || title.length > MAX_TITLE_LENGTH)
+  ) {
+    return null;
+  }
   return {
     id: record.id as number,
     block: record.block,
     possible: record.possible as number,
+    ...(title === undefined ? {} : { title }),
   };
 }
 
@@ -237,7 +282,8 @@ export type NetSkipReason =
 
 /** How much of a first-party write's user text was checked. */
 export type NetWriteCheck = 'full' | 'sync' | 'skipped';
-export type NetWriteResult = 'pass' | 'block' | 'possible';
+/** 'masked': a rename sent with its title masked (P8.4). */
+export type NetWriteResult = 'pass' | 'block' | 'possible' | 'masked';
 
 /**
  * A first-party write for the dev log: no values, only the method, the
@@ -436,7 +482,12 @@ function parseBlocked(
 }
 
 const WRITE_CHECKS: readonly string[] = ['full', 'sync', 'skipped'];
-const WRITE_RESULTS: readonly string[] = ['pass', 'block', 'possible'];
+const WRITE_RESULTS: readonly string[] = [
+  'pass',
+  'block',
+  'possible',
+  'masked',
+];
 
 /** What may appear in a net.write report (never values). */
 const LOGGED_METHOD = /^[A-Z]{1,10}$/;

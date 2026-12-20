@@ -27,6 +27,8 @@ const readyNet: NetBridge = {
   onReport: () => undefined,
   valueOfForm: () => null,
   exemptFromMessages: () => undefined,
+  learn: () => undefined,
+  setDraft: () => undefined,
   expectPrompt: () => undefined,
   isCurrentForm: () => true,
   hashForm: (form: string) => form,
@@ -233,6 +235,8 @@ describe('startInstance', () => {
       onReport: () => undefined,
       valueOfForm: () => null,
       exemptFromMessages: () => undefined,
+      learn: () => undefined,
+      setDraft: () => undefined,
       expectPrompt: () => undefined,
       isCurrentForm: () => true,
       hashForm: (form: string) => form,
@@ -309,7 +313,9 @@ describe('startInstance: draft pre-pass', () => {
     h.editor.textContent = 'Mail dana@example.com';
     h.editor.dispatchEvent(new Event('input', { bubbles: true }));
     vi.advanceTimersByTime(300);
-    expect(draft.prepare.mock.calls).toEqual([['Mail dana@example.com']]);
+    expect(draft.prepare.mock.calls).toEqual([
+      ['Mail dana@example.com', h.editor],
+    ]);
   });
 
   it('clears cached analyses when the page is hidden', () => {
@@ -388,6 +394,8 @@ describe('startInstance with a vault session', () => {
       onReport: () => undefined,
       valueOfForm: () => null,
       exemptFromMessages: () => undefined,
+      learn: () => undefined,
+      setDraft: () => undefined,
       expectPrompt: () => undefined,
       isCurrentForm: () => true,
       hashForm: (form: string) => form,

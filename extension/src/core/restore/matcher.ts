@@ -16,14 +16,21 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/**
+ * Offsets where one element's text ends and another's begins (see
+ * RestoreMatcher.find): a boundary between words even when letters touch.
+ */
+type Edges = ReadonlySet<number> | undefined;
+
 function isDelimited(
   text: string,
   start: number,
   end: number,
   rule: BoundaryRule,
+  edges?: Edges,
 ): boolean {
-  const before = text.charAt(start - 1);
-  const after = text.charAt(end);
+  const before = edges?.has(start) === true ? '' : text.charAt(start - 1);
+  const after = edges?.has(end) === true ? '' : text.charAt(end);
   // A joined name sits between other parts of a file name or ID
   // ("shania_heller_notes"): only letters and digits glue onto it.
   if (rule === 'joined') {
@@ -34,7 +41,11 @@ function isDelimited(
   }
   if (EMAIL_BEFORE.test(before) || EMAIL_AFTER.test(after)) return false;
   // A dot followed by more domain characters continues the address.
-  return !(after === '.' && ALNUM.test(text.charAt(end + 1)));
+  return !(
+    after === '.' &&
+    edges?.has(end + 1) !== true &&
+    ALNUM.test(text.charAt(end + 1))
+  );
 }
 
 const isCapitals = (text: string): boolean =>
@@ -174,11 +185,12 @@ function createExactMatcher(
     text: string,
     index: number,
     found: string,
+    edges: Edges,
   ): StandInMapping | undefined => {
     const first = byKey.get(found.toLowerCase());
     if (
       first &&
-      isDelimited(text, index, index + found.length, first.boundary) &&
+      isDelimited(text, index, index + found.length, first.boundary, edges) &&
       caseFits(found, first)
     ) {
       return first;
@@ -190,7 +202,7 @@ function createExactMatcher(
       const slice = text.slice(index, index + length);
       if (
         slice.toLowerCase() === mapping.standIn.toLowerCase() &&
-        isDelimited(text, index, index + length, mapping.boundary) &&
+        isDelimited(text, index, index + length, mapping.boundary, edges) &&
         caseFits(slice, mapping)
       ) {
         return mapping;
@@ -200,7 +212,7 @@ function createExactMatcher(
   };
 
   return {
-    find(text) {
+    find(text, edges) {
       const pattern = new RegExp(source, 'giu');
       const out: Replacement[] = [];
       for (
@@ -208,7 +220,7 @@ function createExactMatcher(
         match !== null;
         match = pattern.exec(text)
       ) {
-        const mapping = matchAt(text, match.index, match[0]);
+        const mapping = matchAt(text, match.index, match[0], edges);
         if (mapping) {
           const end = match.index + mapping.standIn.length;
           const shown = text.slice(match.index, end);
@@ -239,7 +251,7 @@ function createExactMatcher(
       return count;
     },
 
-    explainLeaks(text) {
+    explainLeaks(text, edges) {
       const pattern = new RegExp(source, 'giu');
       const out: LeakNote[] = [];
       for (
@@ -251,7 +263,7 @@ function createExactMatcher(
         if (mapping === undefined) continue;
         const start = match.index;
         const end = start + match[0].length;
-        const why = !isDelimited(text, start, end, mapping.boundary)
+        const why = !isDelimited(text, start, end, mapping.boundary, edges)
           ? 'glued'
           : !caseFits(match[0], mapping)
             ? 'case'
@@ -295,13 +307,13 @@ export function createRestoreMatcher(
   if (all.length === 0) return EMPTY_MATCHER;
 
   const matcher: RestoreMatcher = {
-    find(text) {
+    find(text, edges) {
       const shown = variants.find(text).map((match): Replacement => ({
         ...match,
         standIn: text.slice(match.start, match.end),
       }));
       // Stable sort: variant matches stay ahead of equal exact ones.
-      const candidates = [...shown, ...exact.find(text)].sort(
+      const candidates = [...shown, ...exact.find(text, edges)].sort(
         (a, b) => a.start - b.start || b.end - a.end,
       );
       const chosen: Replacement[] = [];
@@ -325,10 +337,10 @@ export function createRestoreMatcher(
       return plain.countOccurrences(text) + variants.count(text);
     },
 
-    explainLeaks(text) {
-      const restored = matcher.find(text);
+    explainLeaks(text, edges) {
+      const restored = matcher.find(text, edges);
       return plain
-        .explainLeaks(text)
+        .explainLeaks(text, edges)
         .filter(
           (note) =>
             !restored.some((r) => r.start === note.start && r.end === note.end),

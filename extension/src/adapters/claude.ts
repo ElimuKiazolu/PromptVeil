@@ -12,9 +12,11 @@ import type {
   Composer,
   NetBackground,
   NetEndpoint,
+  NetRename,
   NetSkip,
   SiteAdapter,
   SiteNetRules,
+  TitleSurfaces,
 } from './types.ts';
 
 /**
@@ -173,6 +175,55 @@ const BACKGROUND: readonly NetBackground[] = [
   },
 ];
 
+/**
+ * Chat renames (owner's live net.write line, 19 Dec 2026, P8.4): PUT
+ * /api/organizations/<org>/chat_conversations/<id> with the JSON body
+ * {name}.
+ */
+const RENAME_PATH =
+  /^\/api\/organizations\/[^/]+\/chat_conversations\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i;
+
+const RENAMES: readonly NetRename[] = [
+  {
+    method: 'PUT',
+    conversationId: (url) =>
+      RENAME_PATH.exec(url.pathname)?.[1]?.toLowerCase() ?? null,
+    field: 'name',
+  },
+];
+
+/**
+ * Chat titles (owner's snapshots, 19 Dec 2026): each sidebar row's title
+ * span, its tooltip (data-tip on the row) and its menu button's label
+ * ("More options for …"); the header's title button (its text and "…,
+ * rename chat") and its menu button (data-tip and aria-label).
+ */
+export const CLAUDE_TITLES: TitleSurfaces = {
+  text: [
+    'li[data-row] a[data-row-main-button] > span',
+    '[data-testid="chat-header"] button[data-action="name"]',
+  ],
+  attributes: [
+    { selector: 'li[data-row][data-tip]', attribute: 'data-tip' },
+    {
+      selector: 'li[data-row] button[data-action="row"]',
+      attribute: 'aria-label',
+    },
+    {
+      selector: '[data-testid="chat-header"] button[data-action="name"]',
+      attribute: 'aria-label',
+    },
+    {
+      selector: 'button[data-testid="chat-title-menu"]',
+      attribute: 'data-tip',
+    },
+    {
+      selector: 'button[data-testid="chat-title-menu"]',
+      attribute: 'aria-label',
+    },
+  ],
+};
+
 const isClaudeHost = (hostname: string): boolean =>
   hostname === NET.hostname || hostname.endsWith(`.${NET.hostname}`);
 
@@ -186,6 +237,7 @@ export const claudeNetRules: SiteNetRules = {
   endpoints: ENDPOINTS,
   skip: SKIP,
   background: BACKGROUND,
+  renames: RENAMES,
 };
 
 const isStopButton = (button: HTMLElement): boolean =>
@@ -314,5 +366,6 @@ export function createClaudeAdapter(doc: Document = document): ClaudeAdapter {
     },
 
     readCardText: cardText,
+    titleSurfaces: CLAUDE_TITLES,
   };
 }

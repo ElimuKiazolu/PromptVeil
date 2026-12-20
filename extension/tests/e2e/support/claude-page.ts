@@ -34,6 +34,7 @@ export interface ClaudePageApi {
 interface StoredMessage {
   readonly role: 'user' | 'assistant';
   readonly text: string;
+  readonly memory?: string;
 }
 
 export function claudePageMain(): void {
@@ -51,11 +52,28 @@ export function claudePageMain(): void {
   };
   const thread = byId('thread');
   const convs = byId('convs');
+  const rows = byId('rows');
+  const header = byId('header');
+  let titleData: { id: string; title: string }[] = [];
   const docText = byId('doc-text');
   const DOC_SAVE_DELAY_MS = 1000;
   let current: string | null = null;
   let rendered = 0;
   let syncing = false;
+
+  /** A rename as claude.ai sends it, with exactly this body text. */
+  const renameWith = (id: string, body: string): Promise<'saved' | 'failed'> =>
+    fetch(`${ORG}/chat_conversations/${id}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body,
+    }).then(
+      () => {
+        void loadTitles();
+        return 'saved' as const;
+      },
+      () => 'failed' as const,
+    );
 
   const api: PageApi = {
     cardSaves: [],
@@ -63,6 +81,11 @@ export function claudePageMain(): void {
     localUrls: [],
     pageshows: [],
     failedSends: 0,
+    rename: (id, title) => renameWith(id, JSON.stringify({ name: title })),
+    renameRaw: (id, body) => renameWith(id, body),
+    rerenderTitles: () => {
+      renderRows();
+    },
     request: (request) =>
       fetch(request.url, {
         method: request.method,
@@ -229,6 +252,9 @@ export function claudePageMain(): void {
     }
     const reply = node.querySelector('[data-cds="AssistantMessage"]');
     reply?.setAttribute('data-is-streaming', 'true');
+    if (message.memory !== undefined && reply) {
+      reply.prepend(memoryLine(message.memory));
+    }
     thread.append(node);
     // Written while "streaming", then marked finished.
     setTimeout(() => {
@@ -270,12 +296,132 @@ export function claudePageMain(): void {
     }
   };
 
+  /**
+   * The memory line of a reply (owner's snapshot, TurnStatus): "Updated
+   * memory" and the file name in sibling inline spans, the file's path as
+   * the name span's title and the toggle's aria-description.
+   */
+  const memoryLine = (file: string): HTMLElement => {
+    const path = `/people/${file}`;
+    const status = document.createElement('div');
+    status.setAttribute('data-testid', 'TurnStatus');
+    status.setAttribute('data-cds', 'TurnStatus');
+    status.setAttribute('data-state', 'done');
+    const row = document.createElement('div');
+    row.setAttribute('role', 'group');
+    row.setAttribute('data-cds-row', '');
+    const text = document.createElement('span');
+    text.id = 'memory-text';
+    const label = document.createElement('span');
+    label.id = 'memory-label';
+    const morph = document.createElement('span');
+    morph.setAttribute('data-morph-key', 'done|Updated memory');
+    const word = document.createElement('span');
+    word.setAttribute('dir', 'auto');
+    word.textContent = 'Updated memory';
+    morph.append(word);
+    label.append(morph);
+    const meta = document.createElement('span');
+    meta.id = 'memory-meta';
+    meta.setAttribute('data-cds-row-subject', '');
+    meta.setAttribute('dir', 'auto');
+    meta.title = path;
+    meta.textContent = file;
+    text.append(label, meta);
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-labelledby', 'memory-label memory-meta');
+    toggle.setAttribute('aria-description', path);
+    row.append(text, toggle);
+    status.append(row);
+    return status;
+  };
+
+  /**
+   * The chat header (owner's snapshot): the title button (its text and
+   * "…, rename chat") and the title menu button (data-tip and aria-label
+   * "More options for …").
+   */
+  const renderHeader = (): void => {
+    header.replaceChildren();
+    const title = titleData.find((entry) => entry.id === current)?.title;
+    if (title === undefined) return;
+    const bar = document.createElement('header');
+    bar.setAttribute('role', 'toolbar');
+    bar.setAttribute('data-testid', 'chat-header');
+    const heading = document.createElement('h2');
+    const name = document.createElement('button');
+    name.type = 'button';
+    name.setAttribute('data-tip', 'Rename');
+    name.setAttribute('aria-label', `${title}, rename chat`);
+    name.setAttribute('data-action', 'name');
+    const span = document.createElement('span');
+    span.setAttribute('dir', 'auto');
+    span.textContent = title;
+    name.append(span);
+    heading.append(name);
+    const menu = document.createElement('button');
+    menu.type = 'button';
+    menu.setAttribute('data-tip', `More options for ${title}`);
+    menu.setAttribute('aria-label', `More options for ${title}`);
+    menu.setAttribute('data-testid', 'chat-title-menu');
+    menu.setAttribute('data-action', 'title');
+    bar.append(heading, menu);
+    header.append(bar);
+  };
+
+  /**
+   * Sidebar rows (owner's snapshot): the row carries the title as data-tip,
+   * the link's span holds it, the menu button says "More options for …".
+   * Rendered afresh each time, as a React list re-renders.
+   */
+  const renderRows = (): void => {
+    rows.replaceChildren();
+    for (const { id, title } of titleData) {
+      const row = document.createElement('li');
+      row.setAttribute('data-row-key', `chat:${id}`);
+      row.setAttribute('data-row', '');
+      row.setAttribute('data-tip', title);
+      row.setAttribute('data-tip-side', 'right');
+      const link = document.createElement('a');
+      link.href = `/chat/${id}`;
+      link.setAttribute('data-row-main-button', 'true');
+      const span = document.createElement('span');
+      span.setAttribute('dir', 'auto');
+      span.setAttribute('data-name-cut', '');
+      span.textContent = title;
+      link.append(span);
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.setAttribute('aria-label', `More options for ${title}`);
+      more.setAttribute('data-action', 'row');
+      row.append(link, more);
+      rows.append(row);
+    }
+    renderHeader();
+  };
+
+  /** Loads the rows after a loading placeholder, as the sidebar does. */
+  const loadTitles = async (): Promise<void> => {
+    const loading = document.createElement('li');
+    loading.setAttribute('role', 'status');
+    loading.textContent = 'Loading chats';
+    rows.replaceChildren(loading);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    titleData = (await (await fetch('/api/e2e/titles')).json()) as {
+      id: string;
+      title: string;
+    }[];
+    renderRows();
+  };
+
   const show = (): void => {
     current = idFromPath();
     rendered = 0;
     thread.replaceChildren();
     void sync();
     void list();
+    void loadTitles();
   };
 
   const send = (): void => {
@@ -302,6 +448,7 @@ export function claudePageMain(): void {
               current = id;
               void sync();
               void list();
+              void loadTitles();
             }, 800);
           } else {
             void sync();
@@ -346,14 +493,13 @@ export function claudePageMain(): void {
     if (target?.closest('#rename-save') && current !== null) {
       const input = byId('rename-input');
       const name = input instanceof HTMLInputElement ? input.value : '';
-      void fetch(`${ORG}/chat_conversations/${current}`, {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name }),
-      }).then(
-        () => api.renames.push('saved'),
-        () => api.renames.push('failed'),
-      );
+      const body =
+        api.renameShape === 'unpinned'
+          ? JSON.stringify({ name, source: 'sidebar' })
+          : JSON.stringify({ name });
+      void renameWith(current, body).then((outcome) => {
+        api.renames.push(outcome);
+      });
       return;
     }
     if (target?.closest('[data-testid="chat-input-send"]')) {

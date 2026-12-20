@@ -39,6 +39,8 @@ export interface RecordedRequest {
   readonly url: string;
   readonly body: string;
   readonly at: number;
+  /** The check running when the site received it ('' before the first). */
+  readonly check: string;
 }
 
 export interface Card {
@@ -49,24 +51,50 @@ export interface Card {
 export interface Reply {
   readonly text: string;
   readonly card?: Card;
+  /**
+   * claude.ai: a memory line ("Updated memory <file>") shown in the reply,
+   * as claude.ai's TurnStatus row (label and file name in sibling spans).
+   */
+  readonly memory?: string;
 }
 
 /** Builds the assistant's reply to a received prompt; null = default. */
 export type ReplyHandler = (prompt: string) => Reply | null;
 
+/** Builds a new chat's title from its first prompt; null = default. */
+export type TitleHandler = (prompt: string) => string | null;
+
 interface StoredMessage {
   readonly role: 'user' | 'assistant';
   readonly text: string;
   readonly card?: Card;
+  readonly memory?: string;
+}
+
+/** A chat title the site stores (generated, or set by a rename). */
+export interface StoredTitle {
+  readonly host: string;
+  readonly title: string;
+}
+
+/** The default title: the first prompt's first seven words. */
+function defaultTitle(prompt: string): string {
+  return prompt.split(/\s+/u).slice(0, 7).join(' ');
 }
 
 export interface Site {
   readonly port: number;
   readonly requests: readonly RecordedRequest[];
+  /** The check running now; each request is filed under it. */
+  currentCheck: string;
   /** Message texts as the site received them, in order. */
   readonly prompts: readonly string[];
   /** Replaces the reply builder until reset with null. */
   replyWith(handler: ReplyHandler | null): void;
+  /** Replaces the title builder for new chats until reset with null. */
+  titleWith(handler: TitleHandler | null): void;
+  /** Chat titles as the site stores them, by conversation ID. */
+  readonly titles: ReadonlyMap<string, StoredTitle>;
   close(): Promise<void>;
 }
 
@@ -109,7 +137,8 @@ function chatPage(): string {
     /(<p class="TextBase-hXhSqg Text-lIMP0_" data-d-text-flow="" data-d-component="text">)[^<]*<\//,
   );
   return `<!doctype html><html><head><meta charset="utf-8"><title>ChatGPT</title></head><body>
-<nav id="sidebar"><a href="/" id="new-chat">New chat</a><button type="button" id="new-chat-app">New chat (in app)</button><div id="rename"><input id="rename-input" aria-label="Chat name"><button id="rename-save" type="button">Rename</button></div><div id="convs"></div></nav>
+<nav id="sidebar"><a href="/" id="new-chat">New chat</a><button type="button" id="new-chat-app">New chat (in app)</button><div id="rename"><input id="rename-input" aria-label="Chat name"><button id="rename-save" type="button">Rename</button></div><div id="convs"></div><div id="rows" role="list" style="position:fixed;top:0;right:0;width:220px;max-height:96px;overflow:auto"></div></nav>
+<div id="header" style="position:fixed;top:100px;right:0;width:220px"></div>
 <main id="thread"></main>
 <template id="tpl-user">${user}</template>
 <template id="tpl-reply">${reply}</template>
@@ -159,7 +188,8 @@ function claudePage(): string {
     '<p data-bid="p1" id="doc-text"></p>',
   );
   return `<!doctype html><html><head><meta charset="utf-8"><title>Claude</title></head><body>
-<nav id="sidebar"><a href="/new" id="new-chat">New chat</a><div id="rename"><input id="rename-input" aria-label="Chat name"><button id="rename-save" type="button">Rename</button></div><div id="convs"></div></nav>
+<nav id="sidebar"><a href="/new" id="new-chat">New chat</a><div id="rename"><input id="rename-input" aria-label="Chat name"><button id="rename-save" type="button">Rename</button></div><div id="convs"></div><ul id="rows" style="position:fixed;top:0;right:0;width:220px;max-height:96px;overflow:auto"></ul></nav>
+<div id="header" style="position:fixed;top:100px;right:0;width:220px"></div>
 <main id="thread"></main>
 <aside id="doc">${doc}</aside>
 <template id="tpl-user">${user}</template>
@@ -274,8 +304,43 @@ export async function startSite(): Promise<Site> {
   ]);
   const conversations = new Map<string, StoredMessage[]>();
   const requests: RecordedRequest[] = [];
+  /** The check the next requests are filed under. */
+  const filed = { check: '' };
   const prompts: string[] = [];
   let handler: ReplyHandler | null = null;
+  let titleHandler: TitleHandler | null = null;
+  const titles = new Map<string, StoredTitle>();
+  /** A new chat's title, from its first prompt. */
+  const entitle = (host: string, id: string, prompt: string): void => {
+    if (titles.has(id)) return;
+    titles.set(id, {
+      host,
+      title: titleHandler?.(prompt) ?? defaultTitle(prompt),
+    });
+  };
+  /** A rename's new title, when the body is the JSON the site expects. */
+  const renamed = (id: string, body: string, field: string): void => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body);
+    } catch (error) {
+      // Not the site's shape: the title stays.
+      if (error instanceof SyntaxError) return;
+      throw error;
+    }
+    const title: unknown =
+      typeof parsed === 'object' && parsed !== null
+        ? Reflect.get(parsed, field)
+        : undefined;
+    const host = titles.get(id)?.host;
+    if (typeof title === 'string' && host !== undefined) {
+      titles.set(id, { host, title });
+    }
+  };
+  const titleList = (host: string): { id: string; title: string }[] =>
+    [...titles.entries()]
+      .filter(([, stored]) => stored.host === host)
+      .map(([id, stored]) => ({ id, title: stored.title }));
 
   const server: Server = createServer({ key, cert }, (req, res) => {
     const chunks: Buffer[] = [];
@@ -285,7 +350,14 @@ export async function startSite(): Promise<Site> {
       const body = Buffer.concat(chunks).toString('utf8');
       const method = req.method ?? 'GET';
       const path = req.url ?? '/';
-      requests.push({ host, method, url: path, body, at: Date.now() });
+      requests.push({
+        host,
+        method,
+        url: path,
+        body,
+        at: Date.now(),
+        check: filed.check,
+      });
       const json = (value: unknown): void => {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify(value));
@@ -375,9 +447,28 @@ export async function startSite(): Promise<Site> {
           const reply = handler?.(prompt) ?? defaultReply(prompt);
           messages.push(
             { role: 'user', text: prompt },
-            { role: 'assistant', text: reply.text },
+            {
+              role: 'assistant',
+              text: reply.text,
+              ...(reply.memory === undefined ? {} : { memory: reply.memory }),
+            },
           );
           conversations.set(id, messages);
+          entitle(CLAUDE_HOST, id, prompt);
+          json({ ok: true });
+          return;
+        }
+        if (url.pathname === '/api/e2e/titles') {
+          json(titleList(CLAUDE_HOST));
+          return;
+        }
+        // Renames: PUT …/chat_conversations/<id> {name} (live, P8.4).
+        const rename =
+          /^\/api\/organizations\/[^/]+\/chat_conversations\/([0-9a-f-]{36})$/.exec(
+            url.pathname,
+          );
+        if (method === 'PUT' && rename?.[1]) {
+          renamed(rename[1], body, 'name');
           json({ ok: true });
           return;
         }
@@ -414,7 +505,23 @@ export async function startSite(): Promise<Site> {
         const reply = handler?.(text) ?? defaultReply(text);
         messages.push({ role: 'user', text }, { role: 'assistant', ...reply });
         conversations.set(id, messages);
+        entitle(SITE_HOST, id, text);
         json({ conversation_id: id });
+        return;
+      }
+      if (url.pathname === '/api/titles') {
+        json(titleList(SITE_HOST));
+        return;
+      }
+      // Renames: POST /backend-api/conversation/id/<id>/rename {title}
+      // (live, P8.4).
+      const rename =
+        /^\/backend-api\/conversation\/id\/([A-Za-z0-9-]+)\/rename$/.exec(
+          url.pathname,
+        );
+      if (method === 'POST' && rename?.[1]) {
+        renamed(rename[1], body, 'title');
+        json({ ok: true });
         return;
       }
       if (url.pathname.startsWith('/backend-api/')) {
@@ -436,10 +543,20 @@ export async function startSite(): Promise<Site> {
   return {
     port,
     requests,
+    get currentCheck() {
+      return filed.check;
+    },
+    set currentCheck(check: string) {
+      filed.check = check;
+    },
     prompts,
     replyWith(next) {
       handler = next;
     },
+    titleWith(next) {
+      titleHandler = next;
+    },
+    titles,
     close: () =>
       new Promise<void>((resolve, reject) => {
         server.closeAllConnections();

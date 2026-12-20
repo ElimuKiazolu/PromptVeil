@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_BLOCKED_FORMS,
+  parseDraft,
   parseRedefined,
   parseReport,
   parseVerdict,
@@ -152,5 +153,65 @@ describe('redefinition reports', () => {
     }
     expect(parseRedefined('not json')).toBeNull();
     expect(parseRedefined(null)).toBeNull();
+  });
+});
+
+describe('renames on the channel (P8.4)', () => {
+  it('carries the renamed conversation in a verify request', () => {
+    expect(
+      parseVerifyRequest(
+        JSON.stringify({
+          id: 2,
+          texts: ['Notes'],
+          category: 'write',
+          rename: 'abc-123',
+        }),
+      ),
+    ).toEqual({
+      id: 2,
+      texts: ['Notes'],
+      category: 'write',
+      rename: 'abc-123',
+    });
+    for (const rename of ['', 'a/b', 7, 'x'.repeat(129)]) {
+      expect(
+        parseVerifyRequest(
+          JSON.stringify({ id: 2, texts: ['x'], category: 'write', rename }),
+        ),
+      ).toBeNull();
+    }
+  });
+
+  it('carries a masked title in a verdict', () => {
+    expect(
+      parseVerdict(
+        JSON.stringify({ id: 2, block: false, possible: 0, title: 'Notes' }),
+      ),
+    ).toEqual({ id: 2, block: false, possible: 0, title: 'Notes' });
+    expect(
+      parseVerdict(
+        JSON.stringify({ id: 2, block: false, possible: 0, title: 3 }),
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('draft sets on the channel (P8.4)', () => {
+  const form = { length: 12, roll: 7, hash: 'a'.repeat(64) };
+
+  it('accepts a list of keyed forms, empty included', () => {
+    expect(parseDraft(JSON.stringify({ forms: [form] }))).toEqual({
+      forms: [form],
+    });
+    expect(parseDraft(JSON.stringify({ forms: [] }))).toEqual({ forms: [] });
+  });
+
+  it('rejects anything else', () => {
+    expect(parseDraft(JSON.stringify({}))).toBeNull();
+    expect(parseDraft(JSON.stringify({ forms: ['dana'] }))).toBeNull();
+    expect(
+      parseDraft(JSON.stringify({ forms: [{ ...form, hash: 'x' }] })),
+    ).toBeNull();
+    expect(parseDraft('not json')).toBeNull();
   });
 });

@@ -3,8 +3,10 @@ import { devlog } from '@/src/shared/devlog.ts';
 
 export interface DraftPrepassOptions {
   adapter: SiteAdapter;
-  /** Starts the background analysis of a draft. */
-  prepare: (text: string) => Promise<void>;
+  /** Starts the background analysis of a draft in `editor`. */
+  prepare: (text: string, editor: Element) => Promise<void>;
+  /** The draft in `editor` is empty now (or the editor is gone). */
+  emptied?: (editor: Element) => void;
   /** Removes every listener and pending timer when aborted. */
   signal: AbortSignal;
   target?: Window;
@@ -25,6 +27,7 @@ export const DEFAULT_PAUSE_MS = 300;
 export function startDraftPrepass({
   adapter,
   prepare,
+  emptied,
   signal,
   target = window,
   pauseMs = DEFAULT_PAUSE_MS,
@@ -37,9 +40,14 @@ export function startDraftPrepass({
     const composer = pending;
     pending = null;
     if (composer === null || signal.aborted) return;
+    const editor = composer.getEditor();
+    if (editor === null) return;
     // An edit box saved by Enter is gone before the pause ends; its text
     // was checked by the send itself.
-    if (composer.getEditor()?.isConnected !== true) return;
+    if (!editor.isConnected) {
+      emptied?.(editor);
+      return;
+    }
     let text: string;
     try {
       text = composer.readPrompt();
@@ -47,8 +55,11 @@ export function startDraftPrepass({
       devlog('prepass.failed', { error });
       return;
     }
-    if (text.trim().length === 0) return;
-    prepare(text).catch((error: unknown) => {
+    if (text.trim().length === 0) {
+      emptied?.(editor);
+      return;
+    }
+    prepare(text, editor).catch((error: unknown) => {
       devlog('prepass.failed', { error });
     });
   };

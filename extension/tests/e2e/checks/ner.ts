@@ -195,7 +195,10 @@ export const nerChecks: readonly Check[] = [
           10_000,
           'page',
         );
-        const renamed = await tab.rename(`Notes for ${name}`);
+        // A rename body the net does not rewrite (P8.4 masks pinned ones).
+        const renamed = await tab.rename(`Notes for ${name}`, {
+          shape: 'unpinned',
+        });
         assert(renamed === 'failed', `the rename was ${renamed}`);
         assert(
           !h.site.requests.slice(before).some((r) => carries(r.body, name)),

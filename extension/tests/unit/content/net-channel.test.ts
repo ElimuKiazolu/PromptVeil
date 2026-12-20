@@ -46,6 +46,7 @@ function handlers() {
   return {
     onKey: vi.fn(),
     onAdd: vi.fn(),
+    onDraft: vi.fn(),
     setTimer: (handler: () => void, ms: number) => {
       setTimeout(handler, ms);
     },
@@ -537,7 +538,7 @@ describe('block reports for notices', () => {
   it('names the type of a value masked earlier through its keyed form', () => {
     const { FakeNavigator, bridge, reports } = setUp();
     bridge.sync([{ ...NINO, entity: 'NATIONAL_ID' }]);
-    new FakeNavigator().sendBeacon('/ces/v1/t', 'note AB123456C');
+    new FakeNavigator().sendBeacon('/backend-api/t', 'note AB123456C');
     const [report] = blockedReports(reports);
     expect(report).toMatchObject({
       tier: 2,

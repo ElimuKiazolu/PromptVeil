@@ -72,7 +72,7 @@ import { localeForRegion, type LocaleId } from '../surrogate/words/locales.ts';
 import { createWordStore, type WordLoader } from '../surrogate/words/store.ts';
 
 /** Changes whenever the module's exports change shape. */
-export const DETECTION_API_VERSION = 11;
+export const DETECTION_API_VERSION = 12;
 
 export interface DetectionConfig {
   readonly homeRegions: readonly CountryCode[];
@@ -147,6 +147,11 @@ export interface DetectionRuntime {
   analyse(text: string): Promise<Detection[]>;
   /** Background pre-pass while the user writes. */
   prepare(text: string): Promise<void>;
+  /**
+   * The rule detections in this text only (no model): what a draft is known
+   * to hold before its NER batch answers. Uncached; rules are fast.
+   */
+  rules(text: string): Promise<Detection[]>;
   /**
    * The detections in this text, for the request safety net's check of
    * text the site saves (e.g. writing blocks). Its own cache of recent texts,
@@ -484,6 +489,16 @@ export function createDetection(
       },
       ...(cacheSize === undefined ? {} : { cacheSize }),
     });
+  /** The rules alone under the current settings (rebuilt on configure). */
+  const rulesFor = (settings: DetectionConfig) =>
+    rulesAnalysis({
+      homeRegions: settings.homeRegions,
+      preferredRegions: settings.preferredRegions,
+      entityTypes: settings.entityTypes,
+      packs: enabledPacks(COUNTRY_PACKS, settings.idPacks),
+      maskPrivateIps: settings.maskPrivateIps,
+    });
+  let rulesOnly = rulesFor(config);
   let analyzer = analyzerFor(config, 'send');
   let scanner = analyzerFor(config, 'write', SCAN_CACHE_SIZE, true);
   // Message checks have their own cache, so one never joins a run started
@@ -492,6 +507,7 @@ export function createDetection(
   return {
     analyse: (text) => analyzer.analyse(text),
     prepare: (text) => analyzer.prepare(text),
+    rules: (text) => rulesOnly(text, createCheckpoint(yielder), false),
     scan: (text, urgency) =>
       urgency === 'message'
         ? messageScanner.analyse(text)
@@ -590,6 +606,7 @@ export function createDetection(
       generateStandIn(request, seed, attempt, env()),
     configure: (next) => {
       current = next;
+      rulesOnly = rulesFor(next);
       const previous = analyzer;
       const previousScanner = scanner;
       const previousMessageScanner = messageScanner;

@@ -36,6 +36,20 @@ export interface PageApi {
   /** Message requests the page could not send (blocked or failed). */
   failedSends: number;
   request(request: PageRequest): Promise<RequestOutcome>;
+  /**
+   * Copies with chat titles (ChatGPT, claude.ai): renames chat `id` as the
+   * site does; 'saved' or 'failed'.
+   */
+  rename?: (id: string, title: string) => Promise<'saved' | 'failed'>;
+  /** Sends a rename of chat `id` with exactly this body text. */
+  renameRaw?: (id: string, body: string) => Promise<'saved' | 'failed'>;
+  /** Renders the sidebar rows and header again from the site's data. */
+  rerenderTitles?: () => void;
+  /**
+   * How the rename control writes its body: 'site' as the site does,
+   * 'unpinned' with an extra field (a shape the net does not rewrite).
+   */
+  renameShape?: 'site' | 'unpinned';
 }
 
 interface StoredMessage {
@@ -58,6 +72,9 @@ export function pageMain(): void {
   };
   const thread = byId('thread');
   const convs = byId('convs');
+  const rows = byId('rows');
+  const header = byId('header');
+  let titleData: { id: string; title: string }[] = [];
   /**
    * A card is saved this long after the last keystroke (ChatGPT's own delay
    * is not known; the extension's warning comes 300 ms after typing stops).
@@ -68,12 +85,31 @@ export function pageMain(): void {
   let rendered = 0;
   let syncing = false;
 
+  /** A rename as ChatGPT sends it, with exactly this body text. */
+  const renameWith = (id: string, body: string): Promise<'saved' | 'failed'> =>
+    fetch(`/backend-api/conversation/id/${id}/rename`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    }).then(
+      () => {
+        void loadTitles();
+        return 'saved' as const;
+      },
+      () => 'failed' as const,
+    );
+
   const api: PageApi = {
     cardSaves: [],
     renames: [],
     localUrls: [],
     pageshows: [],
     failedSends: 0,
+    rename: (id, title) => renameWith(id, JSON.stringify({ title })),
+    renameRaw: renameWith,
+    rerenderTitles: () => {
+      renderRows();
+    },
     request: (request) => {
       if (request.transport === 'beacon') {
         return Promise.resolve(
@@ -220,12 +256,91 @@ export function pageMain(): void {
     }
   };
 
+  /**
+   * The chat header (owner's snapshot): the title in a menu button, two
+   * spans deep. ChatGPT shows none on a new chat.
+   */
+  const renderHeader = (): void => {
+    header.replaceChildren();
+    const title = titleData.find((entry) => entry.id === current)?.title;
+    if (title === undefined) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('data-chat-title-menu', 'true');
+    const outer = document.createElement('span');
+    outer.className = 'min-w-0 truncate';
+    const inner = document.createElement('span');
+    inner.className = 'block truncate';
+    inner.textContent = title;
+    outer.append(inner);
+    button.append(outer);
+    header.append(button);
+  };
+
+  /**
+   * Sidebar rows (owner's snapshot): a row group and its link carry the
+   * title as aria-label, the title span is nested three deep, and the
+   * active row has aria-current="page". Rendered afresh each time, as a
+   * React list re-renders.
+   */
+  const renderRows = (): void => {
+    rows.replaceChildren();
+    for (const { id, title } of titleData) {
+      const item = document.createElement('div');
+      item.setAttribute('role', 'listitem');
+      const group = document.createElement('div');
+      group.setAttribute('data-sidebar-archive-chatgpt-id', id);
+      group.setAttribute('aria-label', title);
+      group.setAttribute('role', 'group');
+      const link = document.createElement('a');
+      link.setAttribute('data-interactive-row-link', 'true');
+      link.setAttribute('aria-label', title);
+      link.href = `/c/${id}`;
+      if (id === current) {
+        group.setAttribute('aria-current', 'page');
+        link.setAttribute('aria-current', 'page');
+      }
+      const titleSpan = document.createElement('span');
+      titleSpan.setAttribute('data-thread-title', 'true');
+      const marquee = document.createElement('span');
+      marquee.setAttribute('data-marquee-content', 'true');
+      const text = document.createElement('span');
+      text.setAttribute('dir', 'auto');
+      text.textContent = title;
+      marquee.append(text);
+      titleSpan.append(marquee);
+      link.append(titleSpan);
+      group.append(link);
+      item.append(group);
+      rows.append(item);
+    }
+    renderHeader();
+  };
+
+  /** Loads the rows after a "Loading chats" placeholder, as ChatGPT does. */
+  const loadTitles = async (): Promise<void> => {
+    const loading = document.createElement('div');
+    loading.setAttribute('role', 'status');
+    const label = document.createElement('span');
+    label.className = 'sr-only';
+    label.textContent = 'Loading chats';
+    loading.append(label);
+    rows.replaceChildren(loading);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    titleData = (await (await fetch('/api/titles')).json()) as {
+      id: string;
+      title: string;
+    }[];
+    renderRows();
+  };
+
   const show = (): void => {
     current = idFromPath();
     rendered = 0;
     thread.replaceChildren();
     void sync();
     void list();
+    void loadTitles();
   };
 
   /**
@@ -267,18 +382,18 @@ export function pageMain(): void {
       show();
       return;
     }
-    // Renaming the chat: PATCH …/conversation/<id> with the new title.
+    // Renaming the chat: POST …/conversation/id/<id>/rename {title}, as
+    // ChatGPT does (owner's live net.write line, P8.4).
     if (target?.closest('#rename-save') && current !== null) {
       const input = byId('rename-input');
       const title = input instanceof HTMLInputElement ? input.value : '';
-      void fetch(`/backend-api/conversation/${current}`, {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ title }),
-      }).then(
-        () => api.renames.push('saved'),
-        () => api.renames.push('failed'),
-      );
+      const body =
+        api.renameShape === 'unpinned'
+          ? JSON.stringify({ title, source: 'sidebar' })
+          : JSON.stringify({ title });
+      void renameWith(current, body).then((outcome) => {
+        api.renames.push(outcome);
+      });
       return;
     }
     const button = target?.closest(
@@ -322,6 +437,7 @@ export function pageMain(): void {
               current = reply.conversation_id;
               void sync();
               void list();
+              void loadTitles();
             }, 800);
           } else {
             void sync();

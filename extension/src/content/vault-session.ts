@@ -164,6 +164,28 @@ export interface VaultSession {
   /** Normal forms (candidateKey) of every stand-in this tab restores. */
   knownStandInKeys(): ReadonlySet<string>;
   /**
+   * Looks up text the site shows as chat titles (sidebar, header) in the
+   * site's conversations, like lookupForeign but without keeping anything:
+   * per text, a restore-only mapping (a single name part with the 'name'
+   * rule), 'ambiguous', or null. Failures resolve as nulls (restoring only).
+   */
+  lookupTitles(
+    texts: readonly string[],
+  ): Promise<(StandInMapping | 'ambiguous' | null)[]>;
+  /**
+   * Like `mask`, for another conversation of the site (`conversationId`,
+   * site-prefixed): stores the stand-ins there and keeps nothing here. Used
+   * for a rename of a chat that is not the one shown. Rejects on any
+   * failure or when the page's conversation changes meanwhile.
+   */
+  maskIn(
+    conversationId: string,
+    items: readonly MaskItem[],
+    issue: (vault: IssueVault) => Promise<IssuedStandIn[]>,
+  ): Promise<IssuedStandIn[]>;
+  /** The current conversation's ID (site-prefixed), or null. */
+  conversationId(): string | null;
+  /**
    * For each item: true when the conversation holds it or its site has an
    * active stand-in for it (P8.4: a name part known as one person's). Looks
    * up without writing; any failure rejects (the Send is then blocked).
@@ -566,7 +588,8 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
     let ambiguous = 0;
     for (const found of result.value.results) {
       if (found.status === 'ambiguous') ambiguous += 1;
-      if (found.status !== 'match') continue;
+      // Single name parts are looked up for titles only (lookupTitles).
+      if (found.status !== 'match' || found.part) continue;
       const key = found.standIn.toLowerCase();
       if (byStandIn.has(key) || foreign.has(key)) continue;
       const parts = found.type === 'PERSON' ? found.variants : [];
@@ -594,6 +617,55 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
     }
     if (matched > 0) publish();
     return { matched, ambiguous };
+  };
+
+  const lookupTitles = async (
+    texts: readonly string[],
+  ): Promise<(StandInMapping | 'ambiguous' | null)[]> => {
+    const nothing = texts.map(() => null);
+    const target = conversation;
+    if (disposed || target === null || texts.length === 0) return nothing;
+    const result = await messenger.send(
+      'vault.lookup',
+      { conversationId: target.id, texts: [...texts] },
+      { timeoutMs: LOOKUP_TIMEOUT_MS },
+    );
+    if (isDisposed()) return nothing;
+    if (!result.ok || result.value.status !== 'ok') {
+      devlog('session.failed', {
+        reason: result.ok ? 'vault-error' : result.error,
+      });
+      return nothing;
+    }
+    return result.value.results.map((found) => {
+      if (found.status === 'ambiguous') return 'ambiguous';
+      if (found.status !== 'match') return null;
+      if (found.part) {
+        // A stand-in name part: as written or in capitals, like the parts
+        // of the conversation's own names.
+        return {
+          standIn: found.standIn,
+          real: found.real,
+          boundary: 'name',
+          netForms: [],
+          entity: 'PERSON',
+        };
+      }
+      const parts = found.type === 'PERSON' ? found.variants : [];
+      return {
+        standIn: found.standIn,
+        real: found.real,
+        boundary: boundaryFor(found.type, found.standIn),
+        netForms: [],
+        entity: found.type,
+        variants: variantsFor(
+          found.type,
+          found.standIn,
+          found.normalised,
+          parts,
+        ),
+      };
+    });
   };
 
   const fail = (reason: DevReason): never => {
@@ -724,14 +796,18 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
    * every reply is dropped (the masking fails) once the page has moved to
    * another conversation or the values were dropped.
    */
-  const vaultFor = (target: Conversation, masking: number): IssueVault => {
+  const vaultFor = (
+    target: Conversation,
+    masking: number,
+    useCache = true,
+  ): IssueVault => {
     const current = (): void => {
       if (masking !== generation || isDisposed()) fail('prompt-changed');
     };
     return {
       prepare: async (items) => {
         // Looked up while the user typed: nothing to ask for.
-        const cached = cacheFor(target);
+        const cached = useCache ? cacheFor(target) : null;
         if (cached !== null && cached.dateOffsetDays !== null) {
           const hits = items.map((item) => cached.values.get(itemKey(item)));
           if (hits.every((hit) => hit !== undefined)) {
@@ -761,10 +837,12 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
           dateOffsetDays = result.value.dateOffsetDays;
           values.push(...result.value.items.map(preparedValue));
         }
-        const cache = cacheOf(target, dateOffsetDays);
-        for (const [index, value] of values.entries()) {
-          const item = items[index];
-          if (item !== undefined) cache.values.set(itemKey(item), value);
+        if (useCache) {
+          const cache = cacheOf(target, dateOffsetDays);
+          for (const [index, value] of values.entries()) {
+            const item = items[index];
+            if (item !== undefined) cache.values.set(itemKey(item), value);
+          }
         }
         return { dateOffsetDays, values };
       },
@@ -801,7 +879,7 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
           missing += result.value.missing;
         }
         // Stored now: later sends reuse these stand-ins.
-        const cache = cacheFor(target);
+        const cache = useCache ? cacheFor(target) : null;
         for (const [index, value] of values.entries()) {
           const entry = entries[index];
           if (cache !== null && entry !== undefined && value.kind !== 'taken') {
@@ -866,6 +944,30 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
       }
       if (target.urlId === null && standIns.length > 0) pendingUsed = true;
       if (added) publish();
+      return standIns;
+    });
+  };
+
+  const maskIn = (
+    conversationId: string,
+    items: readonly MaskItem[],
+    issue: (vault: IssueVault) => Promise<IssuedStandIn[]>,
+  ): Promise<IssuedStandIn[]> => {
+    checkConversation();
+    // The chat shown: its stand-ins are this tab's too.
+    if (conversation?.id === conversationId) return mask(items, issue);
+    const target: Conversation = { id: conversationId, urlId: conversationId };
+    const masking = generation;
+    return serial(async () => {
+      if (disposed) return fail('disposed');
+      if (masking !== generation) return fail('prompt-changed');
+      // Another chat's values are not this conversation's: no cache, and
+      // nothing kept here.
+      const standIns = await issue(vaultFor(target, masking, false));
+      if (masking !== generation || isDisposed()) {
+        return fail('prompt-changed');
+      }
+      if (standIns.length !== items.length) return fail('count-mismatch');
       return standIns;
     });
   };
@@ -959,6 +1061,9 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
     handleNotice,
     lookupForeign,
     knownStandInKeys: knownKeys,
+    lookupTitles,
+    maskIn,
+    conversationId: () => conversation?.id ?? null,
     knownOnSite: async (items) => {
       const target = conversation;
       if (disposed || target === null || items.length === 0) {

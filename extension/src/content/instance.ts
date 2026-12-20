@@ -1,16 +1,23 @@
 import type { SiteAdapter } from '@/src/adapters/types.ts';
 import { devlog } from '@/src/shared/devlog.ts';
-import type { StandInSource } from '@/src/core/restore/index.ts';
+import type {
+  StandInMapping,
+  StandInSource,
+} from '@/src/core/restore/index.ts';
 import { startDraftPrepass } from './draft-prepass.ts';
 import { installInterceptor, type PromptTransform } from './interceptor.ts';
 import type { NetBridge } from './net-bridge.ts';
 import { startRestorer } from './restorer.ts';
+import { startTitleRestorer, type TitleRestorer } from './title-restorer.ts';
 import { installSendGuard } from './send-guard.ts';
 import { INSTANCE_STARTED_EVENT } from './send-events.ts';
 
 /** Background analysis of drafts (see src/core/draft/analyzer.ts). */
 export interface DraftHooks {
-  prepare(text: string): Promise<void>;
+  /** Analyses the draft in `editor` ahead of its Send. */
+  prepare(text: string, editor: Element): Promise<void>;
+  /** The draft in `editor` is empty now, or the editor is gone. */
+  emptied?(editor: Element): void;
   /** Forget cached results (they hold real values). */
   clear(): void;
   /** clear(), for good: the instance is over. */
@@ -46,6 +53,16 @@ export interface InstanceOptions {
   session?: InstanceSession;
   /** Told each settled reply's text (cross-chat stand-in lookup). */
   onReplySettled?: (text: string) => void;
+  /**
+   * Chat titles (sidebar, header): looked up in the site's conversations
+   * and restored (P8.4). `ready` receives the restorer once it runs.
+   */
+  titles?: {
+    lookup: (
+      texts: readonly string[],
+    ) => Promise<(StandInMapping | 'ambiguous' | null)[]>;
+    ready?: (restorer: TitleRestorer) => void;
+  };
   target?: Window;
   heartbeatMs?: number;
 }
@@ -72,6 +89,7 @@ export function startInstance({
   draft,
   session,
   onReplySettled,
+  titles,
   target = window,
   heartbeatMs = DEFAULT_HEARTBEAT_MS,
 }: InstanceOptions): void {
@@ -119,7 +137,8 @@ export function startInstance({
   if (draft !== undefined) {
     startDraftPrepass({
       adapter,
-      prepare: (text) => draft.prepare(text),
+      prepare: (text, editor) => draft.prepare(text, editor),
+      emptied: (editor) => draft.emptied?.(editor),
       signal: controller.signal,
       target,
     });
@@ -165,6 +184,17 @@ export function startInstance({
       root: target.document.documentElement,
       ...(onReplySettled === undefined ? {} : { onSettled: onReplySettled }),
     });
+    if (adapter.titleSurfaces !== undefined && titles !== undefined) {
+      titles.ready?.(
+        startTitleRestorer({
+          surfaces: adapter.titleSurfaces,
+          source,
+          lookup: titles.lookup,
+          signal: controller.signal,
+          root: target.document.documentElement,
+        }),
+      );
+    }
   });
 
   signal.addEventListener(

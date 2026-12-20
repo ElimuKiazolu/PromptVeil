@@ -23,6 +23,7 @@ import { VaultError } from './errors.ts';
 import { normaliseStandIn } from './normalise.ts';
 import { isConversationRecord, isMappingRecord } from './records.ts';
 import { INDEX, STORE } from './schema.ts';
+import { namePartPairs, siteKeysOf, siteRecordOf } from './site.ts';
 import type {
   ConversationRecord,
   ConversationStatus,
@@ -407,6 +408,11 @@ export type ForeignStandIn =
       readonly variants: readonly string[];
       readonly real: string;
       readonly normalised: string;
+      /**
+       * A single name part found by its site record (schema version 4):
+       * `surrogate` is the stand-in part, `real` the person's real part.
+       */
+      readonly part: boolean;
     }
   /** Stored for different real values in different conversations. */
   | { readonly status: 'ambiguous' }
@@ -487,8 +493,16 @@ export async function findForeignStandIns(
     }
     const [only] = reals.values();
     if (reals.size > 1) results.push({ status: 'ambiguous' });
-    else if (only === undefined) results.push({ status: 'none' });
-    else {
+    else if (only === undefined) {
+      const text = texts[i] ?? '';
+      if (!PART_SHAPE.test(text)) {
+        results.push({ status: 'none' });
+        continue;
+      }
+      const part = await findSitePart(context, site, text);
+      failed += part.failed;
+      results.push(part.result);
+    } else {
       results.push({
         status: 'match',
         type: only.type,
@@ -497,8 +511,124 @@ export async function findForeignStandIns(
         variants: only.variants,
         real: only.real,
         normalised: only.normalised,
+        part: false,
       });
     }
   }
   return { results, failed };
+}
+
+/** A single capitalised word: the shape of a stand-in name part. */
+const PART_SHAPE = /^\p{Lu}[\p{Ll}\p{M}'’-]+$/u;
+
+/**
+ * A single name part by its stand-in (P8.4 part B, owner decision 1a): the
+ * site's part records with this stand-in part (index by_surrogate, schema
+ * version 4). Resolved only when exactly one record matches and it is
+ * active (the part stands for one real part on the site, whatever the
+ * number of its persons); the real part is read from one of its person's
+ * mappings and checked against the record's keyed hash, so a part is never
+ * guessed.
+ */
+async function findSitePart(
+  context: VaultContext,
+  site: SiteId,
+  standIn: string,
+): Promise<{ result: ForeignStandIn; failed: number }> {
+  const none = { result: { status: 'none' } as const, failed: 0 };
+  const records = (
+    await withTransaction(
+      context.db,
+      [STORE.siteStandIns],
+      'readonly',
+      (transaction) =>
+        requestResult<unknown[]>(
+          transaction
+            .objectStore(STORE.siteStandIns)
+            .index(INDEX.siteStandInsBySurrogate)
+            .getAll(standIn),
+        ),
+    )
+  )
+    .map((record) => siteRecordOf(record))
+    .filter(
+      (record) =>
+        record !== null && record.kind === 'part' && record.site === site,
+    );
+  const [record] = records;
+  if (record === undefined || record === null) return none;
+  if (records.length > 1 || record.status !== 'active') {
+    return { result: { status: 'ambiguous' }, failed: 0 };
+  }
+  let failed = 0;
+  for (const personHash of record.personHashes) {
+    const mappings = await withTransaction(
+      context.db,
+      [STORE.mappings],
+      'readonly',
+      (transaction) =>
+        requestResult<unknown[]>(
+          transaction
+            .objectStore(STORE.mappings)
+            .index(INDEX.mappingsBySiteHash)
+            .getAll(personHash),
+        ),
+    );
+    for (const mapping of mappings) {
+      if (
+        !isMappingRecord(mapping) ||
+        mapping.type !== 'PERSON' ||
+        !mapping.conversationId.startsWith(`${site}:`)
+      ) {
+        continue;
+      }
+      let value: string;
+      let normalised: string;
+      try {
+        ({ value, normalised } = await decryptReal(
+          context.crypto,
+          context.keys.enc,
+          mapping.realEnc,
+          mappingBinding(mapping),
+        ));
+      } catch (error) {
+        if (error instanceof VaultError && error.code === 'decrypt-failed') {
+          failed += 1;
+          continue;
+        }
+        throw error;
+      }
+      const pair = namePartPairs(
+        { type: 'PERSON', normalised },
+        mapping.variants,
+      ).find(([, part]) => part.toLowerCase() === standIn.toLowerCase());
+      if (pair === undefined) continue;
+      const [realPart] = pair;
+      const keys = await siteKeysOf(
+        context,
+        site,
+        { type: 'PERSON', subtype: null, normalised: realPart },
+        [],
+      );
+      if (keys.value !== record.siteHash) continue;
+      // The part as the user wrote it in the whole name, else capitalised.
+      const written =
+        value.split(/\s+/u).find((word) => word.toLowerCase() === realPart) ??
+        realPart.charAt(0).toUpperCase() + realPart.slice(1);
+      return {
+        result: {
+          status: 'match',
+          type: 'PERSON',
+          subtype: null,
+          surrogate: record.surrogate,
+          variants: [],
+          real: written,
+          normalised: realPart,
+          part: true,
+        },
+        failed,
+      };
+    }
+  }
+  return { result: { status: 'none' }, failed };
 }
