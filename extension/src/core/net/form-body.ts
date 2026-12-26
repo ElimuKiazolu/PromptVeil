@@ -3,7 +3,7 @@
  * Google's sites send them), taken apart for the request net: each field's
  * value as sent, the strings of a JSON value in it (with JSON held inside
  * strings followed, as Google's batchexecute nests it), and the strings of
- * a base64-encoded protobuf message in it (Gemini's processSession).
+ * a base64-encoded protobuf message in it (Google's form bodies).
  *
  * WebChannel (BrowserChannel) framing is a form too: `count` and `ofs`,
  * then one or more messages as `req<N>___data__` (the message as JSON or

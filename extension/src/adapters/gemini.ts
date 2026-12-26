@@ -1,5 +1,4 @@
 import type { DecodedField } from '@/src/core/net/form-body.ts';
-import { isTokenShaped } from '@/src/core/net/user-text.ts';
 import {
   cardText,
   elementOf,
@@ -12,10 +11,13 @@ import type {
   Composer,
   NetBackground,
   NetEndpoint,
+  NetRename,
   NetSkip,
   SiteAdapter,
   SiteNetRules,
+  TitleSurfaces,
 } from './types.ts';
+import { hasExactKeys } from './rename-shapes.ts';
 
 /**
  * gemini.google.com selectors (snapshots of 6 Dec 2026). Each list is
@@ -55,36 +57,224 @@ const SELECTORS = {
 } as const;
 
 /**
- * Gemini's requests for the safety net (owner's discovery run, 9–10 Dec
- * 2026, marker typed into the prompt):
- * - Sends in a new chat, edits and regenerations: XHR POST to
- *   geminiweb-pa.clients6.google.com/…/processSession (live 12 Dec 2026:
- *   path /v1/<name>:processSession, a form whose first key is `count`,
- *   WebChannel framing); the prompt is in a form field as base64 (read as
- *   a protobuf message, src/core/net/protobuf.ts) or JSON.
- * - Chat rename: fetch POST gemini.google.com/_/BardChatUi/data/
- *   batchexecute, the text in the f.req JSON (JSON held in strings).
- * Other Google hosts (play.google.com/log, www.google.com/ccm/collect,
- * ogads-pa and waa-pa on clients6.google.com) carried no typed text; they
- * are not first-party writes here (tier 2 still checks them).
+ * Gemini's requests for the safety net (owner's capture, 26 Dec 2026; the
+ * sends of earlier captures, StreamGenerate and processSession, no longer
+ * fire):
+ * - A send: XHR POST geminiweb-pa.clients6.google.com/v1/
+ *   executeGraphqlStream, a form (count, ofs, req0___data__) whose
+ *   req<N>___data__ is JSON {start: {…, variablesJson}} with variablesJson
+ *   a JSON string holding input.request.query.text (the prompt) beside
+ *   botguard fields, IDs and settings. The same path carries other
+ *   traffic (its first POST holds the page's Authorization header in a
+ *   form field), so a send is known by that structure only, never by the
+ *   URL or operationName.
+ * - A rename: fetch POST gemini.google.com/_/BardChatUi/graphql/schemas/
+ *   GEMINI_WEB_GRAPHQL/executeQuery with JSON {querySignature, variables:
+ *   {conversationId: "c_<hex>", title}}; GET calls to the path are reads.
+ * - batchexecute (rpcids such as ESY5D) and the telemetry hosts
+ *   (play.google.com/log, www.google.com/ccm/collect, ogads-pa and waa-pa
+ *   on clients6.google.com) carried no typed text: background writes.
  */
 const NET = {
-  hosts: new Set(['gemini.google.com', 'geminiweb-pa.clients6.google.com']),
+  hosts: new Set([
+    'gemini.google.com',
+    'geminiweb-pa.clients6.google.com',
+    'play.google.com',
+    'www.google.com',
+    'ogads-pa.clients6.google.com',
+    'waa-pa.clients6.google.com',
+  ]),
   messageHost: 'geminiweb-pa.clients6.google.com',
   /** Methods that send data; 'SEND' is a WebSocket message. */
   writeMethods: new Set(['POST', 'PUT', 'PATCH', 'SEND']),
-  messagePath: /(?:^|[/:])processSession\/?$/,
+  messagePath: /^\/v1\/executeGraphqlStream\/?$/,
+  renamePath:
+    /^\/_\/BardChatUi\/graphql\/schemas\/GEMINI_WEB_GRAPHQL\/executeQuery\/?$/,
+  batchPath: /^\/_\/BardChatUi\/data\/batchexecute\/?$/,
 } as const;
 
 /**
- * Where the prompt is inside processSession's decoded fields (e.g.
- * "f.req:1.1"), confirmed live. The prompt field identifies itself (the
- * string matching the text this tab sent, src/core/net/prompt-field.ts);
- * this path is the fallback for a send the tab did not handle, after the
- * path learned from the page's last match. Null until a live run's
- * `net.prompt-field … by=match` line confirms it.
+ * Where the prompt is in a send's decoded fields: the form key, ":j", the
+ * JSON path down to variablesJson and on inside it. The prompt field also
+ * identifies itself (src/core/net/prompt-field.ts); this path is where it
+ * must be.
  */
-export const GEMINI_PROMPT_FIELDS: readonly string[] | null = null;
+export const GEMINI_PROMPT_FIELDS: readonly string[] = [
+  'req0___data__:j.start.variablesJson.input.request.query.text',
+];
+
+/** A WebChannel request's data field ("req0___data__"). */
+const DATA_FIELD = /^req\d+___data__$/;
+/** The request object inside a send's variablesJson. */
+const REQUEST_PATH =
+  /^req\d+___data__:j\.start\.variablesJson\.input\.request$/;
+const VARIABLES_PATH = /^req\d+___data__:j\.start\.variablesJson$/;
+const PROMPT_PATH =
+  /^req\d+___data__:j\.start\.variablesJson\.input\.request\.query\.text$/;
+
+/**
+ * A send's prompt: the query text of every request in the form that holds
+ * input.request.query; null when no request does (other traffic).
+ */
+export function graphqlPromptFields(
+  fields: readonly DecodedField[],
+): DecodedField[] | null {
+  const prompts = fields.filter(
+    (field) => field.kind === 'json' && PROMPT_PATH.test(field.path),
+  );
+  return prompts.length > 0 ? prompts : null;
+}
+
+/**
+ * A form the net must read but cannot: a data field that is not JSON, a
+ * variablesJson string that does not parse (its keys would be listed at
+ * its path), or a request with a query and no query text.
+ */
+export function graphqlUnreadable(fields: readonly DecodedField[]): boolean {
+  const keysAt = (path: string): Set<string> =>
+    new Set(
+      fields
+        .filter((field) => field.kind === 'json-key' && field.path === path)
+        .map((field) => field.text),
+    );
+  for (const field of fields) {
+    if (field.kind === 'value' && DATA_FIELD.test(field.path)) {
+      const inside = `${field.path}:j`;
+      if (!fields.some((other) => other.path.startsWith(inside))) return true;
+    }
+    if (field.kind === 'json' && VARIABLES_PATH.test(field.path)) {
+      if (keysAt(field.path).size === 0) return true;
+    }
+    if (field.kind === 'json-key' && REQUEST_PATH.test(field.path)) {
+      if (field.text !== 'query') continue;
+      const text = `${field.path}.query.text`;
+      if (!fields.some((f) => f.kind === 'json' && f.path === text)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+const ENDPOINTS: readonly NetEndpoint[] = [
+  {
+    surface: 'message',
+    matches: (url, method) =>
+      method === 'POST' &&
+      url.hostname === NET.messageHost &&
+      NET.messagePath.test(url.pathname),
+    // The body is a form, not JSON.
+    userTexts: () => null,
+    formFields: graphqlPromptFields,
+    fullCheckPaths: GEMINI_PROMPT_FIELDS,
+    // Everything beside the prompt (botguard, IDs, settings) gets tier 2.
+    selfIdentify: true,
+    loggedObjects: [],
+    otherTraffic: { unreadable: graphqlUnreadable },
+  },
+];
+
+/** Empty until a surface tour shows a write with evidence (see ChatGPT). */
+const SKIP: readonly NetSkip[] = [];
+
+/**
+ * Gemini's own background writes (owner's capture, 26 Dec 2026): tier 2
+ * only (values masked in the tab and the tab's drafts), silent.
+ */
+const BACKGROUND: readonly NetBackground[] = [
+  {
+    // batchexecute RPCs fired during a send carried no typed text.
+    matches: (url, method) =>
+      method === 'POST' &&
+      url.hostname === 'gemini.google.com' &&
+      NET.batchPath.test(url.pathname),
+    checks: 'tier2',
+  },
+  {
+    // Logging and measurement hosts (discovery run, 9–10 Dec 2026).
+    matches: (url) =>
+      (url.hostname === 'play.google.com' && url.pathname.startsWith('/log')) ||
+      (url.hostname === 'www.google.com' &&
+        url.pathname.startsWith('/ccm/collect')) ||
+      url.hostname === 'ogads-pa.clients6.google.com' ||
+      url.hostname === 'waa-pa.clients6.google.com',
+    checks: 'tier2',
+  },
+];
+
+/** A conversation ID as the rename body writes it ("c_" + the URL's hex). */
+const RENAME_CONVERSATION = /^c_([0-9a-f]{8,64})$/i;
+
+/** The rename: exactly {querySignature, variables: {conversationId, title}}. */
+const RENAMES: readonly NetRename[] = [
+  {
+    method: 'POST',
+    read(url, body) {
+      if (
+        url.hostname !== 'gemini.google.com' ||
+        !NET.renamePath.test(url.pathname) ||
+        !hasExactKeys(body, ['querySignature', 'variables'])
+      ) {
+        return null;
+      }
+      const { querySignature, variables } = body;
+      if (
+        typeof querySignature !== 'string' ||
+        !hasExactKeys(variables, ['conversationId', 'title'])
+      ) {
+        return null;
+      }
+      const { conversationId, title } = variables;
+      if (typeof conversationId !== 'string' || typeof title !== 'string') {
+        return null;
+      }
+      const id = RENAME_CONVERSATION.exec(conversationId)?.[1];
+      if (id === undefined) return null;
+      return {
+        conversation: id.toLowerCase(),
+        title,
+        withTitle: (next) => ({
+          querySignature,
+          variables: { conversationId, title: next },
+        }),
+      };
+    },
+  },
+];
+
+/**
+ * Chat titles (owner's snapshot, 26 Dec 2026): each row of the Recent
+ * chats list shows its title in a bdi and repeats it in its menu button's
+ * label ("More options for …"). The list is nav[aria-label="Recent chats"]
+ * inside side-navigation-v2; its label is localised, so the rows are found
+ * by their test IDs under side-navigation-v2. Gemini has no title outside
+ * the sidebar; links and data-conversation-id are never listed.
+ */
+export const GEMINI_TITLES: TitleSurfaces = {
+  text: [
+    'side-navigation-v2 div[data-test-id="conversation"] span[data-test-id="conversation-title"] > bdi',
+  ],
+  attributes: [
+    {
+      selector:
+        'side-navigation-v2 div[data-test-id="conversation"] button[data-test-id="actions-menu-button"]',
+      attribute: 'aria-label',
+    },
+  ],
+};
+
+/**
+ * Request rules for the MAIN-world safety net. Methods arrive upper-cased
+ * (src/net/request.ts).
+ */
+export const geminiNetRules: SiteNetRules = {
+  isFirstPartyWrite: (url, method) =>
+    NET.hosts.has(url.hostname) && NET.writeMethods.has(method),
+  endpoints: ENDPOINTS,
+  skip: SKIP,
+  background: BACKGROUND,
+  renames: RENAMES,
+};
 
 const USER_MESSAGE = SELECTORS.userMessage.join(', ');
 const ASSISTANT_MESSAGE = SELECTORS.assistantMessage.join(', ');
@@ -104,57 +294,6 @@ const CONVERSATION_PATH = /^(?:\/u\/\d{1,2})?\/app\/([0-9a-f]{8,64})\/?$/i;
 export function conversationIdFromUrl(url: URL): string | null {
   return CONVERSATION_PATH.exec(url.pathname)?.[1]?.toLowerCase() ?? null;
 }
-
-/**
- * The user's text in processSession: every string of a decoded message
- * (a base64 protobuf, or JSON as WebChannel's `req<N>___data__` may carry
- * it) that is not a token (IDs, keys); null when the body has no message.
- */
-export function processSessionFields(
-  fields: readonly DecodedField[],
-): DecodedField[] | null {
-  const strings = fields.filter(
-    (field) => field.kind === 'protobuf' || field.kind === 'json',
-  );
-  if (strings.length === 0) return null;
-  return strings.filter((field) => !isTokenShaped(field.text));
-}
-
-const ENDPOINTS: readonly NetEndpoint[] = [
-  {
-    surface: 'message',
-    matches: (url, method) =>
-      method === 'POST' &&
-      url.hostname === NET.messageHost &&
-      NET.messagePath.test(url.pathname),
-    // The body is a form, not JSON.
-    userTexts: () => null,
-    formFields: processSessionFields,
-    fullCheckPaths: GEMINI_PROMPT_FIELDS,
-    // Machine strings beside the prompt (tokens, IDs, labels, earlier
-    // turns) get tier 2 only.
-    selfIdentify: true,
-    loggedObjects: [],
-  },
-];
-
-/** Empty until a surface tour shows a write with evidence (see ChatGPT). */
-const SKIP: readonly NetSkip[] = [];
-
-/** Empty until the live log shows Gemini's own background writes. */
-const BACKGROUND: readonly NetBackground[] = [];
-
-/**
- * Request rules for the MAIN-world safety net. Methods arrive upper-cased
- * (src/net/request.ts).
- */
-export const geminiNetRules: SiteNetRules = {
-  isFirstPartyWrite: (url, method) =>
-    NET.hosts.has(url.hostname) && NET.writeMethods.has(method),
-  endpoints: ENDPOINTS,
-  skip: SKIP,
-  background: BACKGROUND,
-};
 
 /** Stop, not Send: the button's host has the stop class or icon. */
 const isStopButton = (button: HTMLElement): boolean =>
@@ -310,5 +449,7 @@ export function createGeminiAdapter(doc: Document = document): GeminiAdapter {
     },
 
     readCardText: cardText,
+
+    titleSurfaces: GEMINI_TITLES,
   };
 }

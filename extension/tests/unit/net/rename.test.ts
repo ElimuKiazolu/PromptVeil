@@ -31,8 +31,7 @@ describe('chat renames the net may rewrite (P8.4)', () => {
       chatgpt(JSON.stringify({ title: 'Notes for kai@example.com' })),
       chatgptNetRules,
     );
-    expect(rename).toEqual({
-      field: 'title',
+    expect(rename).toMatchObject({
       conversation: ID,
       title: 'Notes for kai@example.com',
     });
@@ -55,7 +54,7 @@ describe('chat renames the net may rewrite (P8.4)', () => {
         },
         claudeNetRules,
       ),
-    ).toEqual({ field: 'name', conversation: uuid, title: 'Plan' });
+    ).toMatchObject({ conversation: uuid, title: 'Plan' });
   });
 
   it('takes nothing it could not write back exactly', () => {

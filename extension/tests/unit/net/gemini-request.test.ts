@@ -1,354 +1,262 @@
 import { describe, expect, it } from 'vitest';
-import { geminiNetRules } from '@/src/adapters/gemini.ts';
+import { GEMINI_PROMPT_FIELDS, geminiNetRules } from '@/src/adapters/gemini.ts';
 import type { SiteNetRules } from '@/src/adapters/types.ts';
-import { ProtobufLimitError } from '@/src/core/net/protobuf.ts';
+import { renameRequest, renamedBody } from '@/src/net/rename.ts';
 import { requestTexts, type DescribedRequest } from '@/src/net/request.ts';
 import {
-  encodeMessage,
-  toBase64,
-  type WireMessage,
-} from '../../e2e/support/protobuf.ts';
+  AUTH_HEADER,
+  authBody,
+  channelForm,
+  otherBody,
+  renameBody,
+  sendBody,
+  sendMessage,
+} from '../../e2e/support/gemini-graphql.ts';
 
 const PROMPT = 'Please email robin_hale@example.com about the plan.';
+const STREAM = '/v1/executeGraphqlStream';
+const RENAME = '/_/BardChatUi/graphql/schemas/GEMINI_WEB_GRAPHQL/executeQuery';
+const PATH = 'req0___data__:j.start.variablesJson.input.request.query.text';
 
-/** A processSession-like message: prompt, IDs, and two earlier turns. */
-const MESSAGE: WireMessage = [
-  [
-    1,
-    [
-      [1, PROMPT],
-      [2, 'en'],
-    ],
-  ],
-  [2, 'c_0000000000000001'],
-  [3, 'AKrAJMronikZ9wjjzmuDEwNsZvqLakd63Q'],
-  [
-    4,
-    [
-      [1, 'An earlier question about invoices'],
-      [2, 'An earlier answer'],
-    ],
-  ],
-];
-
-function request(host: string, path: string, body: string): DescribedRequest {
+function request(
+  host: string,
+  path: string,
+  body: string | null,
+  method = 'POST',
+): DescribedRequest {
   return {
     url: new URL(`https://${host}${path}`),
-    method: 'POST',
-    body: { texts: [body], skipped: null, encoding: null, form: false },
+    method,
+    body: {
+      texts: body === null ? [] : [body],
+      skipped: null,
+      encoding: null,
+      form: false,
+    },
   };
 }
 
-const processSession = (message: WireMessage = MESSAGE): DescribedRequest =>
-  request(
-    'geminiweb-pa.clients6.google.com',
-    '/v1/processSession',
-    new URLSearchParams({
-      'f.req': toBase64(encodeMessage(message)),
-      at: 'AJvLN6xQ2pZ',
-    }).toString(),
-  );
+const stream = (body: string | null): DescribedRequest =>
+  request('geminiweb-pa.clients6.google.com', STREAM, body);
 
-describe('Gemini requests as the net reads them', () => {
-  it('reads only the prompt the tab sent; the rest is for tier 2', () => {
-    const { write, all } = requestTexts(processSession(), geminiNetRules, {
-      isPrompt: (text) => text === PROMPT,
-      isLatest: (text) => text === PROMPT,
-      learned: null,
+const tabSent = (text: string) => ({
+  isPrompt: (candidate: string) => candidate === text,
+  isLatest: (candidate: string) => candidate === text,
+  learned: null,
+});
+
+describe('Gemini sends on executeGraphqlStream (P8.5)', () => {
+  it('reads only the prompt at input.request.query.text; the rest is for tier 2', () => {
+    const { write, all } = requestTexts(
+      stream(sendBody(PROMPT)),
+      geminiNetRules,
+      tabSent(PROMPT),
+    );
+    expect(write).toMatchObject({
+      surface: 'message',
+      skipped: false,
+      unreadable: false,
+      user: [PROMPT],
+      full: [PROMPT],
+      promptField: { path: PATH, by: 'match', latest: PATH },
     });
-    expect(write?.surface).toBe('message');
-    expect(write?.promptField).toEqual({
-      path: 'f.req:1.1',
-      by: 'match',
-      latest: 'f.req:1.1',
-    });
-    expect(write?.user).toEqual([PROMPT]);
-    expect(write?.full).toEqual([PROMPT]);
-    // Tier 2 sees every decoded string.
+    expect(write?.fields).toEqual(['count', 'ofs', 'req0___data__']);
+    // Tier 2 sees every decoded string, botguard and settings included.
     expect(all).toContain(PROMPT);
-    expect(all).toContain('An earlier answer');
-    expect(all).toContain('AKrAJMronikZ9wjjzmuDEwNsZvqLakd63Q');
+    expect(all).toContain('Search Grounding Arm');
+    expect(all.some((text) => text.includes('botguardResponse'))).toBe(true);
   });
 
-  it('finds a regenerated earlier prompt by its hash too', () => {
-    const { write } = requestTexts(processSession(), geminiNetRules, {
-      isPrompt: (text) => text === 'An earlier question about invoices',
-      isLatest: (text) => text === 'An earlier question about invoices',
+  it('uses the configured path for a send the tab did not handle', () => {
+    const { write } = requestTexts(stream(sendBody(PROMPT)), geminiNetRules, {
+      isPrompt: () => false,
+      isLatest: () => false,
       learned: null,
     });
-    expect(write?.promptField).toEqual({
-      path: 'f.req:4.1',
-      by: 'match',
-      latest: 'f.req:4.1',
-    });
-    expect(write?.full).toEqual(['An earlier question about invoices']);
+    expect(GEMINI_PROMPT_FIELDS).toEqual([PATH]);
+    expect(write?.promptField?.by).toBe('configured');
+    expect(write?.full).toEqual([PROMPT]);
   });
 
-  it('falls back to the learned path, then the configured one, then the longest text', () => {
-    const none = { isPrompt: () => false, isLatest: () => false };
-    const learned = requestTexts(processSession(), geminiNetRules, {
-      ...none,
-      learned: 'f.req:4.2',
-    });
-    expect(learned.write?.promptField).toEqual({
-      path: 'f.req:4.2',
-      by: 'learned',
-      latest: null,
-    });
-    expect(learned.write?.full).toEqual(['An earlier answer']);
-
-    const [endpoint] = geminiNetRules.endpoints;
-    if (endpoint === undefined) throw new Error('no endpoint');
-    const configured: SiteNetRules = {
-      ...geminiNetRules,
-      endpoints: [{ ...endpoint, fullCheckPaths: ['f.req:1.1'] }],
-    };
-    const byConfig = requestTexts(processSession(), configured, {
-      ...none,
-      learned: null,
-    });
-    expect(byConfig.write?.promptField?.by).toBe('configured');
-    expect(byConfig.write?.full).toEqual([PROMPT]);
-
-    const longest = requestTexts(processSession(), geminiNetRules, {
-      ...none,
-      learned: null,
-    });
-    expect(longest.write?.promptField).toEqual({
-      path: 'f.req:1.1',
-      by: 'longest',
-      latest: null,
-    });
-    expect(longest.write?.user).toEqual([PROMPT]);
-  });
-
-  it('never gives machine strings beside the prompt to tier 1 or the full check', () => {
-    const labels = 'Search Grounding Experiment Arm';
-    const blob = `${'Qm9va2luZyBmb3IgYSBsb25nZXIgYmxvYiBvZiBkYXRh'.repeat(2)}+/==`;
-    const message: WireMessage = [
-      ...MESSAGE,
-      [
-        5,
-        [
-          [1, labels],
-          [2, blob],
-          [3, 'contact ops-team@example.org'],
-        ],
-      ],
-    ];
-    const { write, all } = requestTexts(
-      processSession(message),
-      geminiNetRules,
-      {
-        isPrompt: (text) => text === PROMPT,
-        isLatest: (text) => text === PROMPT,
-        learned: null,
-      },
-    );
-    expect(write?.user).toEqual([PROMPT]);
-    expect(all).toEqual(expect.arrayContaining([labels, blob]));
-  });
-
-  it('reads a rename in batchexecute through JSON held in strings', () => {
-    const inner = JSON.stringify([
-      null,
-      [['c_0000000000000001', 'Notes for robin_hale@example.com']],
-    ]);
-    const freq = JSON.stringify([[['MUAZcd', inner, null, 'generic']]]);
+  it('reads the prompt whatever the request index', () => {
+    const body = channelForm([sendMessage(PROMPT)], 3, 2);
     const { write } = requestTexts(
-      request(
-        'gemini.google.com',
-        '/_/BardChatUi/data/batchexecute?rpcids=MUAZcd',
-        `f.req=${encodeURIComponent(freq)}&at=AJvLN6xQ2pZ`,
-      ),
+      stream(body),
       geminiNetRules,
+      tabSent(PROMPT),
     );
-    expect(write?.surface).toBe('write');
-    expect(write?.user).toContain('Notes for robin_hale@example.com');
-    expect(write?.fields).toEqual(['f.req', 'at']);
+    expect(write?.surface).toBe('message');
+    expect(write?.full).toEqual([PROMPT]);
+    expect(write?.promptField?.path).toBe(
+      'req2___data__:j.start.variablesJson.input.request.query.text',
+    );
   });
 
-  it('reads Google forms that end with "&" (batchexecute, processSession)', () => {
-    const inner = JSON.stringify([
-      null,
-      [['c_0000000000000001', 'Notes robin_hale@example.com']],
-    ]);
-    const freq = JSON.stringify([[['MUAZcd', inner, null, 'generic']]]);
-    const rename = requestTexts(
-      request(
-        'gemini.google.com',
-        '/_/BardChatUi/data/batchexecute?rpcids=MUAZcd',
-        `f.req=${encodeURIComponent(freq)}&at=AJvLN6xQ2pZ%3A1765497600000&`,
-      ),
-      geminiNetRules,
-    );
-    expect(rename.write?.user).toContain('Notes robin_hale@example.com');
-    expect(rename.write?.fields).toEqual(['f.req', 'at']);
-    const send = requestTexts(
-      request(
-        'geminiweb-pa.clients6.google.com',
-        '/v1/processSession',
-        `&f.req=${toBase64(encodeMessage(MESSAGE))}&&at=AJvLN6xQ2pZ&`,
-      ),
-      geminiNetRules,
-    );
-    expect(send.all).toContain(PROMPT);
-    expect(send.write?.unreadable).toBe(false);
+  it('gives other traffic on the path tier 2 only, the Authorization header included', () => {
+    for (const body of [authBody(), otherBody()]) {
+      const { write, all } = requestTexts(stream(body), geminiNetRules);
+      expect(write).toMatchObject({
+        surface: 'background',
+        skipped: true,
+        unreadable: false,
+        user: [],
+        full: [],
+        promptField: null,
+      });
+      expect(all.length).toBeGreaterThan(0);
+    }
+    const { write } = requestTexts(stream(authBody()), geminiNetRules);
+    // Key names only: the header's value is never in what is logged.
+    expect(write?.fields.join(' ')).not.toContain('SAPISID');
+    expect(JSON.stringify(write)).not.toContain(AUTH_HEADER);
   });
 
-  it('reads base64 sent with its "+" unescaped (form decoding reads "+" as a space)', () => {
-    // A "~" (0x7e) at one of three alignments puts a "+" in the base64.
-    const tried = [0, 1, 2].map((n) => {
-      const text = `${'x'.repeat(n)}~ ${PROMPT}`;
-      return { text, encoded: toBase64(encodeMessage([[1, [[1, text]]]])) };
+  it('blocks what it cannot read on the path', () => {
+    const broken = (variablesJson: string): string =>
+      channelForm([
+        JSON.stringify({ start: { subscriptionId: 'S1', variablesJson } }),
+      ]);
+    const noText = JSON.stringify({
+      input: { request: { query: { isZeroStatePrompt: false } } },
     });
-    const found = tried.find((item) => item.encoded.includes('+'));
-    if (found === undefined) throw new Error('no base64 with a "+"');
-    const { text: prompt, encoded } = found;
-    const { all, write } = requestTexts(
-      request(
-        'geminiweb-pa.clients6.google.com',
-        '/v1/processSession',
-        `f.req=${encoded}&at=AJvLN6xQ2pZ&`,
-      ),
-      geminiNetRules,
-      {
-        isPrompt: (text) => text === prompt,
-        isLatest: () => true,
-        learned: null,
-      },
-    );
-    expect(all).toContain(prompt);
-    expect(write?.full).toEqual([prompt]);
-  });
-
-  describe('in WebChannel framing (live: /v1/<name>:processSession, count first)', () => {
-    const PATH = '/v1/assistant:processSession';
-    /** count, ofs, then req<N>___data__ per message, no final "&". */
-    const channel = (
-      messages: readonly string[],
-      offset = 0,
-    ): DescribedRequest => {
-      const form = new URLSearchParams({
-        count: messages.length.toString(),
-        ofs: offset.toString(),
-      });
-      messages.forEach((data, index) => {
-        form.set(`req${index.toString()}___data__`, data);
-      });
-      return request('geminiweb-pa.clients6.google.com', PATH, form.toString());
+    const cases: [string, string | null, string][] = [
+      [
+        'variablesJson that is not JSON',
+        broken('{"input": {"request"'),
+        'message',
+      ],
+      ['a query without text', broken(noText), 'message'],
+      [
+        'a data field that is not JSON',
+        'count=1&ofs=1&req0___data__=%7Bstart',
+        'message',
+      ],
+      ['a body that is not a form', '{"start":{}}', 'background'],
+      ['no body', null, 'background'],
+    ];
+    for (const [label, body, surface] of cases) {
+      const { write } = requestTexts(stream(body), geminiNetRules);
+      expect(write?.unreadable, label).toBe(true);
+      expect(write?.surface, label).toBe(surface);
+    }
+    const binary: DescribedRequest = {
+      ...stream(null),
+      body: { texts: [], skipped: 'binary', encoding: null, form: false },
     };
-    const pb = toBase64(encodeMessage(MESSAGE));
-    const sent = {
-      isPrompt: (text: string) => text === PROMPT,
-      isLatest: (text: string) => text === PROMPT,
-      learned: null,
-    };
-
-    it('matches the endpoint with a name before ":processSession"', () => {
-      const { write } = requestTexts(channel([pb]), geminiNetRules, sent);
-      expect(write?.surface).toBe('message');
-      expect(write?.fields).toEqual(['count', 'ofs', 'req0___data__']);
-    });
-
-    it('reads a base64 protobuf message in req0___data__', () => {
-      const { write, all } = requestTexts(channel([pb]), geminiNetRules, sent);
-      expect(write?.promptField).toEqual({
-        path: 'req0___data__:1.1',
-        by: 'match',
-        latest: 'req0___data__:1.1',
-      });
-      expect(write?.full).toEqual([PROMPT]);
-      expect(all).toContain('An earlier answer');
-    });
-
-    it('reads every message of a request, JSON ones included', () => {
-      const json = JSON.stringify([[PROMPT, 'en'], 'c_0000000000000001', null]);
-      const { write, all } = requestTexts(
-        channel(['[[1,"noop"],null,"bard-ka"]', json], 4),
-        geminiNetRules,
-        sent,
-      );
-      expect(write?.promptField).toEqual({
-        path: 'req1___data__:j.0.0',
-        by: 'match',
-        latest: 'req1___data__:j.0.0',
-      });
-      expect(write?.full).toEqual([PROMPT]);
-      expect(all).toContain('bard-ka');
-      expect(all).toContain('c_0000000000000001');
-    });
-
-    it('applies a learned path whatever the request index of the message', () => {
-      // Learned from a send where the prompt was req0; a request the tab
-      // did not handle carries its prompt as req1 behind a control message.
-      const unhandled = toBase64(
-        encodeMessage([
-          [
-            1,
-            [
-              [1, 'Update my record for the clinic.'],
-              [2, 'en'],
-            ],
-          ],
-          [
-            4,
-            [
-              [1, PROMPT],
-              [2, 'An earlier answer'],
-            ],
-          ],
-        ]),
-      );
-      const { write } = requestTexts(
-        channel(['[[1,"noop"]]', unhandled], 7),
-        geminiNetRules,
-        { ...sent, learned: 'req0___data__:1.1' },
-      );
-      // The earlier prompt in the history matches; the new one at the
-      // learned path is checked too.
-      expect(write?.promptField?.by).toBe('match');
-      expect(write?.full).toContain('Update my record for the clinic.');
-      expect(write?.full).toContain(PROMPT);
-    });
-
-    it('applies configured paths whatever the request index', () => {
-      const [endpoint] = geminiNetRules.endpoints;
-      if (endpoint === undefined) throw new Error('no endpoint');
-      const configured: SiteNetRules = {
-        ...geminiNetRules,
-        endpoints: [{ ...endpoint, fullCheckPaths: ['req0___data__:1.1'] }],
-      };
-      const { write } = requestTexts(
-        channel(['[[1,"noop"]]', pb]),
-        configured,
-        { isPrompt: () => false, isLatest: () => false, learned: null },
-      );
-      expect(write?.promptField?.by).toBe('configured');
-      expect(write?.full).toEqual([PROMPT]);
-    });
+    expect(requestTexts(binary, geminiNetRules).write?.unreadable).toBe(true);
   });
 
-  it('does not decode protobuf in requests to other sites (tier 2 only)', () => {
-    const { write, all } = requestTexts(
-      request(
-        'play.google.com',
-        '/log',
-        `f.req=${toBase64(encodeMessage(MESSAGE))}`,
+  it('matches only POST on the message host', () => {
+    const rules: SiteNetRules = geminiNetRules;
+    const [endpoint] = rules.endpoints;
+    const at = (host: string, path = STREAM) =>
+      new URL(`https://${host}${path}`);
+    expect(
+      endpoint?.matches(at('geminiweb-pa.clients6.google.com'), 'POST'),
+    ).toBe(true);
+    expect(
+      endpoint?.matches(at('geminiweb-pa.clients6.google.com'), 'GET'),
+    ).toBe(false);
+    expect(endpoint?.matches(at('gemini.google.com'), 'POST')).toBe(false);
+    expect(
+      endpoint?.matches(
+        at('geminiweb-pa.clients6.google.com', '/v1/processSession'),
+        'POST',
       ),
+    ).toBe(false);
+  });
+});
+
+describe("Gemini's background writes (P8.5)", () => {
+  it('reads batchexecute and the telemetry hosts with tier 2 only', () => {
+    const cases: [string, string][] = [
+      ['gemini.google.com', '/_/BardChatUi/data/batchexecute?rpcids=ESY5D'],
+      ['play.google.com', '/log?format=json'],
+      ['www.google.com', '/ccm/collect'],
+      ['ogads-pa.clients6.google.com', '/$rpc/x'],
+      ['waa-pa.clients6.google.com', '/$rpc/y'],
+    ];
+    for (const [host, path] of cases) {
+      const body = new URLSearchParams({
+        'f.req': JSON.stringify([['ESY5D', '[null,[5]]', null, 'generic']]),
+      }).toString();
+      const { write } = requestTexts(request(host, path, body), geminiNetRules);
+      expect(write, host).toMatchObject({
+        surface: 'background',
+        skipped: true,
+      });
+    }
+  });
+
+  it('checks other writes to gemini.google.com in full', () => {
+    const { write } = requestTexts(
+      request('gemini.google.com', RENAME, JSON.stringify({ x: PROMPT })),
       geminiNetRules,
     );
-    expect(write).toBeNull();
-    expect(all).not.toContain(PROMPT);
+    expect(write).toMatchObject({ surface: 'write', skipped: false });
+    expect(write?.user).toContain(PROMPT);
+    expect(
+      geminiNetRules.isFirstPartyWrite(
+        new URL(`https://gemini.google.com${RENAME}`),
+        'GET',
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('the Gemini rename (P8.5)', () => {
+  const ID = '589397c3009050a4';
+  const rename = (body: string, host = 'gemini.google.com', path = RENAME) =>
+    renameRequest(request(host, path, body), geminiNetRules);
+
+  it('reads executeQuery {querySignature, variables: {conversationId, title}}', () => {
+    const body = renameBody(ID, 'Notes for robin_hale@example.com');
+    const found = rename(body);
+    expect(found).toMatchObject({
+      conversation: ID,
+      title: 'Notes for robin_hale@example.com',
+    });
+    if (found === null) throw new Error('no rename');
+    expect(renamedBody(found, 'Notes for x@example.net')).toBe(
+      body.replace('robin_hale@example.com', 'x@example.net'),
+    );
   });
 
-  it('throws on a message over the parser limits (the net then blocks)', () => {
-    const many: [number, string][] = Array.from({ length: 10_001 }, () => [
-      1,
-      'x',
-    ]);
-    expect(() => requestTexts(processSession(many), geminiNetRules)).toThrow(
-      ProtobufLimitError,
-    );
+  it('reads nothing else as the rename', () => {
+    const signature = JSON.parse(renameBody(ID, 'x')) as {
+      querySignature: string;
+    };
+    const cases = [
+      JSON.stringify({
+        querySignature: signature.querySignature,
+        variables: { conversationId: `c_${ID}`, title: 'x', extra: 1 },
+      }),
+      JSON.stringify({
+        querySignature: signature.querySignature,
+        variables: { conversationId: `c_${ID}`, title: 'x' },
+        extra: 1,
+      }),
+      JSON.stringify({
+        variables: { conversationId: `c_${ID}`, title: 'x' },
+        querySignature: 'q',
+      }),
+      JSON.stringify({
+        querySignature: 'q',
+        variables: { conversationId: ID, title: 'x' },
+      }),
+      JSON.stringify({
+        querySignature: 'q',
+        variables: { conversationId: `c_${ID}`, title: 7 },
+      }),
+      `${renameBody(ID, 'x')} `,
+    ];
+    for (const body of cases) expect(rename(body), body).toBeNull();
+    expect(
+      rename(
+        renameBody(ID, 'x'),
+        'gemini.google.com',
+        '/_/BardChatUi/data/batchexecute',
+      ),
+    ).toBeNull();
   });
 });

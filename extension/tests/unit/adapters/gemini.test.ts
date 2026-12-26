@@ -243,8 +243,11 @@ describe('Gemini request rules', () => {
   const url = (path: string, host = 'gemini.google.com') =>
     new URL(`https://${host}${path}`);
 
-  it('knows processSession as the message endpoint', () => {
-    const send = url('/v1/processSession', 'geminiweb-pa.clients6.google.com');
+  it('knows executeGraphqlStream as the message endpoint', () => {
+    const send = url(
+      '/v1/executeGraphqlStream',
+      'geminiweb-pa.clients6.google.com',
+    );
     expect(
       geminiNetRules.endpoints.find((e) => e.matches(send, 'POST'))?.surface,
     ).toBe('message');
@@ -253,21 +256,50 @@ describe('Gemini request rules', () => {
     );
     expect(
       geminiNetRules.endpoints.some((e) =>
-        e.matches(url('/v1/processSession'), 'POST'),
+        e.matches(url('/v1/executeGraphqlStream'), 'POST'),
       ),
     ).toBe(false);
   });
 
-  it('checks writes to Gemini and its message host only', () => {
+  it('checks writes to Gemini, its message host and its telemetry hosts', () => {
     const write = (path: string, host?: string) =>
       geminiNetRules.isFirstPartyWrite(url(path, host), 'POST');
     expect(write('/_/BardChatUi/data/batchexecute')).toBe(true);
     expect(
-      write('/v1/processSession', 'geminiweb-pa.clients6.google.com'),
+      write('/v1/executeGraphqlStream', 'geminiweb-pa.clients6.google.com'),
     ).toBe(true);
-    expect(write('/log', 'play.google.com')).toBe(false);
-    expect(write('/ccm/collect', 'www.google.com')).toBe(false);
-    expect(write('/x', 'ogads-pa.clients6.google.com')).toBe(false);
+    expect(write('/log', 'play.google.com')).toBe(true);
+    expect(write('/ccm/collect', 'www.google.com')).toBe(true);
+    expect(write('/x', 'ogads-pa.clients6.google.com')).toBe(true);
+    expect(write('/x', 'example.com')).toBe(false);
     expect(geminiNetRules.isFirstPartyWrite(url('/app'), 'GET')).toBe(false);
+  });
+});
+
+describe('Gemini chat titles (P8.5)', () => {
+  it('lists the row title and its menu label, never links or IDs', () => {
+    // Sanitised from the owner's snapshot (26 Dec 2026); titles made up.
+    load('sidebar');
+    const surfaces = createGeminiAdapter().titleSurfaces;
+    if (surfaces === undefined) throw new Error('no title surfaces');
+    const texts = surfaces.text.flatMap((selector) =>
+      Array.from(document.querySelectorAll(selector), (el) => el.tagName),
+    );
+    expect(texts).toEqual(['BDI', 'BDI']);
+    const labelled = surfaces.attributes.flatMap(({ selector, attribute }) =>
+      Array.from(
+        document.querySelectorAll(selector),
+        (el) => el.getAttribute(attribute) ?? '',
+      ),
+    );
+    expect(labelled).toEqual([
+      'More options for Note for Kai Hale',
+      'More options for Rota notes',
+    ]);
+    expect(
+      surfaces.attributes.every(
+        ({ attribute }) => attribute !== ('href' as string),
+      ),
+    ).toBe(true);
   });
 });

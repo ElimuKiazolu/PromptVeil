@@ -1,7 +1,7 @@
 /**
  * Chat renames the net may rewrite (owner, P8.4): a request the site's
- * rules pin exactly (method, path with the conversation's ID, a JSON body
- * that is one object with one string field). Only such a request is
+ * rules pin exactly (method, URL, and a JSON body of an exact shape with
+ * the conversation's ID in the path or the body). Only such a request is
  * rewritten, and only when re-serialising the parsed body gives back the
  * text sent, so the rewritten body differs from the site's in the title
  * alone. Anything else is not a rename here and is checked (and blocked)
@@ -11,12 +11,12 @@ import type { SiteNetRules } from '@/src/adapters/types.ts';
 import type { DescribedRequest } from './request.ts';
 
 export interface RenameRequest {
-  /** The body's only key. */
-  readonly field: string;
   /** The renamed conversation's ID as the site writes it. */
   readonly conversation: string;
   /** The new title as sent. */
   readonly title: string;
+  /** The body with another title (re-serialised like the one sent). */
+  readonly withTitle: (title: string) => unknown;
 }
 
 /** IDs the vault can name (every site's format fits). */
@@ -39,11 +39,9 @@ export function renameRequest(
   ) {
     return null;
   }
+  const [text = ''] = body.texts;
   for (const rename of rules.renames) {
     if (rename.method !== method) continue;
-    const conversation = rename.conversationId(url);
-    if (conversation === null || !CONVERSATION_ID.test(conversation)) continue;
-    const [text = ''] = body.texts;
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
@@ -51,30 +49,28 @@ export function renameRequest(
       if (error instanceof SyntaxError) return null;
       throw error;
     }
+    const shape = rename.read(url, parsed);
     if (
-      typeof parsed !== 'object' ||
-      parsed === null ||
-      Array.isArray(parsed)
+      shape === null ||
+      !CONVERSATION_ID.test(shape.conversation) ||
+      shape.title.length > MAX_RENAME_LENGTH ||
+      JSON.stringify(parsed) !== text ||
+      // The body rebuilt with the same title must be the body sent, so a
+      // rewrite changes the title alone.
+      JSON.stringify(shape.withTitle(shape.title)) !== text
     ) {
-      return null;
+      continue;
     }
-    const keys = Object.keys(parsed);
-    const title: unknown = Reflect.get(parsed, rename.field);
-    if (
-      keys.length !== 1 ||
-      keys[0] !== rename.field ||
-      typeof title !== 'string' ||
-      title.length > MAX_RENAME_LENGTH ||
-      JSON.stringify(parsed) !== text
-    ) {
-      return null;
-    }
-    return { field: rename.field, conversation, title };
+    return {
+      conversation: shape.conversation,
+      title: shape.title,
+      withTitle: (title) => shape.withTitle(title),
+    };
   }
   return null;
 }
 
 /** The rename's body with `title` in place of the one sent. */
 export function renamedBody(rename: RenameRequest, title: string): string {
-  return JSON.stringify({ [rename.field]: title });
+  return JSON.stringify(rename.withTitle(title));
 }

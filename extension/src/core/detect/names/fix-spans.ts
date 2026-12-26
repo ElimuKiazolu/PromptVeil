@@ -11,6 +11,14 @@
  *    organisation list and not in capitals, becomes PERSON. "Morgan
  *    Stanley" and "Johnson & Johnson" stay organisations (public list,
  *    "&").
+ * E. A lone first name read as an organisation ("Ask Imogen about it",
+ *    "Ask Hope about it" tagged ORG, P8.5, owner): an ORG span of the model
+ *    that is (after D's growth) one capitalised word, a given name of the
+ *    index (ordinary words included: the model found it, so it stays
+ *    masked), becomes PERSON, so its stand-in is a first name, unless an
+ *    organisation marks it: the public organisation list, a legal form or
+ *    organisation word in it or right after it ("Hope Trust"), or "at" or
+ *    "the" right before it ("works at Hope").
  * C. A partial name ("… with Imogen Thackeray" masked as "Thackeray" only):
  *    a PERSON span of the model or the name lists grows over up to two
  *    neighbouring words on each side, joined by one space, that are given
@@ -39,6 +47,8 @@ export interface OrgTests {
 }
 
 const WORD = /^\p{L}[\p{L}\p{M}'’-]*$/u;
+/** Words right before a name that make it an organisation's (E). */
+const ORG_BEFORE = new Set(['at', 'the']);
 const isCapitalised = (word: string): boolean =>
   /^\p{Lu}\p{Ll}/u.test(word) && word !== word.toUpperCase();
 
@@ -91,10 +101,34 @@ export function personsReadAsOrgs(
       !orgs.hasOrgWords(value) &&
       !orgs.isPublicOrg(value) &&
       !orgs.isPublicOrg(detection.value);
-    return isPerson
-      ? { ...detection, type: 'PERSON', start, value }
+    if (isPerson) return { ...detection, type: 'PERSON', start, value };
+    return start === detection.start &&
+      isLoneFirstName(text, detection, names, orgs)
+      ? { ...detection, type: 'PERSON' }
       : detection;
   });
+}
+
+/** E: one capitalised given name with nothing marking an organisation. */
+function isLoneFirstName(
+  text: string,
+  detection: Detection,
+  names: NameTests,
+  orgs: OrgTests,
+): boolean {
+  const { value, start, end } = detection;
+  if (!WORD.test(value) || !isCapitalised(value)) return false;
+  if (!names.isGiven(value.toLowerCase())) return false;
+  if (orgs.isPublicOrg(value) || orgs.hasOrgWords(value)) return false;
+  const after = wordAfter(text, end);
+  if (after !== null && orgs.hasOrgWords(text.slice(start, after.end))) {
+    return false;
+  }
+  const before = wordBefore(text, start);
+  return !(
+    before !== null &&
+    ORG_BEFORE.has(text.slice(before.start, start - 1).toLowerCase())
+  );
 }
 
 /** One whole word ending right before `at` (one space between). */

@@ -426,6 +426,43 @@ describe('startRestorer', () => {
     expect(source.listenerCount()).toBe(0);
   });
 
+  it('restores a whole stand-in found later over a part restored before (P8.5)', async () => {
+    // Fictional: in this chat only the given name was sent; the reply
+    // repeats the whole stand-in of another chat.
+    const part: StandInMapping = {
+      standIn: 'Hazel',
+      real: 'Priya',
+      boundary: 'name',
+    };
+    const whole: StandInMapping = {
+      standIn: 'Hazel Fisher',
+      real: 'Priya Venkataraman',
+      boundary: 'word',
+    };
+    const p = assistantContent().querySelector('p');
+    if (!p) throw new Error('no paragraph');
+    p.textContent = 'You told me about Hazel Fisher before.';
+    const source = mutableSource([part]);
+    const settled: string[] = [];
+    startRestorer({
+      adapter,
+      source: source.source,
+      signal: controller.signal,
+      quietMs: QUIET_MS,
+      onSettled: (text) => settled.push(text),
+    });
+    await settle();
+    expect(p.textContent).toBe('You told me about Priya Fisher before.');
+    p.append(' ');
+    await wait(QUIET_MS * 3);
+    await settle();
+    // The cross-chat lookup reads the site's text, with the whole stand-in.
+    expect(settled.some((text) => text.includes('Hazel Fisher'))).toBe(true);
+    source.publish([part, whole]);
+    await settle();
+    expect(p.textContent).toBe('You told me about Priya Venkataraman before. ');
+  });
+
   it('stops restoring when aborted', async () => {
     start(mutableSource([DANA]).source);
     await settle();

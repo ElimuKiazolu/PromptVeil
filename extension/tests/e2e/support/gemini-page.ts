@@ -4,27 +4,24 @@
  * so it must not use anything from this module's scope.
  *
  * It behaves like Gemini where the extension depends on it (snapshots of
- * 6 Dec 2026 and the owner's discovery run): a Quill composer (paragraphs
- * in .ql-editor) whose Send button turns into Stop while a reply is
- * written; sends, edits and regenerations go by XHR POST to
- * geminiweb-pa.clients6.google.com/v1/assistant:processSession (the live
- * path prints as /v1/:id) in WebChannel framing (owner's capture 6, 12 Dec
- * 2026: a form starting with `count`): count, ofs (messages sent before
- * on this channel), then req<N>___data__ per message; the prompt message
- * is a base64 protobuf message (discovery found the marker at form →
- * base64): 1 = {1: prompt, 2: language},
- * 2 = conversation ID ("" for a new chat), 3 = a request token, 4 = each
- * earlier turn {1: prompt, 2: reply} as the site stored it, 5 = machine
- * strings and numbers (a long token, IDs, a build label, the RPC name, a
- * JSON-shaped list). Requests the page makes itself (`processSession`)
- * put a JSON control message first, so their prompt is req1, not req0. A new chat at
- * /app moves to /app/<16 hex> 0.8 s after the first reply; replies carry
- * aria-busy="true" while written, then "false"; an Edit button turning a
- * prompt into a Quill edit box with Cancel and Update (Enter saves); a
- * Regenerate button on replies; a rename control (fetch POST
- * /_/BardChatUi/data/batchexecute with the title in f.req, JSON held in
- * strings, the form ending in "&"); and a Canvas panel (an editor) showing the last prompt as the
- * site received it.
+ * 6 Dec 2026, the owner's capture of 26 Dec 2026): a Quill composer
+ * (paragraphs in .ql-editor) whose Send button turns into Stop while a
+ * reply is written; sends, edits and regenerations go by XHR POST to
+ * geminiweb-pa.clients6.google.com/v1/executeGraphqlStream as a WebChannel
+ * form (count, ofs, req<N>___data__) whose data is JSON {start: {…,
+ * variablesJson}} and variablesJson a JSON string with
+ * input.request.query.text (the prompt), botguard fields, IDs and
+ * settings; the channel's first POST carries the page's Authorization
+ * header in a form field and no message. A new chat at /app moves to
+ * /app/<16 hex> 0.8 s after the first reply; replies carry aria-busy while
+ * written; an Edit button turns a prompt into a Quill edit box with Cancel
+ * and Update (Enter saves); a Regenerate button on replies; batchexecute
+ * POSTs during sends (no typed text); the Recent chats sidebar
+ * (side-navigation-v2, rows with a title bdi and a "More options for …"
+ * menu button) loaded by GET executeQuery; a rename by fetch POST
+ * executeQuery {querySignature, variables: {conversationId, title}}; and
+ * a Canvas panel (an editor) showing the last prompt as the site received
+ * it.
  */
 import type { PageApi } from './page.ts';
 
@@ -35,13 +32,23 @@ interface StoredMessage {
 
 /** What the Gemini checks call on `window.__gemini`. */
 export interface GeminiPageApi {
-  /** Sends a processSession request made up by the page: 'sent'/'blocked'. */
-  processSession(prompt: string): Promise<'sent' | 'blocked'>;
+  /**
+   * Sends a send request made up by the page (another message first, so
+   * its prompt is req1): 'sent' or 'blocked'.
+   */
+  streamSend(prompt: string): Promise<'sent' | 'blocked'>;
+  /** Other traffic on the path: the Authorization POST or a non-send. */
+  traffic(kind: 'auth' | 'other'): Promise<'sent' | 'blocked'>;
+  /** A batchexecute POST whose f.req carries `text`. */
+  batch(text: string): Promise<'sent' | 'blocked'>;
+  /** A play.google.com/log POST whose body carries `text`. */
+  log(text: string): Promise<'sent' | 'blocked'>;
 }
 
 export function geminiPageMain(): void {
   const API =
-    'https://geminiweb-pa.clients6.google.com/v1/assistant:processSession';
+    'https://geminiweb-pa.clients6.google.com/v1/executeGraphqlStream';
+  const QUERY = '/_/BardChatUi/graphql/schemas/GEMINI_WEB_GRAPHQL/executeQuery';
   const editorSel = 'input-area-v2 rich-textarea .ql-editor';
   const byId = (id: string): HTMLElement => {
     const el = document.getElementById(id);
@@ -54,10 +61,10 @@ export function geminiPageMain(): void {
     return el;
   };
   const thread = byId('thread');
-  const convs = byId('convs');
+  const recent = byId('recent');
   const canvas = byId('canvas-editor');
   let current: string | null = null;
-  /** The conversation as the site stored it (what it sends as history). */
+  /** The conversation as the site stored it. */
   let stored: StoredMessage[] = [];
   let rendered = 0;
   let syncing = false;
@@ -80,105 +87,28 @@ export function geminiPageMain(): void {
   };
   Reflect.set(window, '__pv', api);
 
-  // Protobuf wire format: varints and length-delimited fields only.
-  const varint = (value: number, out: number[]): void => {
-    let rest = value;
-    while (rest >= 0x80) {
-      out.push((rest % 0x80) | 0x80);
-      rest = Math.floor(rest / 0x80);
+  /** A made-up token of `length` from a label (fixed, not secret). */
+  const token = (label: string, length: number): string => {
+    let out = '';
+    let seed = 20261226;
+    for (const char of label)
+      seed = Math.imul(seed ^ char.charCodeAt(0), 0x85ebca6b);
+    while (out.length < length) {
+      seed = Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) >>> 0;
+      out += seed.toString(16).padStart(8, '0');
     }
-    out.push(rest);
+    return out.slice(0, length);
   };
-  const field = (number: number, bytes: Uint8Array, out: number[]): void => {
-    varint(number * 8 + 2, out);
-    varint(bytes.length, out);
-    for (const byte of bytes) out.push(byte);
-  };
-  const text = (value: string): Uint8Array => new TextEncoder().encode(value);
-  const base64 = (bytes: Uint8Array): string => {
-    let binary = '';
-    for (const byte of bytes) binary += String.fromCharCode(byte);
-    return btoa(binary);
-  };
-
-  const number = (num: number, value: number, out: number[]): void => {
-    varint(num * 8, out);
-    varint(value, out);
-  };
-  /**
-   * Machine strings like those beside the prompt in Gemini's request: a
-   * long anti-abuse token (letters, digits, - and _), a standard-base64
-   * blob, client and experiment labels, response and choice IDs, a client
-   * build label, the RPC name and a JSON-shaped option list.
-   * Made from a fixed seed, so every run sends the same ones.
-   */
-  const machine = ((): readonly string[] => {
-    const alphabet =
-      'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-    let seed = 20261212;
-    const token = (length: number): string => {
-      let out = '';
-      for (let i = 0; i < length; i += 1) {
-        seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
-        out += alphabet[(seed >>> 16) % alphabet.length] ?? 'A';
-      }
-      return out;
-    };
-    // Standard base64 (with + / and padding), as nested serialised data.
-    const blob = (length: number): string =>
-      `${token(length)}==`.replace(/-/g, '+').replace(/_/g, '/');
-    return [
-      `!${token(180)}`,
-      blob(86),
-      'Bard Frontend Web',
-      'Search Grounding Experiment Arm',
-      `rc_${token(16)}`,
-      `r_${token(16)}`,
-      'boq_assistant-bard-web-server_20261208.07_p0',
-      'BardFrontendService.StreamGenerate',
-      '[null,[1,0],"en-GB",null,[[2]],"Europe/London"]',
-      token(64),
-    ];
-  })();
 
   /** Messages sent on the channel so far (WebChannel's `ofs`). */
   let offset = 0;
 
   /**
-   * The processSession body for a prompt and the stored turns before it;
-   * with `lead`, a JSON control message goes first (the prompt is req1).
+   * A WebChannel form: count, ofs (messages sent before on the channel),
+   * then req<N>___data__ numbered within the request (capture: ofs=1 with
+   * req0___data__).
    */
-  const body = (
-    prompt: string,
-    history: readonly StoredMessage[],
-    lead: boolean,
-  ): string => {
-    const head: number[] = [];
-    field(1, text(prompt), head);
-    field(2, text('en'), head);
-    const out: number[] = [];
-    field(1, Uint8Array.from(head), out);
-    field(2, text(current ?? ''), out);
-    field(3, text('AKrAJMronikZ9wjjzmuDEwNsZvqLakd63Q'), out);
-    const extra: number[] = [];
-    machine.forEach((value, index) => {
-      field(index + 1, text(value), extra);
-    });
-    number(8, 1765497600, extra);
-    number(9, 3, extra);
-    field(5, Uint8Array.from(extra), out);
-    for (let i = 0; i + 1 < history.length; i += 2) {
-      const user = history[i];
-      const reply = history[i + 1];
-      if (user?.role !== 'user' || reply?.role !== 'assistant') continue;
-      const turn: number[] = [];
-      field(1, text(user.text), turn);
-      field(2, text(reply.text), turn);
-      field(4, Uint8Array.from(turn), out);
-    }
-    const messages = lead
-      ? ['[[1,"noop"],null,"bard-ka"]', base64(Uint8Array.from(out))]
-      : [base64(Uint8Array.from(out))];
+  const channelForm = (messages: readonly string[]): string => {
     const form = new URLSearchParams({
       count: messages.length.toString(),
       ofs: offset.toString(),
@@ -190,12 +120,53 @@ export function geminiPageMain(): void {
     return form.toString();
   };
 
-  /** Sends by XHR, as Gemini does; resolves with the conversation's ID. */
-  const processSession = (
-    prompt: string,
-    history: readonly StoredMessage[],
-    lead = false,
-  ): Promise<string> =>
+  /** A send's message: {start: {…, variablesJson}} with the prompt inside. */
+  const sendMessage = (prompt: string): string =>
+    JSON.stringify({
+      start: {
+        subscriptionId: `S${offset.toString()}`,
+        persistedQueryId: token('persisted', 46),
+        operationName: token('operation', 44),
+        variablesJson: JSON.stringify({
+          input: {
+            request: {
+              query: { text: prompt, isZeroStatePrompt: false },
+              clientTurnId: token(`turn${offset.toString()}`, 83),
+              botguardResponse: token('botguard', 120),
+              botguardSalt: token('salt', 32),
+              identifiers:
+                current === null ? {} : { conversationId: `c_${current}` },
+              clientCapabilities: ['CANVAS', 'IMAGE_GENERATION'],
+              deviceContext: { platform: 'WEB', screenClass: 'LARGE' },
+              interfaceLocale: 'en-GB',
+              memoryOptions: { enabled: true },
+              requestedModeId: 'default',
+              requestedModeCategory: 'STANDARD',
+              requestedThinkingLevel: 'AUTO',
+              smartModelSelectionEnabled: true,
+              uiProperties: { theme: 'light', experiment: 'Grounding Arm' },
+              disableQuiz: false,
+            },
+          },
+        }),
+      },
+    });
+
+  /** A message on the path that is not a send. */
+  const otherMessage = (): string =>
+    JSON.stringify({
+      start: {
+        subscriptionId: `S${offset.toString()}`,
+        persistedQueryId: token('other', 46),
+        operationName: token('other-op', 44),
+        variablesJson: JSON.stringify({
+          input: { conversationId: current === null ? '' : `c_${current}` },
+        }),
+      },
+    });
+
+  /** Posts a form on the channel by XHR; resolves with the response. */
+  const post = (body: string): Promise<string> =>
     new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', API);
@@ -204,20 +175,74 @@ export function geminiPageMain(): void {
         'application/x-www-form-urlencoded;charset=UTF-8',
       );
       xhr.onload = () => {
-        const answer = JSON.parse(xhr.responseText) as { conversation: string };
-        resolve(answer.conversation);
+        resolve(xhr.responseText);
       };
       xhr.onerror = () => {
-        reject(new Error('processSession failed'));
+        reject(new Error('executeGraphqlStream failed'));
       };
-      xhr.send(body(prompt, history, lead));
+      xhr.send(body);
     });
 
+  /** The channel's first POST: the Authorization header, no message. */
+  const authorize = (): Promise<string> => {
+    const body = new URLSearchParams({
+      count: '1',
+      ofs: offset.toString(),
+      headers: `Authorization: SAPISIDHASH 1766750000_${token('sapisid', 40)} SAPISID1PHASH 1766750000_${token('sapisid1p', 40)}`,
+      req0___data__: JSON.stringify({
+        subscribe: { subscriptionId: 'S0' },
+      }),
+    }).toString();
+    offset += 1;
+    return post(body);
+  };
+  const channel = authorize();
+
+  /** A batchexecute RPC, as Gemini fires during a send. */
+  const batch = (text: string): Promise<'sent' | 'blocked'> =>
+    fetch('/_/BardChatUi/data/batchexecute?rpcids=ESY5D&source-path=/app', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded;charset=UTF-8',
+      },
+      body: `f.req=${encodeURIComponent(JSON.stringify([['ESY5D', JSON.stringify([text, [5]]), null, 'generic']]))}&`,
+    }).then(
+      () => 'sent' as const,
+      () => 'blocked' as const,
+    );
+
+  /** Sends a prompt; resolves with the conversation's ID. */
+  const streamSend = async (prompt: string, lead = false): Promise<string> => {
+    await channel.catch(() => undefined);
+    void batch('');
+    const messages = lead
+      ? [otherMessage(), sendMessage(prompt)]
+      : [sendMessage(prompt)];
+    const answer = JSON.parse(await post(channelForm(messages))) as {
+      conversation: string;
+    };
+    return answer.conversation;
+  };
+
+  const outcome = (work: Promise<unknown>): Promise<'sent' | 'blocked'> =>
+    work.then(
+      () => 'sent' as const,
+      () => 'blocked' as const,
+    );
   const gemini: GeminiPageApi = {
-    processSession: (prompt) =>
-      processSession(prompt, stored, true).then(
-        () => 'sent' as const,
-        () => 'blocked' as const,
+    streamSend: (prompt) => outcome(streamSend(prompt, true)),
+    traffic: (kind) =>
+      outcome(
+        kind === 'auth' ? authorize() : post(channelForm([otherMessage()])),
+      ),
+    batch,
+    log: (text) =>
+      outcome(
+        fetch('https://play.google.com/log?format=json&authuser=0', {
+          method: 'POST',
+          mode: 'no-cors',
+          body: JSON.stringify([[1, null, null, [text]]]),
+        }),
       ),
   };
   Reflect.set(window, '__gemini', gemini);
@@ -267,8 +292,7 @@ export function geminiPageMain(): void {
     const submit = (): void => {
       const prompt = paragraphs(box);
       if (!prompt.trim()) return;
-      // An edit re-asks from that turn: the turns before it are history.
-      void processSession(prompt, stored.slice(0, index)).then(
+      void streamSend(prompt).then(
         () => {
           rendered = 0;
           thread.replaceChildren();
@@ -318,7 +342,7 @@ export function geminiPageMain(): void {
       .querySelector('[data-e2e="regenerate"]')
       ?.addEventListener('click', () => {
         const prompt = stored[index - 1]?.text ?? '';
-        void processSession(prompt, stored.slice(0, index - 1)).then(
+        void streamSend(prompt).then(
           () => void sync(),
           () => {
             api.failedSends += 1;
@@ -361,16 +385,86 @@ export function geminiPageMain(): void {
     }
   };
 
-  const list = async (): Promise<void> => {
-    const ids = (await (await fetch('/api/e2e/list')).json()) as string[];
-    convs.replaceChildren();
-    for (const id of ids) {
-      const a = document.createElement('a');
-      a.href = `/app/${id}`;
-      a.textContent = id;
-      convs.append(a);
+  let titleData: { id: string; title: string }[] = [];
+
+  /**
+   * The Recent chats rows (owner's snapshot): a link with the chat's ID
+   * and its title in a bdi, and a menu button labelled "More options for
+   * …". Rendered afresh each time, as the site's list re-renders.
+   */
+  const renderRows = (): void => {
+    recent.replaceChildren();
+    for (const { id, title } of titleData) {
+      const row = document.createElement('div');
+      row.setAttribute('data-test-id', 'conversation');
+      const link = document.createElement('a');
+      link.setAttribute('data-conversation-id', `c_${id}`);
+      link.href = `/app/${id}`;
+      if (id === current) {
+        link.setAttribute('aria-current', 'page');
+        link.setAttribute('data-status', 'active');
+      }
+      const outer = document.createElement('span');
+      const box = document.createElement('div');
+      const name = document.createElement('span');
+      name.setAttribute('data-test-id', 'conversation-title');
+      name.setAttribute('dir', 'ltr');
+      const bdi = document.createElement('bdi');
+      bdi.setAttribute('dir', 'ltr');
+      bdi.textContent = title;
+      name.append(bdi);
+      box.append(name);
+      outer.append(box);
+      link.append(outer);
+      const holder = document.createElement('div');
+      const inner = document.createElement('div');
+      const menu = document.createElement('button');
+      menu.type = 'button';
+      menu.setAttribute('aria-expanded', 'false');
+      menu.setAttribute('aria-haspopup', 'menu');
+      menu.setAttribute('data-test-id', 'actions-menu-button');
+      menu.setAttribute('aria-label', `More options for ${title}`);
+      inner.append(menu);
+      holder.append(inner);
+      row.append(link, holder);
+      recent.append(row);
     }
   };
+
+  /** Loads the rows by GET executeQuery (a read), as the sidebar does. */
+  const list = async (): Promise<void> => {
+    const variables = encodeURIComponent(JSON.stringify({ pageSize: 20 }));
+    const response = await fetch(`${QUERY}?variables=${variables}`);
+    titleData = (await response.json()) as { id: string; title: string }[];
+    renderRows();
+  };
+
+  /** Renames chat `id` by POST executeQuery with exactly `body`. */
+  const renameWith = (body: string): Promise<'saved' | 'failed'> =>
+    fetch(QUERY, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    }).then(
+      async () => {
+        await list();
+        return 'saved' as const;
+      },
+      () => 'failed' as const,
+    );
+  const renameBody = (id: string, title: string): string =>
+    api.renameShape === 'unpinned'
+      ? JSON.stringify({
+          querySignature: token('rename', 46),
+          variables: { conversationId: `c_${id}`, title, source: 'sidebar' },
+        })
+      : JSON.stringify({
+          querySignature: token('rename', 46),
+          variables: { conversationId: `c_${id}`, title },
+        });
+  api.rename = (id, title) => renameWith(renameBody(id, title));
+  api.renameRaw = (_id, body) => renameWith(body);
+  api.rerenderTitles = renderRows;
 
   const show = (): void => {
     current = idFromPath();
@@ -387,7 +481,7 @@ export function geminiPageMain(): void {
     if (!prompt.trim()) return;
     clearEditor();
     const startedIn = current;
-    void processSession(prompt, stored).then(
+    void streamSend(prompt).then(
       (id) => {
         if (startedIn === null && current === null) {
           setTimeout(() => {
@@ -418,21 +512,9 @@ export function geminiPageMain(): void {
     if (target?.closest('#rename-save') && current !== null) {
       const input = byId('rename-input');
       const title = input instanceof HTMLInputElement ? input.value : '';
-      const inner = JSON.stringify([null, [[`c_${current}`, title]]]);
-      const freq = JSON.stringify([[['MUAZcd', inner, null, 'generic']]]);
-      void fetch(
-        '/_/BardChatUi/data/batchexecute?rpcids=MUAZcd&source-path=/app',
-        {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/x-www-form-urlencoded;charset=UTF-8',
-          },
-          body: `f.req=${encodeURIComponent(freq)}&at=${encodeURIComponent('AJvLN6xQ2pZ:1765497600000')}&`,
-        },
-      ).then(
-        () => api.renames.push('saved'),
-        () => api.renames.push('failed'),
-      );
+      void renameWith(renameBody(current, title)).then((result) => {
+        api.renames.push(result);
+      });
       return;
     }
     if (target?.closest('.send-button.submit button')) {

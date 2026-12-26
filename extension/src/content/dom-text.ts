@@ -101,8 +101,15 @@ export interface CollectedText {
   edges: Set<number>;
 }
 
-/** The text of `root` as one string, with each text node's span in it. */
-export function collect(root: Element): CollectedText {
+/**
+ * The text of `root` as one string, with each text node's span in it.
+ * `read` gives a node's text (default: as shown); the restorer reads the
+ * site's own text of the nodes it rewrote.
+ */
+export function collect(
+  root: Element,
+  read: (node: Text) => string = (node) => node.nodeValue ?? '',
+): CollectedText {
   let text = '';
   const segments: TextSegment[] = [];
   const edges = new Set<number>();
@@ -113,7 +120,7 @@ export function collect(root: Element): CollectedText {
   const walk = (parent: Node): void => {
     for (const child of Array.from(parent.childNodes)) {
       if (child instanceof Text) {
-        const value = child.nodeValue ?? '';
+        const value = read(child);
         if (value === '') continue;
         const owner = child.parentElement;
         if (
@@ -163,7 +170,10 @@ export function applyReplacements(
   collected: CollectedText,
   replacements: readonly Replacement[],
   written: WeakMap<Text, string>,
-): void {
+  originals?: WeakMap<Text, string>,
+): number {
+  /** Spans of the segments written now (a no-op write is not counted). */
+  const changed: { start: number; end: number }[] = [];
   for (const segment of collected.segments) {
     let out = '';
     let pos = segment.start;
@@ -178,11 +188,21 @@ export function applyReplacements(
     // A surface can turn into an editor between collecting and writing.
     if (!touched || isProtected(segment.node)) continue;
     out += collected.text.slice(pos, segment.end);
-    if (out !== segment.node.nodeValue) {
-      written.set(segment.node, out);
-      segment.node.nodeValue = out;
+    const { node } = segment;
+    if (out !== node.nodeValue) {
+      // The first write over the site's text keeps that text, so a later
+      // pass can restore from it again (a whole name over a part).
+      if (originals !== undefined && written.get(node) !== node.nodeValue) {
+        originals.set(node, node.nodeValue ?? '');
+      }
+      written.set(node, out);
+      node.nodeValue = out;
+      changed.push(segment);
     }
   }
+  return replacements.filter((r) =>
+    changed.some((span) => r.start < span.end && span.start < r.end),
+  ).length;
 }
 
 /** `value` with every stand-in `matcher` finds replaced by its real value. */

@@ -2,9 +2,13 @@
  * P8.4: one real value, one stand-in on a site (the AI's memory lines up
  * across chats), a known person's first name typed alone in another chat,
  * a partial name masked whole, and a person the model reads as an
- * organisation masked as a person. Every name is fictional.
+ * organisation masked as a person; P8.5: a lone first name read as an
+ * organisation gets a first-name stand-in, the single-word guard of
+ * carry-over, and a whole stand-in from another chat restored whole over
+ * a part. Every name is fictional.
  */
-import { CLAUDE } from '../support/browser.ts';
+import { readFileSync } from 'node:fs';
+import { CLAUDE, type Harness } from '../support/browser.ts';
 import type { ReplyHandler } from '../support/site.ts';
 import { real } from '../support/values.ts';
 import {
@@ -14,6 +18,55 @@ import {
   withTabs,
   type Check,
 } from './common.ts';
+
+/** True for a given name of the shipped name index (any locale). */
+const isGivenName = ((): ((word: string) => boolean) => {
+  const index = JSON.parse(
+    readFileSync(
+      new URL('../../../public/data/names.json', import.meta.url),
+      'utf8',
+    ),
+  ) as { groups: Record<string, string> };
+  const given = new Set<string>();
+  for (const [masks, names] of Object.entries(index.groups)) {
+    const [female, male, neutral] = masks.split(',').map(Number);
+    if (female !== 0 || male !== 0 || neutral !== 0) {
+      for (const name of names.split('|')) given.add(name);
+    }
+  }
+  return (word) => given.has(word.toLowerCase());
+})();
+
+/** The types of the vault's mappings with this stand-in (plain fields). */
+async function storedTypes(h: Harness, standIn: string): Promise<string[]> {
+  const worker = await h.worker();
+  return worker.evaluate(
+    (surrogate: string) =>
+      new Promise<string[]>((resolve, reject) => {
+        const open = indexedDB.open('promptveil');
+        open.onerror = () => {
+          reject(new Error('vault open failed'));
+        };
+        open.onsuccess = () => {
+          const db = open.result;
+          const index = db
+            .transaction('mappings', 'readonly')
+            .objectStore('mappings')
+            .index('by_surrogate');
+          const all = index.getAll(surrogate);
+          all.onsuccess = () => {
+            const records = all.result as { type?: unknown }[];
+            resolve(records.map((record) => String(record.type)));
+            db.close();
+          };
+          all.onerror = () => {
+            reject(new Error('vault read failed'));
+          };
+        };
+      }),
+    standIn.toLowerCase(),
+  );
+}
 
 /** The stand-in that replaced `prefix …, who works at` in a prompt. */
 const REFERENCE = /^Write a reference for (\S+ \S+), who works at /u;
@@ -74,8 +127,11 @@ export const siteNameChecks: readonly Check[] = [
     phase: 'P8.4',
     run: (h) =>
       withTabs(async (track) => {
-        const given = real('Imogen');
-        const family = real('Thackeray');
+        // Single name words are not registered as real values: an email
+        // stand-in's local part can draw the same word ("imogen.…@…"),
+        // which the audit would count as a leak. Checked here instead.
+        const given = 'Imogen';
+        const family = 'Thackeray';
         const tab = track(await h.openTab());
         const sent = await tab.send(
           `Please plan the rota with ${given} ${family}. Question 1: who covers Monday?`,
@@ -108,9 +164,116 @@ export const siteNameChecks: readonly Check[] = [
         );
         assertNoReal(sent.received, [person], 'the message');
         // Only a person's stand-in has name parts that restore alone.
-        await tab.waitForText([
-          `Dear ${real('Imogen')}, here is the reference.`,
-        ]);
+        await tab.waitForText(['Dear Imogen, here is the reference.']);
+        return undefined;
+      }).finally(() => {
+        h.site.replyWith(null);
+      });
+    },
+  },
+  {
+    id: 'name-first-read-as-org',
+    title:
+      'claude.ai: a lone first name the model reads as an organisation ("Ask Imogen about it") is masked with a first-name stand-in, and the reply shows the real name',
+    phase: 'P8.5',
+    run: (h) =>
+      withTabs(async (track) => {
+        // Not registered as a real value: a lone first name can come up
+        // as another value's stand-in, which the audit would count.
+        const name = 'Imogen';
+        const tab = track(await h.openTab(undefined, CLAUDE));
+        const sent = await tab.send(`Ask ${name} about it`, { newChat: true });
+        assertNoReal(sent.received, [name], 'the completion request');
+        const standIn = /^Ask (\S+) about it$/u.exec(sent.received)?.[1];
+        assert(standIn !== undefined, `not one word: ${sent.received}`);
+        assert(isGivenName(standIn), `"${standIn}" is not a first name`);
+        // The vault stores the type beside the stand-in's normal form.
+        const types = await storedTypes(h, standIn);
+        assert(
+          types.length > 0 && types.every((type) => type === 'PERSON'),
+          `stored as ${types.join(', ') || 'nothing'}, not as a person`,
+        );
+        await tab.waitForText([`Ask ${name} about it`]);
+        return `stand-in ${standIn}`;
+      }),
+  },
+  {
+    id: 'carry-plain-word-guard',
+    title:
+      'claude.ai: after another chat masked a person named Hope, "Remind Hope about the invoice" (the model finds no name there) goes out unchanged: carry-over keeps its plain-word guard',
+    phase: 'P8.5',
+    run: (h) =>
+      withTabs(async (track) => {
+        // Not registered as a real value: the second chat sends the word as
+        // written by design, which the audit would count.
+        const hope = 'Hope';
+        const tab = track(await h.openTab(undefined, CLAUDE));
+        // The model reads this "Hope" as a person (0.93 offline).
+        const first = await tab.send(`Ask ${hope} about it, please.`, {
+          newChat: true,
+        });
+        assertNoReal(first.received, [hope], 'the first chat');
+        const mark = h.logs.mark();
+        const prompt = 'Remind Hope about the invoice';
+        const second = await tab.send(prompt, { newChat: true });
+        const carried = h.logs.matching(/ pipeline\.carried /, mark, 'page');
+        assert(
+          second.received === prompt,
+          `the plain word was masked (${carried.length.toString()} carried lines)`,
+        );
+        return undefined;
+      }),
+  },
+  {
+    id: 'cross-chat-whole-over-part',
+    title:
+      'claude.ai: a reply repeating another chat\'s whole stand-in ("Hazel Fisher") in a chat where only the first name was sent shows the whole real name, not the real first name with the stand-in surname',
+    phase: 'P8.5',
+    run: (h) => {
+      let remembered: string | null = null;
+      const handler: ReplyHandler = (prompt) => {
+        const first = REFERENCE.exec(prompt)?.[1];
+        if (first !== undefined) {
+          remembered = first;
+          return { text: 'Here is the reference.' };
+        }
+        if (prompt.startsWith('What do you remember about') && remembered) {
+          return { text: `You told me about ${remembered} before.` };
+        }
+        return null;
+      };
+      h.site.replyWith(handler);
+      return withTabs(async (track) => {
+        const person = real('Priya Venkataraman');
+        // The given name alone is not registered as a real value: the
+        // claude.ai copy's tool descriptions name a fictional Priya.
+        const given = 'Priya';
+        const tab = track(await h.openTab(undefined, CLAUDE));
+        const sent = await tab.send(
+          `Write a reference for ${person}, who works at ${real('Corvane Logistics')}.`,
+          { newChat: true },
+        );
+        assertNoReal(sent.received, [person], 'the first chat');
+        assert(remembered !== null, 'no stand-in name in the first chat');
+        const whole: string = remembered;
+        const family = whole.split(' ')[1] ?? '';
+        const mark = h.logs.mark();
+        const second = await tab.send(`What do you remember about ${given}?`, {
+          newChat: true,
+        });
+        assertNoReal(second.received, [given], 'the second chat');
+        await tab.waitForText([`You told me about ${person} before.`]);
+        const text = await tab.page.evaluate(() => document.body.innerText);
+        assert(
+          !text.includes(`${given} ${family}`),
+          'the real first name shows with the stand-in surname',
+        );
+        await h.logs.waitFor(
+          / restore\.cross count=\d+ ambiguous=0$/,
+          mark,
+          10_000,
+          'page',
+        );
         return undefined;
       }).finally(() => {
         h.site.replyWith(null);

@@ -6,17 +6,27 @@ import {
 import type { Detection } from '@/src/shared/entities.ts';
 
 // Fictional names; "will" and "rose" are names and ordinary words.
-const GIVEN = new Set(['imogen', 'priya', 'will', 'rose', 'morgan', 'kai']);
+const GIVEN = new Set([
+  'imogen',
+  'priya',
+  'will',
+  'rose',
+  'morgan',
+  'kai',
+  'hope',
+]);
 const FAMILY = new Set(['thackeray', 'venkataraman', 'stanley', 'brennan']);
-const ORDINARY = new Set(['will', 'rose', 'plan', 'rota']);
+const ORDINARY = new Set(['will', 'rose', 'plan', 'rota', 'hope']);
 const names = {
   isGiven: (word: string) => GIVEN.has(word),
   isFamily: (word: string) => FAMILY.has(word),
   isOrdinary: (word: string) => ORDINARY.has(word),
 };
 const orgs = {
-  hasOrgWords: (value: string) => /\b(Ltd|Foundation|Bank)\b/u.test(value),
-  isPublicOrg: (value: string) => value === 'Morgan Stanley',
+  hasOrgWords: (value: string) =>
+    /\b(Ltd|Foundation|Bank|Trust)\b/u.test(value),
+  isPublicOrg: (value: string) =>
+    value === 'Morgan Stanley' || value === 'Morgan',
 };
 
 function found(
@@ -96,6 +106,50 @@ describe('a person read as an organisation (D)', () => {
       );
       expect(fixed?.type, value).toBe('ORG');
     }
+  });
+});
+
+describe('a lone first name read as an organisation (E)', () => {
+  it('becomes a person, ordinary words included', () => {
+    for (const [text, value] of [
+      ['Ask Imogen about it', 'Imogen'],
+      ['Ask Hope about it', 'Hope'],
+    ] as const) {
+      const [fixed] = personsReadAsOrgs(
+        text,
+        [found(text, value, 'ORG')],
+        names,
+        orgs,
+      );
+      expect(fixed, value).toMatchObject({ type: 'PERSON', value });
+    }
+  });
+
+  it('stays an organisation when something marks one', () => {
+    for (const [text, value] of [
+      ['Ask Hope Trust about it', 'Hope'],
+      ['She works at Hope now.', 'Hope'],
+      ['Ask the Hope team.', 'Hope'],
+      ['Ask Morgan about it', 'Morgan'],
+      ['Ask HOPE about it', 'HOPE'],
+      ['Ask Corvane about it', 'Corvane'],
+    ] as const) {
+      const [fixed] = personsReadAsOrgs(
+        text,
+        [found(text, value, 'ORG')],
+        names,
+        orgs,
+      );
+      expect(fixed?.type, text).toBe('ORG');
+    }
+    const text = 'Ask Imogen about it';
+    const [carried] = personsReadAsOrgs(
+      text,
+      [found(text, 'Imogen', 'ORG', 'carried')],
+      names,
+      orgs,
+    );
+    expect(carried?.type).toBe('ORG');
   });
 });
 

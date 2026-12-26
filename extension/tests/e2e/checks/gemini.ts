@@ -1,12 +1,15 @@
 /**
- * gemini.google.com (P8.2): the same protection on the local Gemini copy,
- * built from the Gemini snapshots and the discovery run: masked sends of
- * every live type by XHR processSession (base64 protobuf), replies restored,
+ * gemini.google.com (P8.2, rebuilt in P8.5 on the owner's capture of 26 Dec
+ * 2026): the same protection on the local Gemini copy: masked sends of
+ * every live type by XHR executeGraphqlStream (the prompt at
+ * variablesJson → input.request.query.text), replies restored,
  * refresh, a new chat moved to its ID, the edit box and regenerate carrying
  * stand-ins only, Canvas left as written, the write check on a rename, the
  * held XHR check blocking a value that was never masked, fail-closed after
- * an extension reload, and the hold time in a 20-turn chat. Every person
- * and organisation is fictional.
+ * an extension reload, the hold time in a 20-turn chat, the path's other
+ * traffic (tier 2, silent, no value logged), masked renames, restored
+ * sidebar titles and silent background writes with draft values. Every
+ * person and organisation is fictional.
  */
 import {
   GEMINI,
@@ -17,12 +20,14 @@ import {
   type Tab,
 } from '../support/browser.ts';
 import type { GeminiPageApi } from '../support/gemini-page.ts';
+import type { PageApi } from '../support/page.ts';
 import { generated, real } from '../support/values.ts';
 import {
   assert,
   assertNoReal,
   carries,
   stats,
+  unescapeBody,
   withTabs,
   type Check,
 } from './common.ts';
@@ -86,11 +91,43 @@ function turnText(n: number): string {
   return `Question ${n.toString()}: could you outline how the warehouse team should plan the weekly maintenance rota, which checks come first on a busy morning, and how the handover notes should be written so the next shift can pick up the open tasks without delay?`;
 }
 
+interface GeminiRow {
+  /** The title as shown (the bdi). */
+  readonly text: string;
+  /** The menu button's label. */
+  readonly label: string;
+  /** What the site reads back: the link and its conversation ID. */
+  readonly href: string | null;
+  readonly key: string | null;
+}
+
+/** The Recent chats row of chat `id` as the page shows it, or null. */
+function geminiRow(tab: Tab, id: string): Promise<GeminiRow | null> {
+  return tab.page.evaluate((chat: string): GeminiRow | null => {
+    const link = document.querySelector(
+      `side-navigation-v2 a[data-conversation-id="c_${chat}"]`,
+    );
+    const row = link?.closest('div[data-test-id="conversation"]');
+    if (!link || !row) return null;
+    return {
+      text:
+        row.querySelector('span[data-test-id="conversation-title"] > bdi')
+          ?.textContent ?? '',
+      label:
+        row
+          .querySelector('button[data-test-id="actions-menu-button"]')
+          ?.getAttribute('aria-label') ?? '',
+      href: link.getAttribute('href'),
+      key: link.getAttribute('data-conversation-id'),
+    };
+  }, id);
+}
+
 export const geminiChecks: readonly Check[] = [
   {
     id: 'gemini-masked-send',
     title:
-      'Gemini: a prompt with every live type and a name goes out by XHR processSession with stand-ins only, after the held full check; the reply and a refresh show the real values',
+      'Gemini: a prompt with every live type and a name goes out by XHR executeGraphqlStream with stand-ins only, after the held full check of its query text; the reply and a refresh show the real values',
     phase: 'P8.2',
     run: (h) =>
       withTabs(async (track) => {
@@ -102,11 +139,11 @@ export const geminiChecks: readonly Check[] = [
           `Write a reference for ${v.person}, who works at ${v.org}. Email ${v.email}, phone ${v.phone}, NI ${v.nino}, CPF ${v.cpf}, IBAN ${v.iban}, SSN ${v.ssn}, server ${v.ip}.`,
           { newChat: true },
         );
-        assertNoReal(sent.received, all, 'the processSession request');
+        assertNoReal(sent.received, all, 'the executeGraphqlStream request');
         await h.logs.waitFor(/ send\.masked /, mark, 10_000, 'page');
         // The prompt field identified itself: the text the tab sent.
         await h.logs.waitFor(
-          / net\.prompt-field path=req0___data__:1\.1 by=match$/,
+          / net\.prompt-field path=req\d+___data__:j\.start\.variablesJson\.input\.request\.query\.text by=match$/,
           mark,
           10_000,
           'page',
@@ -157,7 +194,9 @@ export const geminiChecks: readonly Check[] = [
         assert(
           fields.length >= 2 &&
             fields.every((line) =>
-              line.text.endsWith('path=req0___data__:1.1 by=match'),
+              /path=req\d+___data__:j\.start\.variablesJson\.input\.request\.query\.text by=match$/.test(
+                line.text,
+              ),
             ),
           'the prompt field was not matched on every send',
         );
@@ -247,12 +286,11 @@ export const geminiChecks: readonly Check[] = [
           .slice(before)
           .filter((r) => GEMINI.isMessageRequest(r))
           .map((r) => r.body);
-        // The whole bodies (history included) carry no real value either.
+        // The whole bodies carry no real value either.
         for (const body of all) {
-          const prompt = GEMINI.promptOf(body);
           assert(
-            ![email, phone, first].some((value) => carries(prompt, value)),
-            'a real value in a processSession body',
+            ![email, phone, first].some((value) => carries(body, value)),
+            'a real value in a send body',
           );
         }
         return undefined;
@@ -287,33 +325,218 @@ export const geminiChecks: readonly Check[] = [
       }),
   },
   {
-    id: 'gemini-rename-write-check',
+    id: 'gemini-rename-masked',
     title:
-      'Gemini: a rename with an email (batchexecute, JSON in f.req) is stopped by the write check; a clean rename saves',
-    phase: 'P8.2',
+      'Gemini: a rename with personal data (POST executeQuery {querySignature, variables: {conversationId, title}}) is masked, not blocked: the site saves the stand-in title and the sidebar shows the real one; GET executeQuery reads pass untouched; a rename body of another shape is blocked',
+    phase: 'P8.5',
     run: (h) =>
       withTabs(async (track) => {
         const email = real(generated.email('gemini rename'));
         const tab = track(await h.openTab(undefined, GEMINI));
         await tab.send('Plan the week ahead.', { newChat: true });
+        const id = tab.conversationId();
+        assert(id !== null, 'no conversation ID');
+        const before = h.site.requests.length;
         const mark = h.logs.mark();
-        const blocked = await tab.rename(`Notes for ${email}`);
-        assert(blocked === 'failed', `the rename was ${blocked}`);
+        const outcome = await tab.rename(`Notes for ${email}`);
+        assert(outcome === 'saved', `the rename was ${outcome}`);
+        const stored = h.site.titles.get(id)?.title ?? '';
+        assert(
+          stored.startsWith('Notes for ') && !carries(stored, email),
+          'the site did not save a stand-in title',
+        );
+        const standIn = stored.slice('Notes for '.length);
+        await waitFor(
+          async () => {
+            const row = await geminiRow(tab, id);
+            return (
+              row !== null &&
+              [row.text, row.label].every(
+                (value) => value.includes(email) && !value.includes(standIn),
+              )
+            );
+          },
+          15_000,
+          'the renamed row restored',
+        );
+        await h.logs.waitFor(/ rename\.masked count=1$/, mark, 10_000, 'page');
         await h.logs.waitFor(
-          / net\.write category=write transport=fetch method=POST path=\/:id\/:id\/data\/batchexecute .* result=block$/,
+          / net\.write category=write transport=fetch method=POST path=\/:id\/:id\/graphql\/schemas\/:id\/:id .* result=masked$/,
           mark,
           10_000,
           'page',
         );
+        for (const request of h.site.requests.slice(before)) {
+          assert(
+            !carries(unescapeBody(request.body), email),
+            'a real value reached the site',
+          );
+        }
+        // The sidebar's reads are GETs: never written, never logged.
+        const reads = h.site.requests
+          .slice(before)
+          .filter((r) => r.method === 'GET' && r.url.includes('/executeQuery'));
+        assert(reads.length > 0, 'no GET executeQuery read');
+        const getLines = h.logs.matching(
+          / net\.write [^\n]*method=GET/,
+          mark,
+          'page',
+        );
+        assert(getLines.length === 0, 'a GET read was logged as a write');
+        // A shape the net does not pin: checked and blocked as before.
+        const other = real(generated.email('gemini rename unpinned'));
+        const unpinned = await tab.rename(`Ask ${other}`, {
+          shape: 'unpinned',
+        });
+        assert(unpinned === 'failed', `the unpinned rename was ${unpinned}`);
         const clean = await tab.rename('Weekly plan');
         assert(clean === 'saved', `the clean rename was ${clean}`);
         return undefined;
       }),
   },
   {
+    id: 'gemini-titles-sidebar-restored',
+    title:
+      'Gemini: a Recent chats row whose title the site made from a stand-in shows the real name in its bdi and its "More options for …" label, also after the list renders again; href and data-conversation-id stay',
+    phase: 'P8.5',
+    run: (h) =>
+      withTabs(async (track) => {
+        const person = real('Priya Venkataraman');
+        const tab = track(await h.openTab(undefined, GEMINI));
+        const sent = await tab.send(
+          `Write a reference for ${person}, who works at ${real('Corvane Logistics')}.`,
+          { newChat: true },
+        );
+        assertNoReal(sent.received, [person], 'the message');
+        const standIn = /^Write a reference for (\S+ \S+), who works at /u.exec(
+          sent.received,
+        )?.[1];
+        assert(standIn !== undefined, 'no stand-in name in the message');
+        const id = tab.conversationId();
+        assert(id !== null, 'no conversation ID');
+        await tab.newChat();
+        const shown = async (): Promise<GeminiRow | null> => {
+          const row = await geminiRow(tab, id);
+          return row !== null &&
+            [row.text, row.label].every(
+              (value) => value.includes(person) && !value.includes(standIn),
+            )
+            ? row
+            : null;
+        };
+        const row = await waitFor(shown, 15_000, 'the row restored');
+        assert(row.href === `/app/${id}`, "the row's link changed");
+        assert(row.key === `c_${id}`, "the row's data-conversation-id changed");
+        await tab.page.evaluate(() => {
+          (Reflect.get(window, '__pv') as PageApi).rerenderTitles?.();
+        });
+        await waitFor(shown, 15_000, 'the row restored after a re-render');
+        const stored = h.site.titles.get(id)?.title ?? '';
+        assert(
+          carries(stored, standIn) && !carries(stored, person),
+          "the site's title changed",
+        );
+        return undefined;
+      }),
+  },
+  {
+    id: 'gemini-graphql-other-traffic',
+    title:
+      "Gemini: the send path's other traffic (the Authorization POST, a message that is not a send) passes with tier 2 only and silently, and no log line holds the header's value",
+    phase: 'P8.5',
+    run: (h) =>
+      withTabs(async (track) => {
+        const tab = track(await h.openTab(undefined, GEMINI));
+        const mark = h.logs.mark();
+        const call = (kind: 'auth' | 'other'): Promise<string> =>
+          tab.page.evaluate(
+            (which: 'auth' | 'other') =>
+              (Reflect.get(window, '__gemini') as GeminiPageApi).traffic(which),
+            kind,
+          );
+        for (const kind of ['auth', 'other'] as const) {
+          const outcome = await call(kind);
+          assert(outcome === 'sent', `the ${kind} request was ${outcome}`);
+        }
+        const lines = await waitFor(
+          () => {
+            const found = h.logs.matching(
+              / net\.write category=background transport=xhr method=POST path=\/v1\/:id .* checked=skipped result=pass$/,
+              mark,
+              'page',
+            );
+            return found.length >= 2 ? found : null;
+          },
+          10_000,
+          'two background lines for the path',
+        );
+        assert(
+          lines.some((line) => line.text.includes('fields=count,ofs,headers')),
+          'the Authorization POST was not logged by its key names',
+        );
+        const leaked = h.logs
+          .matching(/SAPISID/, mark, 'page')
+          .concat(h.logs.matching(/SAPISID/, mark, 'worker'));
+        assert(leaked.length === 0, 'a log line holds the header');
+        const asked = h.logs.matching(/ net\.verified /, mark, 'page');
+        assert(asked.length === 0, 'other traffic waited for the full check');
+        return undefined;
+      }),
+  },
+  {
+    id: 'gemini-background-draft',
+    title:
+      'Gemini: background writes (batchexecute, play.google.com/log) carrying a value typed in the composer (not sent) are blocked without a notice; clean ones pass',
+    phase: 'P8.5',
+    run: (h) =>
+      withTabs(async (track) => {
+        const email = real(generated.email('gemini background'));
+        const tab = track(await h.openTab(undefined, GEMINI));
+        const mark = h.logs.mark();
+        await tab.type(`Notes for ${email}`);
+        await h.logs.waitFor(/ net\.draft count=1$/, mark, 30_000, 'page');
+        const call = (kind: 'batch' | 'log', text: string): Promise<string> =>
+          tab.page.evaluate(
+            (which: 'batch' | 'log', value: string) => {
+              const api = Reflect.get(window, '__gemini') as GeminiPageApi;
+              return which === 'batch' ? api.batch(value) : api.log(value);
+            },
+            kind,
+            text,
+          );
+        const batch = await call('batch', `to ${email}`);
+        const log = await call('log', `edited text: to ${email}`);
+        assert(batch === 'blocked', `the batchexecute RPC was ${batch}`);
+        assert(log === 'blocked', `the log post was ${log}`);
+        assert(
+          (await call('batch', 'theme')) === 'sent',
+          'a clean RPC was blocked',
+        );
+        assert(
+          (await call('log', 'render')) === 'sent',
+          'a clean log was blocked',
+        );
+        await sleep(1_000);
+        const shown = (await tab.notices()).filter(
+          (notice) => notice.title !== '(status)',
+        );
+        assert(
+          shown.length === 0,
+          `notices shown: ${shown.map((n) => n.title).join(', ')}`,
+        );
+        const silent = h.logs.matching(
+          / write-notice\.silent category=background/,
+          mark,
+          'page',
+        ).length;
+        assert(silent >= 2, `${silent.toString()} silent blocks logged`);
+        return undefined;
+      }),
+  },
+  {
     id: 'gemini-hold-blocks-unmasked',
     title:
-      'Gemini: a processSession XHR the page sends with a value never masked is held, checked in full and blocked; a clean one is sent after the hold',
+      'Gemini: a send the page makes itself (another message first, so its prompt is req1) with a value never masked is held, checked in full and blocked; a clean one is sent after the hold',
     phase: 'P8.2',
     run: (h) =>
       withTabs(async (track) => {
@@ -325,15 +548,14 @@ export const geminiChecks: readonly Check[] = [
         const call = (prompt: string): Promise<string> =>
           tab.page.evaluate(
             (text: string) =>
-              (Reflect.get(window, '__gemini') as GeminiPageApi).processSession(
+              (Reflect.get(window, '__gemini') as GeminiPageApi).streamSend(
                 text,
               ),
             prompt,
           );
         // Only the full check finds a NINO (no email for the sync check).
-        // The page's own request puts a control message first, so its
-        // prompt is req1 while the path learned from the send is req0
-        // (WebChannel indices count per request).
+        // The page's own request puts another message first, so its prompt
+        // is at another request index than the one the send taught.
         const outcome = await call(`Update my record, NI number ${nino}.`);
         assert(outcome === 'blocked', `the request was ${outcome}`);
         await h.logs.waitFor(
@@ -383,7 +605,7 @@ export const geminiChecks: readonly Check[] = [
   {
     id: 'gemini-long-chat-hold',
     title:
-      'Gemini: hold time of the full check in a 20-turn chat (history in processSession): first send after a refresh (cold) and a later send (warm)',
+      'Gemini: hold time of the full check over a 20-turn chat: first send after a refresh (cold) and a later send (warm); only the query text is checked',
     phase: 'P8.2',
     run: (h) =>
       withTabs(async (track) => {

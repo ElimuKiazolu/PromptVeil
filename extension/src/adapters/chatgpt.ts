@@ -8,6 +8,7 @@ import {
   queryFirst,
   type ComposerParts,
 } from './common.ts';
+import { singleFieldRename } from './rename-shapes.ts';
 import {
   type Composer,
   type NetEndpoint,
@@ -239,11 +240,11 @@ const BACKGROUND: readonly NetBackground[] = [
 const RENAME_PATH = /^\/backend-api\/conversation\/id\/([^/]+)\/rename\/?$/;
 
 const RENAMES: readonly NetRename[] = [
-  {
-    method: 'POST',
-    conversationId: (url) => RENAME_PATH.exec(url.pathname)?.[1] ?? null,
-    field: 'title',
-  },
+  singleFieldRename(
+    'POST',
+    (url) => RENAME_PATH.exec(url.pathname)?.[1] ?? null,
+    'title',
+  ),
 ];
 
 /**

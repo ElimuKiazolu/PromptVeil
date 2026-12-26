@@ -1,5 +1,5 @@
 {
-  "measured": "2026-12-16",
+  "measured": "2026-12-26",
   "threshold": 0.4,
   "fictional": {
     "before": {
@@ -13,7 +13,7 @@
     },
     "after": {
       "persons": 320,
-      "exact": 303,
+      "exact": 304,
       "overlap": 9,
       "orgs": 20,
       "orgKept": 13,
@@ -33,12 +33,12 @@
     },
     "after": {
       "persons": 1617,
-      "exact": 1472,
+      "exact": 1476,
       "overlap": 62,
       "orgs": 1661,
-      "orgKept": 1465,
-      "orgAsPerson": 42,
-      "strayPerson": 100
+      "orgKept": 1447,
+      "orgAsPerson": 60,
+      "strayPerson": 122
     }
   }
 }

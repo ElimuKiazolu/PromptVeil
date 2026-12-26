@@ -8,6 +8,7 @@ import {
   queryFirst,
   textareaComposer,
 } from './common.ts';
+import { singleFieldRename } from './rename-shapes.ts';
 import type {
   Composer,
   NetBackground,
@@ -184,12 +185,11 @@ const RENAME_PATH =
   /^\/api\/organizations\/[^/]+\/chat_conversations\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i;
 
 const RENAMES: readonly NetRename[] = [
-  {
-    method: 'PUT',
-    conversationId: (url) =>
-      RENAME_PATH.exec(url.pathname)?.[1]?.toLowerCase() ?? null,
-    field: 'name',
-  },
+  singleFieldRename(
+    'PUT',
+    (url) => RENAME_PATH.exec(url.pathname)?.[1]?.toLowerCase() ?? null,
+    'name',
+  ),
 ];
 
 /**

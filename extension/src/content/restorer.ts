@@ -30,8 +30,8 @@ export interface RestorerOptions {
   /** Quiet time after which a reply counts as finished. */
   quietMs?: number;
   /**
-   * Told the text of each reply once it settled and was restored (for the
-   * cross-chat lookup of stand-ins this conversation does not know).
+   * Told the text of each reply once it settled, as the site wrote it (for
+   * the cross-chat lookup of stand-ins this conversation does not know).
    */
   onSettled?: (text: string) => void;
 }
@@ -94,6 +94,19 @@ export function startRestorer({
   let matcherVersion = -1;
   const pending = new Set<Element>();
   const writtenText = new WeakMap<Text, string>();
+  /** The site's text of each node restoring rewrote (before the rewrite). */
+  const siteText = new WeakMap<Text, string>();
+  /**
+   * A node's text as the site wrote it: its kept original while our write
+   * is still in place, else what it shows (the site wrote it since). Every
+   * pass matches the site's text, so mappings added later (a whole name
+   * from another chat) win over what an earlier pass restored (a part).
+   */
+  const readSite = (node: Text): string => {
+    const shown = node.nodeValue ?? '';
+    const ours = writtenText.get(node) === shown;
+    return ours ? (siteText.get(node) ?? shown) : shown;
+  };
   const writtenHref = new WeakMap<Element, string>();
   const writtenAttributes: WrittenAttributes = new WeakMap();
   const settled = new WeakSet<HTMLElement>();
@@ -128,7 +141,7 @@ export function startRestorer({
 
   /** Restores one block; returns how many stand-ins were replaced. */
   const restoreBlock = (block: Element, container: HTMLElement): number => {
-    const collected = collect(block);
+    const collected = collect(block, readSite);
     let found = matcher.find(collected.text, collected.edges);
     if (!isSettled(container)) {
       // While a reply streams, its final word may still be growing; a
@@ -137,7 +150,10 @@ export function startRestorer({
       const tail = collected.segments.find((s) => s.node === last);
       if (tail) found = found.filter((r) => r.end < tail.end);
     }
-    if (found.length > 0) applyReplacements(collected, found, writtenText);
+    const replaced =
+      found.length > 0
+        ? applyReplacements(collected, found, writtenText, siteText)
+        : 0;
     restoreLinks(block);
     // Tooltips and accessible names inside the message (e.g. a memory
     // line's file path): display only, outside protected surfaces.
@@ -152,7 +168,7 @@ export function startRestorer({
         writtenAttributes,
       );
     }
-    return found.length + attributes;
+    return replaced + attributes;
   };
 
   /** Rebuilds the matcher if mappings changed; true when it did. */
@@ -228,7 +244,10 @@ export function startRestorer({
     const leaks = matcher.countOccurrences(after.text);
     devlog('restore.leak-check', { count: leaks });
     if (import.meta.env.DEV && leaks > 0) explainLeaks(after, container);
-    onSettled?.(after.text);
+    // The lookup reads the reply as the site wrote it: a stand-in partly
+    // restored here ("Hazel Fisher" shown as "Priya Fisher") is still
+    // found whole.
+    onSettled?.(collect(container, readSite).text);
     reportProtected(container);
   };
 

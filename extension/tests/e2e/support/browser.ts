@@ -20,8 +20,10 @@ import {
   GEMINI_API_HOST,
   GEMINI_HOST,
   OTHER_HOST,
-  GEMINI_SESSION_PATH,
-  processSessionPrompt,
+  GEMINI_LOG_HOST,
+  GEMINI_STREAM_PATH,
+  graphqlPrompt,
+  isGraphqlSend,
   SITE_HOST,
   type RecordedRequest,
   type Site,
@@ -78,8 +80,9 @@ export const GEMINI: SiteProfile = {
   isMessageRequest: (r) =>
     r.host === GEMINI_API_HOST &&
     r.method === 'POST' &&
-    r.url.startsWith(GEMINI_SESSION_PATH),
-  promptOf: processSessionPrompt,
+    r.url.startsWith(GEMINI_STREAM_PATH) &&
+    isGraphqlSend(r.body),
+  promptOf: graphqlPrompt,
   conversationId: (url) =>
     /^\/app\/([0-9a-f]{16})/.exec(url.pathname)?.[1] ?? null,
 };
@@ -521,6 +524,7 @@ export async function launch(
         CLAUDE_HOST,
         GEMINI_HOST,
         GEMINI_API_HOST,
+        GEMINI_LOG_HOST,
       ]
         .map((host) => `MAP ${host}:443 127.0.0.1:${site.port.toString()}`)
         .join(', ')}`,

@@ -1,4 +1,8 @@
-import type { SiteNetRules, WriteSurface } from '@/src/adapters/types.ts';
+import type {
+  NetEndpoint,
+  SiteNetRules,
+  WriteSurface,
+} from '@/src/adapters/types.ts';
 import { collectJsonStrings, parseJsonText } from '@/src/core/net/checks.ts';
 import {
   decodeFormBody,
@@ -127,6 +131,28 @@ export function loggedPath(url: URL): string {
     .join('/');
 }
 
+/**
+ * What a request to an endpoint whose path carries other traffic is: a
+ * message (`formFields` finds the prompt), a background write (a readable
+ * form it does not recognise), or unreadable (a message's nested JSON that
+ * does not parse, or a body that is not one readable form).
+ */
+function otherTraffic(
+  request: DescribedRequest,
+  forms: readonly (DecodedForm | null)[],
+  endpoint: NetEndpoint,
+): 'message' | 'background' | 'unreadable' | 'unreadable-body' {
+  const [form = null] = forms;
+  if (request.body.skipped !== null || forms.length !== 1 || form === null) {
+    return 'unreadable-body';
+  }
+  if (endpoint.otherTraffic?.unreadable(form.fields) === true) {
+    return 'unreadable';
+  }
+  const prompt = endpoint.formFields?.(form.fields) ?? null;
+  return prompt === null || prompt.length === 0 ? 'background' : 'message';
+}
+
 /** The user's text in a first-party write. */
 function describeWrite(
   request: DescribedRequest,
@@ -138,14 +164,25 @@ function describeWrite(
   prompts: PromptKnowledge | null,
 ): WriteDescription {
   const { method } = request;
-  const endpoint = rules.endpoints.find((e) => e.matches(url, method));
+  const matched = rules.endpoints.find((e) => e.matches(url, method));
+  const traffic =
+    matched?.otherTraffic === undefined
+      ? null
+      : otherTraffic(request, forms, matched);
+  // On a path that also carries other traffic, only a recognised message
+  // is the endpoint's; the rest is a background write.
+  const endpoint = traffic === 'background' ? undefined : matched;
   const background = endpoint
     ? undefined
     : rules.background.find((entry) => entry.matches(url, method));
-  const surface = endpoint?.surface ?? (background ? 'background' : 'write');
+  const surface =
+    traffic === 'background' || traffic === 'unreadable-body'
+      ? 'background'
+      : (endpoint?.surface ?? (background ? 'background' : 'write'));
   // Skipped writes and tier-2 background writes give the user-text checks
   // nothing; tier 2 still compares every text of the request.
   const skipped =
+    traffic === 'background' ||
     rules.skip.some((entry) => entry.matches(url, method)) ||
     background?.checks === 'tier2';
   const raw: string[] = [];
@@ -154,7 +191,9 @@ function describeWrite(
   const narrowed = { by: false };
   const fields: string[] = [];
   let json = false;
-  const flags = { unreadable: false };
+  const flags = {
+    unreadable: traffic === 'unreadable' || traffic === 'unreadable-body',
+  };
   /** Picks a self-identifying endpoint's prompt fields (prompt-field.ts). */
   const choosePrompt = (
     candidates: readonly PromptCandidate[],

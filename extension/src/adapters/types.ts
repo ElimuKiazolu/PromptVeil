@@ -118,6 +118,17 @@ export interface NetEndpoint {
   readonly selfIdentify?: boolean;
   /** Dot paths of nested objects whose key names the dev log shows. */
   readonly loggedObjects: readonly string[];
+  /**
+   * The endpoint's path also carries other traffic (Gemini's
+   * executeGraphqlStream): a body that is one readable form is a message
+   * only when `formFields` finds the prompt; a form it does not recognise
+   * is the site's background write (tier 2 only, silent). A body that is
+   * not one readable form, or a form `unreadable` rejects (a message whose
+   * nested JSON does not parse), is blocked.
+   */
+  readonly otherTraffic?: {
+    unreadable(fields: readonly DecodedField[]): boolean;
+  };
 }
 
 /**
@@ -176,10 +187,21 @@ export interface SiteNetRules {
  */
 export interface NetRename {
   readonly method: string;
-  /** The renamed conversation's ID from the path, or null: no match. */
-  conversationId(url: URL): string | null;
-  /** The body's only key, holding the new title. */
-  readonly field: string;
+  /**
+   * The pinned rename in a request's parsed JSON body: the renamed
+   * conversation's ID (from the path or the body), the title, and the body
+   * with another title in its place; null when this request is not it.
+   * Only exact shapes are read (every key known, nothing else in them).
+   */
+  read(url: URL, body: unknown): RenameShape | null;
+}
+
+/** A rename body the net may rewrite (src/net/rename.ts). */
+export interface RenameShape {
+  readonly conversation: string;
+  readonly title: string;
+  /** The same body with `title` in place of the one sent. */
+  withTitle(title: string): unknown;
 }
 
 export type AdapterErrorCode =

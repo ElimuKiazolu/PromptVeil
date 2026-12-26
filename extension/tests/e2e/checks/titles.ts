@@ -270,11 +270,14 @@ export const titleChecks: readonly Check[] = [
         const tab = track(await h.openTab());
         const { id, standIn } = await referenceChat(tab, person);
         const standInFirst = standIn.split(' ')[0] ?? '';
+        // The first name alone is not registered as a real value (an email
+        // stand-in may draw it); the whole name is.
+        const given = 'Desmond';
         await tab.newChat();
         const shown = await waitFor(
           async () => {
             const row = await rowOf(tab, id);
-            return row?.text === `Recalling details about ${real('Desmond')}`
+            return row?.text === `Recalling details about ${given}`
               ? row
               : null;
           },
@@ -283,8 +286,7 @@ export const titleChecks: readonly Check[] = [
         );
         assert(
           shown.labels.every(
-            (label) =>
-              label.includes(real('Desmond')) && !label.includes(standInFirst),
+            (label) => label.includes(given) && !label.includes(standInFirst),
           ),
           'a label kept the stand-in first name',
         );

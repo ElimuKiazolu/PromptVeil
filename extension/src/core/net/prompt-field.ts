@@ -2,7 +2,8 @@
  * The self-identifying prompt field of a message request (owner, P8.3).
  *
  * A message request may carry many strings beside the prompt (Gemini's
- * processSession: tokens, IDs, labels, earlier turns). Only the prompt gets
+ * executeGraphqlStream: botguard tokens, IDs, settings; claude.ai's tool
+ * definitions). Only the prompt gets
  * the full check (the detector with NER) and tier 1; the other strings get
  * tier 2 only, so machine strings are never read by NER or the generic
  * detectors.

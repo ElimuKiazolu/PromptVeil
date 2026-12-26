@@ -79,6 +79,8 @@ const GROUPS: Readonly<Record<string, readonly string[]>> = {
     'claude-rename-short-titles',
     'claude-telemetry-silent',
     'site-consistent-stand-ins',
+    'name-first-read-as-org',
+    'cross-chat-whole-over-part',
     'name-partial-masked-whole',
     'titles-sidebar-restored',
     'titles-header-restored',
