@@ -9,6 +9,8 @@ lerna-debug.log*
 
 node_modules
 .output
+.live-profile
+.live-runs
 stats.html
 stats-*.json
 .wxt
