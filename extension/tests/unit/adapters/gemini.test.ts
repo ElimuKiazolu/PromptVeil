@@ -303,3 +303,139 @@ describe('Gemini chat titles (P8.5)', () => {
     ).toBe(true);
   });
 });
+
+describe('Gemini redesign (27 Dec 2026)', () => {
+  it('finds the Lexical composer in its form and reads its paragraphs', () => {
+    load('composer-text-2026-12');
+    const composer = main();
+    expect(composer.kind).toBe('main');
+    expect(composer.getEditor()?.getAttribute('data-test-id')).toBe(
+      'prompt-input',
+    );
+    expect(composer.readPrompt()).toBe(
+      'Plan the rota for next week.\nKeep it short.',
+    );
+  });
+
+  it('reads an empty composer as empty and has no Send button there', () => {
+    load('composer-2026-12');
+    const composer = main();
+    expect(composer.readPrompt()).toBe('');
+    expect(() => {
+      composer.triggerSend();
+    }).toThrow(new AdapterError('send-button-missing'));
+  });
+
+  it('sends through Send and refuses Stop while a reply is written', () => {
+    load('composer-text-2026-12');
+    const composer = main();
+    const click = vi.fn();
+    composer.getSendButton()?.addEventListener('click', click);
+    composer.triggerSend();
+    expect(click).toHaveBeenCalledOnce();
+    load('composer-streaming-2026-12');
+    expect(() => {
+      main().triggerSend();
+    }).toThrow(new AdapterError('send-button-missing'));
+    const stop = document.querySelector('[data-test-id="stop-button"]');
+    const adapter = createGeminiAdapter();
+    const press = new MouseEvent('click', { bubbles: true });
+    Object.defineProperty(press, 'target', { value: stop });
+    // A click on Stop is in the composer but never a send.
+    expect(sendEventComposer(adapter, press)).toBeNull();
+  });
+
+  it('writes through the editing command and checks the read-back', async () => {
+    load('composer-text-2026-12');
+    const composer = main();
+    const editor = composer.getEditor();
+    if (!editor) throw new Error('no editor');
+    Object.defineProperty(document, 'execCommand', {
+      configurable: true,
+      value: vi.fn((_command: string, _ui?: boolean, value?: string) => {
+        setParagraphs(editor, (value ?? '').split('\n'));
+        return true;
+      }),
+    });
+    await composer.writePrompt('Masked\ntext');
+    expect(composer.readPrompt()).toBe('Masked\ntext');
+  });
+
+  it('turns Enter in the editor and a click on Send into sends', () => {
+    load('composer-text-2026-12');
+    const adapter = createGeminiAdapter();
+    const composer = adapter.getMainComposer();
+    const editor = composer?.getEditor();
+    const button = composer?.getSendButton();
+    if (!editor || !button) throw new Error('composer parts missing');
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true });
+    Object.defineProperty(enter, 'target', { value: editor });
+    expect(sendEventComposer(adapter, enter)?.kind).toBe('main');
+    const click = new MouseEvent('click', { bubbles: true });
+    Object.defineProperty(click, 'target', { value: button });
+    expect(sendEventComposer(adapter, click)?.kind).toBe('main');
+  });
+
+  it('edits in a textarea whose send button is Update, never Cancel', () => {
+    load('edit-2026-12');
+    const adapter = createGeminiAdapter();
+    const area = document.querySelector('textarea');
+    const composer = adapter.composerFor(area);
+    expect(composer?.kind).toBe('edit');
+    expect(composer?.readPrompt()).toBe('Create a short list.');
+    const update = composer?.getSendButton();
+    expect(update?.getAttribute('data-testid')).toBe('user-turn-edit-submit');
+    const click = new MouseEvent('click', { bubbles: true });
+    Object.defineProperty(click, 'target', { value: update });
+    expect(sendEventComposer(adapter, click)?.kind).toBe('edit');
+    const cancel = document.querySelector(
+      '[data-testid="user-turn-edit-cancel"]',
+    );
+    const other = new MouseEvent('click', { bubbles: true });
+    Object.defineProperty(other, 'target', { value: cancel });
+    expect(sendEventComposer(adapter, other)).toBeNull();
+  });
+
+  it('finds prompts and replies; a reply is complete once settled with no Stop', () => {
+    load('conversation-2026-12', 'composer-2026-12');
+    const adapter = createGeminiAdapter();
+    const containers = adapter.getMessageContainers();
+    expect(containers).toHaveLength(2);
+    const [user, reply] = containers;
+    if (!user || !reply) throw new Error('messages missing');
+    expect(adapter.isAssistantMessage(user)).toBe(false);
+    expect(adapter.isAssistantMessage(reply)).toBe(true);
+    expect(adapter.composerFor(user)).toBeNull();
+    expect(adapter.isReplyComplete(reply)).toBe(true);
+    const item = reply.querySelector('li');
+    if (!item) throw new Error('no item');
+    expect(adapter.getMessageContainer(item)).toBe(reply);
+    reply.setAttribute('data-turn-status', 'streaming');
+    expect(adapter.isReplyComplete(reply)).toBe(false);
+    reply.setAttribute('data-turn-status', 'settled');
+    load('conversation-2026-12', 'composer-streaming-2026-12');
+    const [, again] = createGeminiAdapter().getMessageContainers();
+    if (!again) throw new Error('no reply');
+    expect(createGeminiAdapter().isReplyComplete(again)).toBe(false);
+  });
+
+  it('lists the sidebar row titles under bard-sidenav, never links or IDs', () => {
+    load('sidebar-2026-12');
+    const surfaces = createGeminiAdapter().titleSurfaces;
+    if (surfaces === undefined) throw new Error('no title surfaces');
+    const texts = surfaces.text.flatMap((selector) =>
+      Array.from(document.querySelectorAll(selector), (el) => el.textContent),
+    );
+    expect(texts).toEqual(['Note for Kai Hale', 'Rota notes']);
+    const labelled = surfaces.attributes.flatMap(({ selector, attribute }) =>
+      Array.from(
+        document.querySelectorAll(selector),
+        (el) => el.getAttribute(attribute) ?? '',
+      ),
+    );
+    expect(labelled).toEqual([
+      'More options for Note for Kai Hale',
+      'More options for Rota notes',
+    ]);
+  });
+});

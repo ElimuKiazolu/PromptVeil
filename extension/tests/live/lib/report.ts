@@ -30,6 +30,12 @@ export interface RunSummary {
   readonly expected: readonly { readonly site: SiteId; readonly id: string }[];
   /** Why the run ended before its checks finished, else null. */
   readonly error: string | null;
+  /** Security checks the sites showed, answered by a person or not. */
+  readonly challenges: readonly {
+    readonly site: SiteId | null;
+    readonly solved: boolean;
+    readonly seconds: number;
+  }[];
 }
 
 /** Reasons for a not-run that do not block a merge. */
@@ -125,6 +131,12 @@ export function renderReport(run: RunSummary): string {
   if (run.error !== null) {
     lines.push('', `Run ended early: ${cell(run.error)}`);
   }
+  const met = run.sites.map((site) => {
+    const seen = run.challenges.filter((event) => event.site === site);
+    if (seen.length === 0) return `${site} none`;
+    return `${site} ${seen.map((event) => (event.solved ? `solved by hand after ${event.seconds.toString()} s` : `not solved within ${event.seconds.toString()} s`)).join(', ')}`;
+  });
+  lines.push('', `Security checks: ${met.join('; ')}`);
   const stopped = Object.entries(run.stopped);
   if (stopped.length > 0) {
     lines.push(

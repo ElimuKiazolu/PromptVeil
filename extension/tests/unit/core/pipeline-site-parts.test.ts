@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { nameWordCandidates } from '@/src/core/detect/names/site-parts.ts';
+import {
+  heldNameParts,
+  nameWordCandidates,
+} from '@/src/core/detect/names/site-parts.ts';
 import { createPipeline, type PipelineReport } from '@/src/core/pipeline.ts';
 import type { MaskItem } from '@/src/shared/vault-protocol.ts';
 
@@ -24,6 +27,32 @@ describe('single name-part candidates (P8.4 guards)', () => {
     );
     // Glued to letters, digits or an apostrophe-joined word: not a word.
     expect(nameWordCandidates("Priya2 O'Priya", [], tests)).toEqual([]);
+  });
+
+  it('take an ordinary-word name only with a person cue right next to it', () => {
+    const values = (text: string) =>
+      nameWordCandidates(text, [], tests).map((c) => c.value);
+    expect(values('Ask Rose and tell Will.')).toEqual(['Rose', 'Will']);
+    expect(values("Rose's notes")).toEqual(['Rose']);
+    expect(values('Rose early, Will said.')).toEqual([]);
+  });
+
+  it('take an ordinary-word part of a person masked in the chat shown now', () => {
+    const held = heldNameParts([
+      { type: 'PERSON', real: 'Rose Hunt-Venkataraman' },
+      { type: 'PERSON', real: 'Will' },
+      { type: 'ORG', real: 'Will Logistics' },
+    ]);
+    expect(held).toEqual(['rose', 'hunt', 'venkataraman']);
+    const here = {
+      ...tests,
+      isHeldHere: (word: string) => held.includes(word),
+    };
+    expect(
+      nameWordCandidates('Rose said Will would come.', [], here).map(
+        (c) => c.value,
+      ),
+    ).toEqual(['Rose']);
   });
 });
 

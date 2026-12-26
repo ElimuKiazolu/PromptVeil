@@ -225,6 +225,113 @@ export const siteNameChecks: readonly Check[] = [
       }),
   },
   {
+    id: 'carry-cue-common-name',
+    title:
+      'claude.ai: after a chat masked a person named Mark (an ordinary word), "Call Mark tomorrow." in a new chat of another tab masks it with the same stand-in: a person cue right before the word lets the site\'s name part through the plain-word guard',
+    phase: 'P8.6',
+    run: (h) =>
+      withTabs(async (track) => {
+        // Not registered as a real value (see carry-plain-word-guard).
+        const name = 'Mark';
+        const first = track(await h.openTab(undefined, CLAUDE));
+        const sent = await first.send(`Ask ${name} about it, please.`, {
+          newChat: true,
+        });
+        assertNoReal(sent.received, [name], 'the first chat');
+        const standIn = /^Ask (\S+) about it/u.exec(sent.received)?.[1];
+        assert(standIn !== undefined, 'no stand-in in the first chat');
+        // Another page: carry-over (memory of one page) does not apply,
+        // only the site's record of the person.
+        const other = track(await h.openTab(undefined, CLAUDE));
+        const mark = h.logs.mark();
+        // The live run's wording, where the model finds no name itself.
+        const second = await other.send(`PV-LIVE: Call ${name} tomorrow.`);
+        assertNoReal(second.received, [name], 'the second chat');
+        assert(
+          second.received === `PV-LIVE: Call ${standIn} tomorrow.`,
+          'the second chat did not use the site stand-in',
+        );
+        const path = h.logs
+          .matching(
+            / pipeline\.(?:site-parts|site-reused|carried|dictionary) /,
+            mark,
+            'page',
+          )
+          .map((line) => line.text.replace(/^.* pipeline\./u, ''));
+        return `masked by ${path.join(', ') || 'the model'}`;
+      }),
+  },
+  {
+    id: 'carry-cue-plain-word',
+    title:
+      'claude.ai: after a chat masked a person named Mark, "Mark the date in the calendar." in another chat goes out as written, in the same page (carry-over across chats) and in another tab (site name parts): no person cue next to it',
+    phase: 'P8.6',
+    run: (h) =>
+      withTabs(async (track) => {
+        const name = 'Mark';
+        const tab = track(await h.openTab(undefined, CLAUDE));
+        const first = await tab.send(`Ask ${name} about it, please.`, {
+          newChat: true,
+        });
+        assertNoReal(first.received, [name], 'the first chat');
+        const prompt = 'Mark the date in the calendar.';
+        const mark = h.logs.mark();
+        const same = await tab.send(prompt, { newChat: true });
+        const carried = h.logs.matching(/ pipeline\.carried /, mark, 'page');
+        assert(
+          same.received === prompt,
+          `the plain word was masked in another chat of the page (${carried.length.toString()} carried lines)`,
+        );
+        const other = track(await h.openTab(undefined, CLAUDE));
+        const elsewhere = await other.send(prompt);
+        assert(
+          elsewhere.received === prompt,
+          'the plain word was masked in another tab',
+        );
+        return undefined;
+      }),
+  },
+  {
+    id: 'carry-same-chat-name-part',
+    title:
+      'claude.ai: inside one chat, after "Mark Ellison" was masked there, "Mark said he\'d come." masks Mark (an ordinary word), and so does "Mark the date in the calendar." (the model finds no name there; an accepted over-mask): inside a chat its own values are carried wherever they appear',
+    phase: 'P8.6',
+    run: (h) =>
+      withTabs(async (track) => {
+        const person = real('Mark Ellison');
+        // The given name alone is not registered (an ordinary word).
+        const given = 'Mark';
+        const tab = track(await h.openTab(undefined, CLAUDE));
+        const first = await tab.send(
+          `Write a reference for ${person}, who works at ${real('Corvane Logistics')}.`,
+          { newChat: true },
+        );
+        assertNoReal(first.received, [person], 'the first message');
+        const masked = (text: string): boolean =>
+          !/(?<![\p{L}\p{N}])Mark(?![\p{L}\p{N}])/u.test(text);
+        const mark = h.logs.mark();
+        const second = await tab.send(`${given} said he'd come.`);
+        assert(masked(second.received), 'Mark went out in the second message');
+        // The model finds no name here: only carry-over inside the chat
+        // masks it (owner: over-masking a plain word there is accepted).
+        // Which stand-in it gets depends on the site's records.
+        const third = await tab.send(`${given} the date in the calendar.`);
+        assert(
+          masked(third.received) &&
+            third.received.endsWith(' the date in the calendar.'),
+          'Mark went out where the model finds no name',
+        );
+        const path = h.logs
+          .matching(
+            / pipeline\.(?:site-parts|site-reused|carried|dictionary) /,
+            mark,
+            'page',
+          )
+          .map((line) => line.text.replace(/^.* pipeline\./u, ''));
+        return `masked by ${path.join(', ') || 'the model'}`;
+      }),
+  },
+  {
     id: 'cross-chat-whole-over-part',
     title:
       'claude.ai: a reply repeating another chat\'s whole stand-in ("Hazel Fisher") in a chat where only the first name was sent shows the whole real name, not the real first name with the stand-in surname',

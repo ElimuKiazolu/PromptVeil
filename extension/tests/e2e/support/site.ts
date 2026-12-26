@@ -21,10 +21,6 @@ export const CLAUDE_HOST = 'claude.ai';
 export const GEMINI_HOST = 'gemini.google.com';
 /** Gemini's message host (executeGraphqlStream). */
 export const GEMINI_API_HOST = 'geminiweb-pa.clients6.google.com';
-const GEMINI_FIXTURES = new URL(
-  '../../fixtures/sites/gemini/',
-  import.meta.url,
-);
 const CLAUDE_FIXTURES = new URL(
   '../../fixtures/sites/claude/',
   import.meta.url,
@@ -199,39 +195,31 @@ ${claudeFixture('composer.html')}
 </body></html>`;
 }
 
-function geminiFixture(name: string): string {
-  return readFileSync(new URL(name, GEMINI_FIXTURES), 'utf8');
-}
-
-/** The gemini.google.com copy, built from the sanitised Gemini snapshots. */
+/**
+ * The gemini.google.com copy in the redesigned layout the live site serves
+ * since 27 Dec 2026 (structure from the live test profile; the 6 Dec
+ * layout is covered by the adapter's unit tests): a Lexical composer in a
+ * form with separate Send and Stop buttons, sections with test IDs, a
+ * textarea edit form, sidebar rows directly in bard-sidenav.
+ */
 function geminiPage(): string {
-  const user = once(
-    once(
-      geminiFixture('user-message.html'),
-      /(<span class="ng-star-inserted">)[^<]*(<\/span>)/,
-      '$1<span data-slot=""></span>$2',
-    ),
-    /(<h5[^>]*>)[^<]*(<\/h5>)/,
-    '$1<span data-slot=""></span>$2',
-  );
-  const reply = once(
-    geminiFixture('reply.html'),
-    /<p dir="ltr" data-path-to-node="0">[^<]*<\/p>/,
-    '<p dir="ltr" data-path-to-node="0" data-slot=""></p>',
-  );
-  const composer = once(
-    geminiFixture('composer-with-text.html'),
-    /<p>hi<\/p>/,
-    '<p><br></p>',
-  );
+  const user =
+    '<section aria-label="You said" data-test-id="user-query"><div data-testid="user-prompt-bubble" dir="ltr"><div data-testid="user-prompt-content"><p dir="ltr" data-slot=""></p></div></div><div data-testid="user-turn-actions"><button aria-label="Copy prompt" type="button" data-testid="user-turn-copy-button">copy</button><button aria-label="Edit prompt" type="button" data-testid="user-turn-edit-button" data-turn-focus-target="user-edit">edit</button></div></section>';
+  const reply =
+    '<section aria-label="Gemini said" data-test-id="model-response" data-turn-status="streaming"><div data-model-response-turn-id="r_e2e" data-inline-copy-host=""><div><div data-inline-copy-host=""><p dir="ltr" data-slot=""></p></div></div></div><div aria-label="Response actions" data-testid="chat-response-action-bar" role="toolbar"><button aria-label="Redo" type="button" data-testid="response-regenerate-button">redo</button><button aria-label="Copy" type="button" data-testid="response-copy-button">copy</button></div></section>';
+  const edit =
+    '<section aria-label="You said" data-test-id="user-query"><div data-testid="user-turn-edit-form"><div data-filled="" data-focused=""><label id="edit-label" for="edit-box"></label><textarea data-testid="user-turn-edit-textarea" dir="ltr" enterkeyhint="send" aria-label="Edit prompt" id="edit-box" rows="2"></textarea></div><div><button type="button" data-testid="user-turn-edit-cancel"><span>Cancel</span></button><button type="button" data-testid="user-turn-edit-submit"><span>Update</span></button></div></div></section>';
+  const composer =
+    '<form class="composer-form" id="composer"><span aria-atomic="true" aria-live="polite"></span><div><div data-dark="" class="x-default-marker"><div aria-label="Enter a prompt" aria-multiline="true" aria-placeholder="Ask Gemini" contenteditable="true" data-test-id="prompt-input" enterkeyhint="send" role="textbox" tabindex="0" translate="no" data-lexical-editor="true"><p><br></p></div></div></div><div id="composer-actions"><button aria-label="Mode" type="button" data-test-id="bard-mode-menu-button" aria-haspopup="menu" aria-expanded="false" id="mode-menu"><span>Auto</span></button><button aria-label="Send message" type="submit" data-test-id="send-button"><span aria-hidden="true">send</span></button></div></form>';
   return `<!doctype html><html><head><meta charset="utf-8"><title>Gemini</title></head><body>
-<side-navigation-v2 style="position:fixed;top:0;right:0;width:1px;height:1px;overflow:hidden"><nav aria-label="Navigation"><nav aria-label="Recent chats" id="recent"></nav></nav></side-navigation-v2>
+<side-navigation-v2></side-navigation-v2>
+<bard-sidenav style="position:fixed;top:0;right:0;width:1px;height:1px;overflow:hidden"><nav aria-label="Chats" id="recent"></nav></bard-sidenav>
 <nav id="sidebar"><a href="/app" id="new-chat">New chat</a><div id="rename"><input id="rename-input" aria-label="Chat name"><button id="rename-save" type="button">Rename</button></div></nav>
 <main id="thread"></main>
-<aside id="canvas"><model-response><message-content><div class="markdown markdown-main-panel" aria-busy="false"><div id="canvas-editor" contenteditable="true"></div></div></message-content></model-response></aside>
-<template id="tpl-user"><user-query>${user}</user-query></template>
-<template id="tpl-reply"><model-response>${reply}<button type="button" data-e2e="regenerate">Regenerate</button></model-response></template>
-<template id="tpl-edit">${geminiFixture('edit-box.html')}</template>
+<aside id="canvas"><section data-test-id="model-response" data-turn-status="settled"><div data-model-response-turn-id="r_canvas"><div id="canvas-editor" contenteditable="true"></div></div></section></aside>
+<template id="tpl-user">${user}</template>
+<template id="tpl-reply">${reply}</template>
+<template id="tpl-edit">${edit}</template>
 ${composer}
 <script nonce="${NONCE}">${geminiPageScript()}</script>
 </body></html>`;

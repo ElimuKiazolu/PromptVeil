@@ -72,7 +72,7 @@ import { localeForRegion, type LocaleId } from '../surrogate/words/locales.ts';
 import { createWordStore, type WordLoader } from '../surrogate/words/store.ts';
 
 /** Changes whenever the module's exports change shape. */
-export const DETECTION_API_VERSION = 12;
+export const DETECTION_API_VERSION = 13;
 
 export interface DetectionConfig {
   readonly homeRegions: readonly CountryCode[];
@@ -164,12 +164,15 @@ export interface DetectionRuntime {
   clear(): void;
   /**
    * Single capitalised name words outside `detections` that may be a name
-   * part the site's vault knows (P8.4; names/site-parts.ts guards). Loads
-   * the name index and word lists; a list that cannot load rejects.
+   * part the site's vault knows (P8.4; names/site-parts.ts guards).
+   * `heldParts`: name parts of persons masked in the chat shown now, which
+   * pass the ordinary-word guard (P8.6). Loads the name index and word
+   * lists; a list that cannot load rejects.
    */
   siteNameCandidates(
     text: string,
     detections: readonly Detection[],
+    heldParts?: readonly string[],
   ): Promise<NameWordCandidate[]>;
   /**
    * Tells the NER cache what the sentences of a masked prompt read like
@@ -517,9 +520,10 @@ export function createDetection(
       scanner.clear();
       messageScanner.clear();
     },
-    siteNameCandidates: async (text, detections) => {
+    siteNameCandidates: async (text, detections, heldParts = []) => {
       // Cheap first test: no capitalised word, nothing to load.
       if (!/\p{Lu}\p{Ll}{2}/u.test(text)) return [];
+      const held = new Set(heldParts.map((part) => part.toLowerCase()));
       const index = await words.loadIndex();
       const lists = await commonWordLists();
       const ordinary = await ordinaryWordLists();
@@ -534,6 +538,7 @@ export function createDetection(
           return hit.given !== 0 || hit.family !== 0;
         },
         isOrdinary: (word) => common.has(word),
+        isHeldHere: (word) => held.has(word),
       });
     },
     rememberRewrite: (original, rewrites) => {
@@ -567,15 +572,30 @@ export function createDetection(
       );
       const needsWords = kept.some((value) => !/\s/u.test(value.real.trim()));
       const lists = needsWords ? await commonWordLists() : null;
+      // Values from other chats are also kept out where they are ordinary
+      // words (P8.6: "Mark the date"), as single name parts are. A list
+      // that cannot load adds no words (more is carried).
+      const fromElsewhere = kept.some(
+        (value) => value.here !== true && !/\s/u.test(value.real.trim()),
+      );
+      const ordinary = fromElsewhere ? await ordinaryWordLists() : null;
       const languages = commonWordLanguages(preferredLocales(settings));
       const words = new Set(
         lists === null
           ? []
           : languages.flatMap((language) => lists[language] ?? []),
       );
+      const ordinaryWords = new Set(
+        ordinary === null
+          ? []
+          : languages.flatMap((language) => ordinary[language] ?? []),
+      );
       return mergeCarried(
         detections,
-        findCarried(text, kept, { isCommonWord: (word) => words.has(word) }),
+        findCarried(text, kept, {
+          isCommonWord: (word) => words.has(word),
+          isOrdinaryWord: (word) => ordinaryWords.has(word),
+        }),
       );
     },
     dispose: () => {

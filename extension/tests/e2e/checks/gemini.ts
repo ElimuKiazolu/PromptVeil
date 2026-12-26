@@ -55,26 +55,27 @@ function promptsSince(h: Harness, before: number): string[] {
     .map((r) => GEMINI.promptOf(r.body));
 }
 
+/** The edit form's textarea (the redesigned page, 27 Dec 2026). */
+const EDIT_BOX = '[data-testid="user-turn-edit-form"] textarea';
+/** The edit form's Update button. */
+const EDIT_UPDATE = '[data-testid="user-turn-edit-submit"]';
+
 /** Opens the edit box of the prompt at `index`. */
 async function editPrompt(tab: Tab, index: number): Promise<void> {
   await tab.front();
-  const buttons = await tab.page.$$(
-    '[data-test-id="prompt-edit-button"] button',
-  );
+  const buttons = await tab.page.$$('[data-testid="user-turn-edit-button"]');
   const button = buttons[index];
   if (!button) throw new Error('no edit button');
   await button.click();
-  await waitFor(
-    () => tab.page.$('.user-query-container.edit-mode .ql-editor'),
-    5_000,
-    'edit box',
-  );
+  await waitFor(() => tab.page.$(EDIT_BOX), 5_000, 'edit box');
 }
 
 /** Replaces the edit box's text by typing, as a user would. */
 async function typeInEditBox(tab: Tab, text: string): Promise<void> {
-  const selector = '.user-query-container.edit-mode .ql-editor';
-  await tab.page.click(selector, { count: 3 });
+  await tab.page.focus(EDIT_BOX);
+  await tab.page.$eval(EDIT_BOX, (box) => {
+    if (box instanceof HTMLTextAreaElement) box.select();
+  });
   await tab.page.keyboard.press('Backspace');
   await tab.page.keyboard.type(text);
 }
@@ -105,7 +106,7 @@ interface GeminiRow {
 function geminiRow(tab: Tab, id: string): Promise<GeminiRow | null> {
   return tab.page.evaluate((chat: string): GeminiRow | null => {
     const link = document.querySelector(
-      `side-navigation-v2 a[data-conversation-id="c_${chat}"]`,
+      `bard-sidenav a[data-conversation-id="c_${chat}"]`,
     );
     const row = link?.closest('div[data-test-id="conversation"]');
     if (!link || !row) return null;
@@ -247,9 +248,7 @@ export const geminiChecks: readonly Check[] = [
         const before = h.site.requests.length;
         await editPrompt(tab, 0);
         await typeInEditBox(tab, `Make a list that includes ${email}.`);
-        await tab.page.click(
-          '.user-query-container.edit-mode .update-button button',
-        );
+        await tab.page.click(EDIT_UPDATE);
         const updated = await waitFor(
           () => promptsSince(h, before)[0],
           15_000,
@@ -272,7 +271,9 @@ export const geminiChecks: readonly Check[] = [
         const regen = h.site.requests.length;
         await sleep(1_500);
         await tab.front();
-        const buttons = await tab.page.$$('[data-e2e="regenerate"]');
+        const buttons = await tab.page.$$(
+          '[data-testid="response-regenerate-button"]',
+        );
         const last = buttons.at(-1);
         if (!last) throw new Error('no regenerate button');
         await last.click();

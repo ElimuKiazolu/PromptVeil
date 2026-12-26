@@ -173,6 +173,7 @@ describe("Gemini's background writes (P8.5)", () => {
       ['gemini.google.com', '/_/BardChatUi/data/batchexecute?rpcids=ESY5D'],
       ['play.google.com', '/log?format=json'],
       ['www.google.com', '/ccm/collect'],
+      ['www.google.com', '/measurement/conversion/?label=x'],
       ['ogads-pa.clients6.google.com', '/$rpc/x'],
       ['waa-pa.clients6.google.com', '/$rpc/y'],
     ];

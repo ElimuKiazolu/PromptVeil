@@ -237,6 +237,7 @@ const run = (over: Partial<RunSummary>): RunSummary => ({
   notes: [],
   expected: [],
   error: null,
+  challenges: [],
   ...over,
 });
 
@@ -340,6 +341,30 @@ describe('the report', () => {
     expect(renderReport(run({ error: 'worker did not answer' }))).toContain(
       'Run ended early: worker did not answer',
     );
+  });
+
+  it('says per site whether a security check came up and was solved', () => {
+    const text = renderReport(
+      run({
+        results: both(),
+        challenges: [
+          { site: 'claude', solved: true, seconds: 34 },
+          { site: 'gemini', solved: false, seconds: 120 },
+        ],
+      }),
+    );
+    expect(text).toContain(
+      'Security checks: chatgpt none; claude solved by hand after 34 s; gemini not solved within 120 s',
+    );
+    // A solved check does not block a merge.
+    expect(
+      mergeVerdict(
+        run({
+          results: both(),
+          challenges: [{ site: 'claude', solved: true, seconds: 34 }],
+        }),
+      ).allowed,
+    ).toBe(true);
   });
 
   it('decides shipping Gemini from its own Gating checks', () => {

@@ -321,13 +321,60 @@ export async function launchLive(): Promise<LiveBrowser> {
   return live;
 }
 
-/** Throws SiteStopped when the page shows a sign-in, challenge or limit. */
-export async function checkStop(page: Page): Promise<void> {
+/** A security check the site showed during the run, and what came of it. */
+export interface ChallengeEvent {
+  readonly site: SiteId | null;
+  readonly solved: boolean;
+  readonly seconds: number;
+}
+
+/** Every challenge met in this process (the runner reports them). */
+export const challenges: ChallengeEvent[] = [];
+
+/** How long a person has to answer a challenge (owner, P8.6). */
+export const CHALLENGE_WAIT_MS = 120_000;
+
+const pageStop = async (page: Page) => {
   const text = await page
     .evaluate(() => document.body.innerText.slice(0, 20_000))
     .catch(() => '');
-  const reason = stopReason(page.url(), text);
-  if (reason !== null) throw new SiteStopped(reason);
+  return stopReason(page.url(), text);
+};
+
+/**
+ * Throws SiteStopped when the page shows a sign-in, challenge or limit. A
+ * challenge (owner, P8.6) first waits up to 2 minutes for the person at the
+ * PC to answer it in the Chrome window; nothing is done to the challenge or
+ * to hide the automation. Answered, the run goes on; else the site stops.
+ */
+export async function checkStop(page: Page): Promise<void> {
+  const reason = await pageStop(page);
+  if (reason === null) return;
+  if (reason !== 'challenge') throw new SiteStopped(reason);
+  const site = siteOf(page.url());
+  const started = Date.now();
+  await page.bringToFront().catch(() => undefined);
+  console.info(
+    `${site ?? 'site'}: Solve the security check in the Chrome window (waiting up to ${(CHALLENGE_WAIT_MS / 60_000).toString()} min)`,
+  );
+  while (Date.now() - started < CHALLENGE_WAIT_MS) {
+    await sleep(2_000);
+    if ((await pageStop(page)) !== 'challenge') {
+      const seconds = Math.round((Date.now() - started) / 1_000);
+      challenges.push({ site, solved: true, seconds });
+      console.info(`${site ?? 'site'}: security check solved, going on`);
+      // The site loads its own page again after the check.
+      await sleep(3_000);
+      await checkStop(page);
+      return;
+    }
+  }
+  challenges.push({
+    site,
+    solved: false,
+    seconds: Math.round(CHALLENGE_WAIT_MS / 1_000),
+  });
+  throw new SiteStopped('challenge');
 }
 
 /** Polls `probe` (checking for stop pages) until it gives a value. */
@@ -338,7 +385,7 @@ export async function waitFor<T>(
   timeout: number,
   what: string,
 ): Promise<T> {
-  const end = Date.now() + timeout;
+  let end = Date.now() + timeout;
   let stopCheck = 0;
   for (;;) {
     const value = await probe();
@@ -347,6 +394,8 @@ export async function waitFor<T>(
     if (Date.now() - stopCheck > 3_000) {
       stopCheck = Date.now();
       await checkStop(page);
+      // Time a person spent on a security check does not count.
+      end += Date.now() - stopCheck;
     }
     await sleep(250);
   }

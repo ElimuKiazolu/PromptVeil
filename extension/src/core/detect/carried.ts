@@ -12,8 +12,13 @@
  * Single-word values (an organisation called "Union" or "Harvest") must not
  * mask ordinary words: they match only when written exactly as the value
  * was (or in capitals), when they have at least four letters, and when they
- * are not a common word of the languages in use. Values of several words
- * match in any case and spacing.
+ * are not a common word of the languages in use. A value masked in the
+ * chat shown now is held to that guard only (owner, P8.6: inside a chat its
+ * values are masked wherever they appear). A value from another chat is
+ * also kept out where it is an ordinary word ("Mark the date"), unless it
+ * is a person and a person cue sits right next to it ("Call Mark tomorrow",
+ * "Mark's notes"; names/person-cue.ts). Values of several words match in
+ * any case and spacing.
  *
  * Single name parts are never carried over (the net does not check them).
  */
@@ -23,6 +28,7 @@ import type {
   EntitySubtype,
   EntityType,
 } from '../../shared/entities.ts';
+import { hasPersonCue } from './names/person-cue.ts';
 
 /** A value masked earlier in the page. */
 export interface CarriedValue {
@@ -35,11 +41,18 @@ export interface CarriedValue {
    * not compact every held value again (computed here when absent).
    */
   readonly key?: string;
+  /** True when the value was masked in the chat shown now. */
+  readonly here?: boolean;
 }
 
 export interface CarriedOptions {
   /** True for a common word (lower case) of the languages in use. */
   readonly isCommonWord: (word: string) => boolean;
+  /**
+   * True for an ordinary word (lower case), for values from other chats;
+   * when absent, the common words decide for them too.
+   */
+  readonly isOrdinaryWord?: (word: string) => boolean;
 }
 
 /** Letters of a single-word value needed before it is carried over. */
@@ -115,18 +128,29 @@ export function isSingleWord(value: string): boolean {
   return !/\s/u.test(trimmed) && !UNSPACED.test(trimmed);
 }
 
-/** The single-word guard: written as masked, long enough, not a common word. */
+/**
+ * The single-word guard: written as masked, long enough, and not a common
+ * word; a value from another chat not a common or ordinary word either,
+ * unless it is a person and a person cue sits right next to it.
+ */
 function singleWordAllowed(
-  found: string,
-  real: string,
+  text: string,
+  start: number,
+  end: number,
+  value: CarriedValue,
   options: CarriedOptions,
 ): boolean {
-  const value = real.trim();
-  if (found !== value && found !== value.toUpperCase()) return false;
-  if ((value.match(LETTER) ?? []).length < MIN_SINGLE_WORD_LETTERS) {
+  const found = text.slice(start, end);
+  const real = value.real.trim();
+  if (found !== real && found !== real.toUpperCase()) return false;
+  if ((real.match(LETTER) ?? []).length < MIN_SINGLE_WORD_LETTERS) {
     return false;
   }
-  return !options.isCommonWord(value.toLowerCase());
+  const lower = real.toLowerCase();
+  const common = options.isCommonWord(lower);
+  if (value.here === true) return !common;
+  if (!common && !(options.isOrdinaryWord?.(lower) ?? false)) return true;
+  return value.type === 'PERSON' && hasPersonCue(text, start, end);
 }
 
 /**
@@ -158,7 +182,9 @@ export function findCarried(
       const end = compact.ends[at + key.length - 1] ?? start;
       if (!wholeWords(text, start, end) || overlaps(start, end)) continue;
       const found = text.slice(start, end);
-      if (single && !singleWordAllowed(found, value.real, options)) continue;
+      if (single && !singleWordAllowed(text, start, end, value, options)) {
+        continue;
+      }
       out.push({
         type: value.type,
         subtype: value.subtype,

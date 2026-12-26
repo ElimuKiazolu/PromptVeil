@@ -6,6 +6,7 @@ import {
   outermostMatches,
   proseMirrorComposer,
   queryFirst,
+  textareaComposer,
 } from './common.ts';
 import type {
   Composer,
@@ -20,37 +21,64 @@ import type {
 import { hasExactKeys } from './rename-shapes.ts';
 
 /**
- * gemini.google.com selectors (snapshots of 6 Dec 2026). Each list is
- * tried in order: the first entry is the hook seen in the snapshots, later
- * entries are fallbacks. Localised attributes (aria-label, button text) are
- * deliberately not used.
+ * gemini.google.com selectors. Two layouts: the redesign seen on 27 Dec
+ * 2026 (a Lexical composer in a form, sections with test IDs; captured on
+ * the live test profile) comes first, the Angular layout of the 6 Dec 2026
+ * snapshots (Quill composer, custom elements) stays as the fallback, since
+ * Google may still serve it. Localised attributes (aria-label, button
+ * text) are deliberately not used.
  */
 const SELECTORS = {
-  // The composer: Angular's input area holding a Quill editor.
+  // The composer: (2026-12-27) the form holding the Lexical editor; (6 Dec)
+  // Angular's input area holding a Quill editor.
   composerRoot: ['input-area-v2', 'input-container'],
+  composerEditor: '[data-test-id="prompt-input"][contenteditable="true"]',
   editor: [
+    '[data-test-id="prompt-input"][contenteditable="true"]',
     'rich-textarea .ql-editor[contenteditable="true"]',
     '[data-test-id="textarea-wrapper"] [contenteditable="true"]',
   ],
-  // One button that is Send (class submit) or, while a reply streams,
+  // (2026-12-27) Send and Stop are separate buttons, Stop shown while a
+  // reply is written; (6 Dec) one button that is Send (class submit) or
   // Stop (class stop; its icon is named "stop").
   sendButton: [
+    'button[data-test-id="send-button"]',
     '[data-test-id="send-button-container"] .send-button button',
     '.send-button button',
   ],
-  stopHost: ['.send-button.stop', 'mat-icon[data-mat-icon-name="stop"]'],
-  // A sent prompt; while it is edited the container gets the edit-mode
-  // class and holds a Quill editor with Cancel and Update.
-  userMessage: ['user-query', '.user-query-container'],
+  stopHost: [
+    '[data-test-id="stop-button"]',
+    '.send-button.stop',
+    'mat-icon[data-mat-icon-name="stop"]',
+  ],
+  // A sent prompt. (2026-12-27) editing replaces its bubble with an edit
+  // form: a textarea, Cancel and Update; (6 Dec) the container gets the
+  // edit-mode class and holds a Quill editor with Cancel and Update.
+  userMessage: [
+    '[data-test-id="user-query"]',
+    'user-query',
+    '.user-query-container',
+  ],
   editContainer: [
+    '[data-testid="user-turn-edit-form"]',
     '.user-query-container.edit-mode',
     '.query-content.edit-mode',
   ],
+  editTextarea: 'textarea[data-testid="user-turn-edit-textarea"]',
   editEditor: ['.ql-editor[contenteditable="true"]'],
-  editSaveButton: ['.update-button button'],
-  // A reply: the message content and its markdown root.
-  assistantMessage: ['model-response', 'message-content'],
-  // The markdown root marks itself busy while a reply is written.
+  editSaveButton: [
+    'button[data-testid="user-turn-edit-submit"]',
+    '.update-button button',
+  ],
+  // A reply: (2026-12-27) its section; (6 Dec) the message content.
+  assistantMessage: [
+    '[data-test-id="model-response"]',
+    'model-response',
+    'message-content',
+  ],
+  // (2026-12-27) the reply section's turn status: streaming, then settled.
+  turnStatus: 'data-turn-status',
+  // (6 Dec) the markdown root marks itself busy while a reply is written.
   replyBody: '.markdown[aria-busy]',
   // Canvas and other reply surfaces with their own editor (only read).
   editableRoot: ['[contenteditable="true"]', '[contenteditable=""]'],
@@ -72,7 +100,8 @@ const SELECTORS = {
  *   GEMINI_WEB_GRAPHQL/executeQuery with JSON {querySignature, variables:
  *   {conversationId: "c_<hex>", title}}; GET calls to the path are reads.
  * - batchexecute (rpcids such as ESY5D) and the telemetry hosts
- *   (play.google.com/log, www.google.com/ccm/collect, ogads-pa and waa-pa
+ *   (play.google.com/log, www.google.com/ccm/collect and
+ *   /measurement/conversion, ogads-pa and waa-pa
  *   on clients6.google.com) carried no typed text: background writes.
  */
 const NET = {
@@ -191,11 +220,14 @@ const BACKGROUND: readonly NetBackground[] = [
     checks: 'tier2',
   },
   {
-    // Logging and measurement hosts (discovery run, 9–10 Dec 2026).
+    // Logging and measurement hosts (discovery run, 9–10 Dec 2026;
+    // /measurement/conversion after a send, live capture 27 Dec 2026: no
+    // typed text, the full check had blocked its machine data).
     matches: (url) =>
       (url.hostname === 'play.google.com' && url.pathname.startsWith('/log')) ||
       (url.hostname === 'www.google.com' &&
-        url.pathname.startsWith('/ccm/collect')) ||
+        (url.pathname.startsWith('/ccm/collect') ||
+          url.pathname.startsWith('/measurement/conversion'))) ||
       url.hostname === 'ogads-pa.clients6.google.com' ||
       url.hostname === 'waa-pa.clients6.google.com',
     checks: 'tier2',
@@ -245,16 +277,24 @@ const RENAMES: readonly NetRename[] = [
 /**
  * Chat titles (owner's snapshot, 26 Dec 2026): each row of the Recent
  * chats list shows its title in a bdi and repeats it in its menu button's
- * label ("More options for …"). The list is nav[aria-label="Recent chats"]
- * inside side-navigation-v2; its label is localised, so the rows are found
- * by their test IDs under side-navigation-v2. Gemini has no title outside
- * the sidebar; links and data-conversation-id are never listed.
+ * label ("More options for …"). The list is a nav inside side-navigation-v2
+ * (26 Dec) or directly inside bard-sidenav (27 Dec redesign); its label is
+ * localised, so the rows are found by their test IDs under either. Gemini
+ * has no title outside the sidebar; links and data-conversation-id are
+ * never listed.
  */
 export const GEMINI_TITLES: TitleSurfaces = {
+  // Rows sit in bard-sidenav (2026-12-27) or side-navigation-v2 (6 Dec).
   text: [
+    'bard-sidenav div[data-test-id="conversation"] span[data-test-id="conversation-title"] > bdi',
     'side-navigation-v2 div[data-test-id="conversation"] span[data-test-id="conversation-title"] > bdi',
   ],
   attributes: [
+    {
+      selector:
+        'bard-sidenav div[data-test-id="conversation"] button[data-test-id="actions-menu-button"]',
+      attribute: 'aria-label',
+    },
     {
       selector:
         'side-navigation-v2 div[data-test-id="conversation"] button[data-test-id="actions-menu-button"]',
@@ -295,8 +335,9 @@ export function conversationIdFromUrl(url: URL): string | null {
   return CONVERSATION_PATH.exec(url.pathname)?.[1]?.toLowerCase() ?? null;
 }
 
-/** Stop, not Send: the button's host has the stop class or icon. */
+/** Stop, not Send: the Stop button, or a host with the stop class or icon. */
 const isStopButton = (button: HTMLElement): boolean =>
+  button.matches('[data-test-id="stop-button"]') ||
   button.closest('.send-button.stop') !== null ||
   button.querySelector(STOP_HOST) !== null;
 
@@ -329,12 +370,19 @@ export function createGeminiAdapter(doc: Document = document): GeminiAdapter {
     return composer;
   };
 
+  /** (2026-12-27) the form holding a Lexical composer, if `form` is one. */
+  const isLexicalRoot = (form: Element | null): form is HTMLFormElement =>
+    form instanceof HTMLFormElement &&
+    form.querySelector(SELECTORS.composerEditor) !== null;
+
   /**
-   * The composer root an element is in: the first selector that matches
-   * an ancestor (input-area-v2, else its input-container), so every lookup
-   * names the same root.
+   * The composer root an element is in: the form holding the Lexical
+   * editor, else the first selector that matches an ancestor (input-area-v2,
+   * else its input-container), so every lookup names the same root.
    */
   const rootOf = (el: Element): Element | null => {
+    const form = el.closest('form');
+    if (isLexicalRoot(form)) return form;
     for (const selector of SELECTORS.composerRoot) {
       const root = el.closest(selector);
       if (root !== null) return root;
@@ -344,6 +392,12 @@ export function createGeminiAdapter(doc: Document = document): GeminiAdapter {
 
   /** Every composer root on the page, by the same rule. */
   const mainRoots = (): Element[] => {
+    const forms = new Set<Element>();
+    for (const editor of doc.querySelectorAll(SELECTORS.composerEditor)) {
+      const form = editor.closest('form');
+      if (isLexicalRoot(form)) forms.add(form);
+    }
+    if (forms.size > 0) return [...forms];
     for (const selector of SELECTORS.composerRoot) {
       const roots = outermostMatches(doc, selector);
       if (roots.length > 0) return roots;
@@ -358,11 +412,19 @@ export function createGeminiAdapter(doc: Document = document): GeminiAdapter {
   const editComposer = (container: Element): Composer => {
     let composer = editComposers.get(container);
     if (composer === undefined) {
-      composer = proseMirrorComposer(doc, {
+      // (2026-12-27) a textarea; (6 Dec) a Quill editor.
+      const make =
+        container.querySelector(SELECTORS.editTextarea) !== null
+          ? textareaComposer
+          : proseMirrorComposer;
+      composer = make(doc, {
         kind: 'edit',
         resolveEditor: () =>
           container.isConnected && container.matches(EDIT_CONTAINER)
-            ? queryFirst(container, SELECTORS.editEditor)
+            ? queryFirst(container, [
+                SELECTORS.editTextarea,
+                ...SELECTORS.editEditor,
+              ])
             : null,
         resolveSendButton: () =>
           container.isConnected
@@ -427,11 +489,20 @@ export function createGeminiAdapter(doc: Document = document): GeminiAdapter {
       el.matches(ASSISTANT_MESSAGE) || el.closest(ASSISTANT_MESSAGE) !== null,
 
     /**
-     * Finished when its markdown root is no longer busy and the composer
-     * shows Send, not Stop (the snapshots show aria-busy="false" on finished
-     * replies; the busy state while streaming was not captured).
+     * (2026-12-27) finished when the reply's section says settled and no
+     * Stop button shows; (6 Dec) when its markdown root is no longer busy
+     * and the composer shows Send, not Stop.
      */
     isReplyComplete(container) {
+      const turn =
+        container.closest(`[${SELECTORS.turnStatus}]`) ??
+        container.querySelector(`[${SELECTORS.turnStatus}]`);
+      if (turn !== null) {
+        return (
+          turn.getAttribute(SELECTORS.turnStatus) === 'settled' &&
+          doc.querySelector(STOP_HOST) === null
+        );
+      }
       const body = container.matches(SELECTORS.replyBody)
         ? container
         : container.querySelector(SELECTORS.replyBody);

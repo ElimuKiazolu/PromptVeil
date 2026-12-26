@@ -438,7 +438,7 @@ export const LIVE_CHECKS: readonly LiveCheck[] = [
   {
     id: 'mark-carry',
     title:
-      'observation: "Mark" masked in one chat, then "Call Mark tomorrow" in a new chat (carry-over guard uses Faker words only)',
+      'observation: "Mark" masked in one chat, then "Call Mark tomorrow" in a new chat (a person cue lets the ordinary-word name through) and "Mark the date" (no cue: kept)',
     klass: 'watch',
     sites: ['chatgpt', 'claude'],
     async run(ctx) {
@@ -448,9 +448,18 @@ export const LIVE_CHECKS: readonly LiveCheck[] = [
       await driver.newChat();
       const mark = ctx.live.log.mark();
       const second = await driver.send('PV-LIVE: Call Mark tomorrow.');
-      const carried =
-        linesSince(ctx, / pipeline\.carried count=\d+$/, mark).length > 0;
-      const note = `first chat: ${first.prompt.includes('Ask Mark') ? 'kept' : 'masked'}; "Call Mark tomorrow": ${second.prompt.includes('Call Mark') ? 'kept' : carried ? 'masked (carried)' : 'masked (model)'}`;
+      const how = linesSince(
+        ctx,
+        / pipeline\.(?:carried|site-parts|site-reused) count=\d+$/,
+        mark,
+      )
+        .map((line) => / pipeline\.(\S+)/.exec(line)?.[1] ?? '')
+        .join(', ');
+      await driver.newChat();
+      const plain = await driver.send(
+        'PV-LIVE: Mark the date in the calendar.',
+      );
+      const note = `first chat: ${first.prompt.includes('Ask Mark') ? 'kept' : 'masked'}; "Call Mark tomorrow": ${second.prompt.includes('Call Mark') ? 'kept' : `masked (${how || 'model'})`}; "Mark the date": ${plain.prompt.includes('Mark the date') ? 'kept' : 'masked'}`;
       ctx.notes.push(`${ctx.site} Mark carry-over: ${note}`);
       return { status: 'observed', note };
     },

@@ -1,0 +1,24 @@
+<!-- Gemini conversation, redesign of 27 Dec 2026, reply finished: structure from the live test profile, written by hand; IDs, classes and labels replaced, text made up. -->
+<article aria-label="Conversation">
+  <div data-testid="latest-turn-exchange" id="turn-1">
+    <section aria-label="You said" data-test-id="user-query">
+      <div data-testid="user-prompt-bubble" dir="ltr">
+        <div data-testid="user-prompt-content"><p dir="ltr">Write a note to robin_hale@example.com about the rota.</p></div>
+      </div>
+      <div data-testid="user-turn-actions">
+        <button aria-label="Copy prompt" type="button" data-testid="user-turn-copy-button"><span aria-hidden="true">copy</span></button>
+        <button aria-label="Edit prompt" type="button" data-testid="user-turn-edit-button" data-turn-focus-target="user-edit"><span aria-hidden="true">edit</span></button>
+      </div>
+    </section>
+    <section aria-label="Gemini said" data-test-id="model-response" data-turn-status="settled">
+      <div data-model-response-turn-id="r_0123456789abcdef" data-inline-copy-host="">
+        <div><div data-inline-copy-host=""><p dir="ltr">Here is a note for <b>robin_hale@example.com</b>.</p><ul><li>Monday: early shift</li></ul></div></div>
+      </div>
+      <div aria-label="Response actions" data-testid="chat-response-action-bar" role="toolbar">
+        <button aria-label="Good response" type="button" data-testid="response-thumbs-up-button"><span aria-hidden="true">up</span></button>
+        <button aria-label="Redo" type="button" data-testid="response-regenerate-button"><span aria-hidden="true">redo</span></button>
+        <button aria-label="Copy" type="button" data-testid="response-copy-button"><span aria-hidden="true">copy</span></button>
+      </div>
+    </section>
+  </div>
+</article>

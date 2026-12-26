@@ -6,7 +6,7 @@ import {
 } from '@/src/core/detect/carried.ts';
 import type { Detection } from '@/src/shared/entities.ts';
 
-const COMMON = new Set(['harvest', 'union', 'will']);
+const COMMON = new Set(['harvest', 'union', 'will', 'mark']);
 const options = { isCommonWord: (word: string) => COMMON.has(word) };
 
 const value = (type: CarriedValue['type'], real: string): CarriedValue => ({
@@ -63,6 +63,47 @@ describe('findCarried', () => {
   it('skips single words that are common words or shorter than 4 letters', () => {
     expect(spans('Harvest is late', [value('ORG', 'Harvest')])).toEqual([]);
     expect(spans('Ada wrote', [value('PERSON', 'Ada')])).toEqual([]);
+  });
+
+  it('carries a common-word person only with a person cue right next to it', () => {
+    const v = [value('PERSON', 'Mark')];
+    expect(spans('Call Mark tomorrow.', v)).toEqual(['Mark']);
+    expect(spans('cc: Mark and ask Mark', v)).toEqual(['Mark', 'Mark']);
+    expect(spans("Mark's notes", v)).toEqual(['Mark']);
+    // No cue, or not right next to it: the plain-word guard stays.
+    expect(spans('Mark the date.', v)).toEqual([]);
+    expect(spans('Call the Mark team', v)).toEqual([]);
+    expect(spans('Recall Mark', v)).toEqual([]);
+    // Still only as written, and only for persons.
+    expect(spans('Call mark tomorrow', v)).toEqual([]);
+    expect(spans('Call Harvest', [value('ORG', 'Harvest')])).toEqual([]);
+  });
+
+  it('keeps a value of the chat shown now to the old guard only (P8.6)', () => {
+    // "mark" is an ordinary word, not a common one (as in the shipped lists).
+    const words = {
+      isCommonWord: (word: string) => word === 'hope',
+      isOrdinaryWord: (word: string) => word === 'mark',
+    };
+    const find = (text: string, v: CarriedValue) =>
+      findCarried(text, [v], words).map((d) => d.value);
+    const here = { ...value('PERSON', 'Mark'), here: true };
+    const elsewhere = value('PERSON', 'Mark');
+    // Inside its own chat it is masked wherever it appears.
+    expect(find('Mark the date.', here)).toEqual(['Mark']);
+    expect(find("Mark said he'd come", here)).toEqual(['Mark']);
+    // From another chat: only next to a person cue.
+    expect(find('Mark the date.', elsewhere)).toEqual([]);
+    expect(find('Call Mark tomorrow.', elsewhere)).toEqual(['Mark']);
+    // A common word stays out in its own chat, as before; from another
+    // chat a cue lets a person through.
+    expect(
+      find('Ask Hope about it', { ...value('PERSON', 'Hope'), here: true }),
+    ).toEqual([]);
+    expect(find('Ask Hope about it', value('PERSON', 'Hope'))).toEqual([
+      'Hope',
+    ]);
+    expect(find('Remind Hope about it', value('PERSON', 'Hope'))).toEqual([]);
   });
 
   it('matches unspaced scripts anywhere', () => {

@@ -14,7 +14,12 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEVLOGS_DIR, readConfig } from './config.ts';
-import { conversationShot, launchLive, type LiveBrowser } from './browser.ts';
+import {
+  challenges,
+  conversationShot,
+  launchLive,
+  type LiveBrowser,
+} from './browser.ts';
 import { LIVE_CHECKS, type CheckContext, type LiveCheck } from './checks.ts';
 import { auditRequests } from './lib/audit.ts';
 import { Budget, BudgetExceeded } from './lib/budget.ts';
@@ -300,6 +305,7 @@ async function main(): Promise<void> {
           .map((id) => ({ site, id })),
       ),
       error,
+      challenges: [...challenges],
     };
     writeFileSync(join(dir, 'report.md'), renderReport(summary));
     writeFileSync(

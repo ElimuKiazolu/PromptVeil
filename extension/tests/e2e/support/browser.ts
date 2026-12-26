@@ -75,7 +75,7 @@ export const CLAUDE: SiteProfile = {
 
 export const GEMINI: SiteProfile = {
   host: GEMINI_HOST,
-  editor: 'input-area-v2 rich-textarea .ql-editor[contenteditable="true"]',
+  editor: 'form [data-test-id="prompt-input"][contenteditable="true"]',
   newChatPath: '/app',
   isMessageRequest: (r) =>
     r.host === GEMINI_API_HOST &&

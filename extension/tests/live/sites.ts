@@ -55,12 +55,21 @@ const HOOKS: Readonly<Record<SiteId, SiteHooks>> = {
     ],
   },
   gemini: {
-    editor: ['rich-textarea .ql-editor[contenteditable="true"]'],
+    // The redesign of 27 Dec 2026 (Lexical), then the 6 Dec layout (Quill).
+    editor: [
+      'form [data-test-id="prompt-input"][contenteditable="true"]',
+      'rich-textarea .ql-editor[contenteditable="true"]',
+    ],
     conversation: /\/app\/([0-9a-f]{8,64})/,
     titleText: [
+      'bard-sidenav div[data-test-id="conversation"] span[data-test-id="conversation-title"] > bdi',
       'side-navigation-v2 div[data-test-id="conversation"] span[data-test-id="conversation-title"] > bdi',
     ],
     titleAttributes: [
+      [
+        'bard-sidenav div[data-test-id="conversation"] button[data-test-id="actions-menu-button"]',
+        'aria-label',
+      ],
       [
         'side-navigation-v2 div[data-test-id="conversation"] button[data-test-id="actions-menu-button"]',
         'aria-label',
@@ -311,6 +320,8 @@ export class SiteDriver {
     } else {
       await this.clickFirst(
         [
+          `bard-sidenav a[data-conversation-id="c_${id}"] ~ * button[data-test-id="actions-menu-button"]`,
+          'bard-sidenav a[aria-current="page"] ~ * button[data-test-id="actions-menu-button"]',
           `side-navigation-v2 a[data-conversation-id="c_${id}"] ~ * button[data-test-id="actions-menu-button"]`,
           'side-navigation-v2 a[aria-current="page"] ~ * button[data-test-id="actions-menu-button"]',
         ],
@@ -365,19 +376,24 @@ export class SiteDriver {
   /** Gemini: edits the last prompt to `text`, saved with Update or Enter. */
   async editLast(text: string, how: 'update' | 'enter'): Promise<Sent> {
     this.budget.take(this.site);
-    const queries = await this.page.$$('user-query');
+    const queries = await this.page.$$(
+      'section[data-test-id="user-query"], user-query',
+    );
     const last = queries.at(-1);
     if (last === undefined) throw new DriverError('gemini: no sent prompt');
     await last.hover();
     const edit = await last.$(
-      '[data-test-id="prompt-edit-button"] button, button[data-test-id="prompt-edit-button"], [data-test-id="prompt-edit-button"]',
+      'button[data-testid="user-turn-edit-button"], [data-test-id="prompt-edit-button"] button',
     );
     if (edit === null)
       throw new DriverError('gemini: the Edit button not found');
     await edit.click();
     const box = await waitFor(
       this.page,
-      () => this.page.$('.edit-mode .ql-editor[contenteditable="true"]'),
+      () =>
+        this.page.$(
+          '[data-testid="user-turn-edit-form"] textarea, .edit-mode .ql-editor[contenteditable="true"]',
+        ),
       10_000,
       'the edit box',
     ).catch(() => {
@@ -390,7 +406,10 @@ export class SiteDriver {
     const logMark = this.live.log.mark();
     if (how === 'update') {
       await this.clickFirst(
-        ['.edit-mode .update-button button', '.update-button button'],
+        [
+          'button[data-testid="user-turn-edit-submit"]',
+          '.edit-mode .update-button button',
+        ],
         'the Update button',
       );
     } else {
@@ -404,12 +423,14 @@ export class SiteDriver {
   /** Gemini: regenerates the last reply. */
   async regenerate(): Promise<Sent> {
     this.budget.take(this.site);
-    const responses = await this.page.$$('model-response');
+    const responses = await this.page.$$(
+      'section[data-test-id="model-response"], model-response',
+    );
     const last = responses.at(-1);
     if (last === undefined) throw new DriverError('gemini: no reply');
     await last.hover();
     const button = await last.$(
-      'button[data-test-id="regenerate-button"], button[aria-label="Redo"], button[mattooltip="Redo"], button[aria-label*="Regenerate" i], button[aria-label*="Try again" i]',
+      'button[data-testid="response-regenerate-button"], button[data-test-id="regenerate-button"], button[aria-label="Redo"], button[mattooltip="Redo"], button[aria-label*="Regenerate" i], button[aria-label*="Try again" i]',
     );
     if (button === null)
       throw new DriverError('gemini: the regenerate control not found');

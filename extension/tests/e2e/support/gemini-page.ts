@@ -3,22 +3,22 @@
  * runs in the browser: the harness serves its source (`geminiPageScript()`),
  * so it must not use anything from this module's scope.
  *
- * It behaves like Gemini where the extension depends on it (snapshots of
- * 6 Dec 2026, the owner's capture of 26 Dec 2026): a Quill composer
- * (paragraphs in .ql-editor) whose Send button turns into Stop while a
- * reply is written; sends, edits and regenerations go by XHR POST to
+ * It behaves like Gemini where the extension depends on it (the owner's
+ * capture of 26 Dec 2026, the redesigned page of 27 Dec 2026): a Lexical
+ * composer (paragraphs in [data-test-id="prompt-input"]) in a form whose
+ * Send button is replaced by a Stop button while a reply is written; sends, edits and regenerations go by XHR POST to
  * geminiweb-pa.clients6.google.com/v1/executeGraphqlStream as a WebChannel
  * form (count, ofs, req<N>___data__) whose data is JSON {start: {…,
  * variablesJson}} and variablesJson a JSON string with
  * input.request.query.text (the prompt), botguard fields, IDs and
  * settings; the channel's first POST carries the page's Authorization
  * header in a form field and no message. A new chat at /app moves to
- * /app/<16 hex> 0.8 s after the first reply; replies carry aria-busy while
- * written; an Edit button turns a prompt into a Quill edit box with Cancel
- * and Update (Enter saves); a Regenerate button on replies; batchexecute
- * POSTs during sends (no typed text); the Recent chats sidebar
- * (side-navigation-v2, rows with a title bdi and a "More options for …"
- * menu button) loaded by GET executeQuery; a rename by fetch POST
+ * /app/<16 hex> 0.8 s after the first reply; a reply's section says
+ * data-turn-status="streaming" while written, then "settled"; an Edit
+ * button turns a prompt into an edit form (textarea, Cancel and Update;
+ * Enter saves); a Redo button on replies; batchexecute POSTs during sends
+ * (no typed text); the chats sidebar (bard-sidenav, rows with a title bdi
+ * and a "More options for …" menu button) loaded by GET executeQuery; a rename by fetch POST
  * executeQuery {querySignature, variables: {conversationId, title}}; and
  * a Canvas panel (an editor) showing the last prompt as the site received
  * it.
@@ -49,7 +49,7 @@ export function geminiPageMain(): void {
   const API =
     'https://geminiweb-pa.clients6.google.com/v1/executeGraphqlStream';
   const QUERY = '/_/BardChatUi/graphql/schemas/GEMINI_WEB_GRAPHQL/executeQuery';
-  const editorSel = 'input-area-v2 rich-textarea .ql-editor';
+  const editorSel = 'form [data-test-id="prompt-input"]';
   const byId = (id: string): HTMLElement => {
     const el = document.getElementById(id);
     if (!el) throw new Error(`missing #${id}`);
@@ -255,20 +255,23 @@ export function geminiPageMain(): void {
     if (!(el instanceof HTMLElement)) throw new Error('editor');
     return el;
   };
-  const sendHost = (): HTMLElement => {
-    const el = document.querySelector('.send-button');
-    if (!(el instanceof HTMLElement)) throw new Error('send button');
-    return el;
-  };
-  /** Send, or Stop while a reply is written (class and icon change). */
+  /**
+   * Send, or Stop while a reply is written: the live page swaps one button
+   * for the other (the Stop button exists only while streaming).
+   */
   const showStop = (stop: boolean): void => {
     streaming = stop;
-    const host = sendHost();
-    host.classList.toggle('stop', stop);
-    host.classList.toggle('submit', !stop);
-    host
-      .querySelector('mat-icon')
-      ?.setAttribute('data-mat-icon-name', stop ? 'stop' : 'arrow_upward');
+    const actions = byId('composer-actions');
+    const button = actions.querySelector(
+      '[data-test-id="send-button"], [data-test-id="stop-button"]',
+    );
+    const next = document.createElement('button');
+    next.setAttribute('data-test-id', stop ? 'stop-button' : 'send-button');
+    next.setAttribute('aria-label', stop ? 'Stop response' : 'Send message');
+    next.type = stop ? 'button' : 'submit';
+    next.textContent = stop ? 'stop' : 'send';
+    if (button) button.replaceWith(next);
+    else actions.append(next);
   };
   const paragraphs = (el: HTMLElement): string =>
     Array.from(el.querySelectorAll('p'), (p) => p.textContent).join('\n');
@@ -281,16 +284,14 @@ export function geminiPageMain(): void {
   const startEdit = (container: Element, index: number): void => {
     const fragment = template('tpl-edit').content.cloneNode(true);
     if (!(fragment instanceof DocumentFragment)) return;
-    const node = fragment.querySelector('.user-query-container');
-    const box = node?.querySelector('.ql-editor');
-    const update = node?.querySelector('.update-button button');
-    const cancel = node?.querySelector('.cancel-button button');
-    if (!node || !(box instanceof HTMLElement) || !update) return;
-    const p = document.createElement('p');
-    p.textContent = stored[index]?.text ?? '';
-    box.replaceChildren(p);
+    const node = fragment.querySelector('[data-test-id="user-query"]');
+    const box = node?.querySelector('textarea');
+    const update = node?.querySelector('[data-testid="user-turn-edit-submit"]');
+    const cancel = node?.querySelector('[data-testid="user-turn-edit-cancel"]');
+    if (!node || !(box instanceof HTMLTextAreaElement) || !update) return;
+    box.value = stored[index]?.text ?? '';
     const submit = (): void => {
-      const prompt = paragraphs(box);
+      const prompt = box.value;
       if (!prompt.trim()) return;
       void streamSend(prompt).then(
         () => {
@@ -326,9 +327,9 @@ export function geminiPageMain(): void {
       for (const slot of node.querySelectorAll('[data-slot]')) {
         slot.textContent = message.text;
       }
-      const container = node.querySelector('.user-query-container');
+      const container = node.querySelector('[data-test-id="user-query"]');
       node
-        .querySelector('[data-test-id="prompt-edit-button"] button')
+        .querySelector('[data-testid="user-turn-edit-button"]')
         ?.addEventListener('click', () => {
           if (container) startEdit(container, index);
         });
@@ -336,10 +337,10 @@ export function geminiPageMain(): void {
       return;
     }
     const slot = node.querySelector('[data-slot]');
-    const markdown = node.querySelector('.markdown');
-    markdown?.setAttribute('aria-busy', 'true');
+    const section = node.querySelector('[data-test-id="model-response"]');
+    section?.setAttribute('data-turn-status', 'streaming');
     node
-      .querySelector('[data-e2e="regenerate"]')
+      .querySelector('[data-testid="response-regenerate-button"]')
       ?.addEventListener('click', () => {
         const prompt = stored[index - 1]?.text ?? '';
         void streamSend(prompt).then(
@@ -355,7 +356,7 @@ export function geminiPageMain(): void {
     setTimeout(() => {
       if (slot) slot.textContent = message.text;
       setTimeout(() => {
-        markdown?.setAttribute('aria-busy', 'false');
+        section?.setAttribute('data-turn-status', 'settled');
         showStop(false);
       }, 300);
     }, 100);
@@ -517,7 +518,7 @@ export function geminiPageMain(): void {
       });
       return;
     }
-    if (target?.closest('.send-button.submit button')) {
+    if (target?.closest('[data-test-id="send-button"]')) {
       event.preventDefault();
       send();
     }
@@ -528,6 +529,11 @@ export function geminiPageMain(): void {
     if (!event.target.closest(editorSel)) return;
     event.preventDefault();
     send();
+  });
+  // The composer is a form: a submit never navigates (sends go by click
+  // and Enter, as on the site).
+  document.addEventListener('submit', (event) => {
+    event.preventDefault();
   });
   addEventListener('popstate', show);
   addEventListener('pageshow', (event) => {

@@ -26,7 +26,8 @@ import {
   loadWordList,
 } from '@/src/content/word-lists.ts';
 import { createCarryOver } from '@/src/content/carry-over.ts';
-import { isSingleWord } from '@/src/core/detect/carried.ts';
+import { carriedKey, isSingleWord } from '@/src/core/detect/carried.ts';
+import { heldNameParts } from '@/src/core/detect/names/site-parts.ts';
 import { withoutIssued } from '@/src/core/detect/issued.ts';
 import type {
   DetectionRuntime,
@@ -223,9 +224,21 @@ export function startSite(
     analyse: (runtime: DetectionRuntime) => Promise<Detection[]>,
   ): Promise<Detection[]> => {
     const runtime = await detection.ready();
+    // Values of the chat shown now keep their old guard (P8.6); values
+    // from the page's other chats get the ordinary-word guard and cues.
+    const here = new Set(
+      session
+        .issued()
+        .map((value) => `${value.type}\u0000${carriedKey(value.real)}`),
+    );
     const found = await runtime.carried(
       text,
-      carry.values(),
+      carry.values().map((value) => ({
+        ...value,
+        here: here.has(
+          `${value.type}\u0000${value.key ?? carriedKey(value.real)}`,
+        ),
+      })),
       await analyse(runtime),
     );
     return withoutIssued(
@@ -307,7 +320,11 @@ export function startSite(
     // A known person's single name part typed alone (P8.4).
     siteNames: {
       candidates: async (text, found) =>
-        (await detection.ready()).siteNameCandidates(text, found),
+        (await detection.ready()).siteNameCandidates(
+          text,
+          found,
+          heldNameParts(session.issued()),
+        ),
       known: (items) => session.knownOnSite(items),
     },
     normalise: async (found) => (await detection.ready()).normalise(found),
