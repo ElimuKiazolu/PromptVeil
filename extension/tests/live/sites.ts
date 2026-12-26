@@ -93,10 +93,24 @@ export class SiteDriver {
     site: SiteId,
     budget: Budget,
   ): Promise<SiteDriver> {
-    const page = await live.open(SITE_URLS[site]);
-    const driver = new SiteDriver(live, site, page, budget);
-    await driver.editor();
+    const driver = await SiteDriver.load(live, site, budget);
+    await driver.ready();
     return driver;
+  }
+
+  /** Opens the site's page without waiting for its composer. */
+  static async load(
+    live: LiveBrowser,
+    site: SiteId,
+    budget: Budget,
+  ): Promise<SiteDriver> {
+    const page = await live.open(SITE_URLS[site]);
+    return new SiteDriver(live, site, page, budget);
+  }
+
+  /** Waits for the composer (signed in, page usable). */
+  async ready(): Promise<void> {
+    await this.editor();
   }
 
   private async editor(): Promise<string> {
@@ -248,8 +262,15 @@ export class SiteDriver {
           '[role="menuitem"], [role="menu"] button, mat-dialog-container button, [role="dialog"] button',
         );
         for (const item of items) {
-          const text = await item.evaluate((el) => el.textContent.trim());
-          if (label.test(text)) return item;
+          // The item's whole text, and each text piece inside it (ChatGPT
+          // appends a keyboard-shortcut hint: "Rename" + "R").
+          const texts = await item.evaluate((el) => [
+            el.textContent.trim(),
+            ...Array.from(el.querySelectorAll('*'), (child) =>
+              child.children.length === 0 ? child.textContent.trim() : '',
+            ),
+          ]);
+          if (texts.some((text) => label.test(text))) return item;
         }
         return null;
       },

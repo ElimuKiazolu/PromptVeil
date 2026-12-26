@@ -13,7 +13,15 @@ const htmlInjection = ['innerHTML', 'outerHTML', 'insertAdjacentHTML'].map(
 
 export default tseslint.config(
   {
-    ignores: ['.output/**', '.wxt/**', 'coverage/**', 'node_modules/**'],
+    ignores: [
+      '.output/**',
+      '.wxt/**',
+      'coverage/**',
+      'node_modules/**',
+      // The live harness's Chrome profile and reports (local only).
+      '.live-profile/**',
+      '.live-runs/**',
+    ],
   },
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,

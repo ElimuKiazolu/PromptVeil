@@ -128,6 +128,12 @@ describe('stop pages', () => {
       ),
     ).toBe('challenge');
     expect(
+      stopReason(
+        'https://claude.ai/new',
+        'claude.ai Performing security verification This website uses a security service to protect against malicious bots. This page is displayed while the website verifies you are not a bot.',
+      ),
+    ).toBe('challenge');
+    expect(
       stopReason('https://claude.ai/new', "You've reached your usage limit"),
     ).toBe('usage-limit');
     expect(
@@ -229,8 +235,17 @@ const run = (over: Partial<RunSummary>): RunSummary => ({
   leaks: [],
   requests: 10,
   notes: [],
+  expected: [],
+  error: null,
   ...over,
 });
+
+/** A passing check on each merge site (a verdict needs evidence). */
+const both = (...extra: CheckResult[]): CheckResult[] => [
+  result({ site: 'chatgpt' }),
+  result({}),
+  ...extra,
+];
 
 describe('the report', () => {
   it('allows a merge only when every ChatGPT and claude.ai Gating check passed', () => {
@@ -239,7 +254,9 @@ describe('the report', () => {
         .allowed,
     ).toBe(true);
     const failed = mergeVerdict(
-      run({ results: [result({ status: 'fail', id: 'rename-masked' })] }),
+      run({
+        results: both(result({ status: 'fail', id: 'rename-masked' })),
+      }),
     );
     expect(failed).toEqual({
       allowed: false,
@@ -249,10 +266,10 @@ describe('the report', () => {
     expect(
       mergeVerdict(
         run({
-          results: [
+          results: both(
             result({ klass: 'watch', status: 'fail' }),
             result({ site: 'gemini', status: 'fail' }),
-          ],
+          ),
         }),
       ).allowed,
     ).toBe(true);
@@ -260,26 +277,28 @@ describe('the report', () => {
     expect(
       mergeVerdict(
         run({
-          results: [
+          results: both(
             result({ status: 'not-run', note: 'memory unavailable: plan' }),
-          ],
+          ),
         }),
       ).allowed,
     ).toBe(true);
     expect(
       mergeVerdict(
         run({
-          results: [result({ status: 'not-run', note: 'budget used up' })],
+          results: both(result({ status: 'not-run', note: 'budget used up' })),
         }),
       ).allowed,
     ).toBe(false);
     expect(
-      mergeVerdict(run({ stopped: { claude: 'challenge' } })).allowed,
+      mergeVerdict(run({ results: both(), stopped: { claude: 'challenge' } }))
+        .allowed,
     ).toBe(false);
     expect(mergeVerdict(run({ sites: ['gemini'] })).allowed).toBe(false);
     expect(
       mergeVerdict(
         run({
+          results: both(),
           leaks: [
             {
               check: 'c',
@@ -292,6 +311,35 @@ describe('the report', () => {
         }),
       ).allowed,
     ).toBe(false);
+  });
+
+  it('never allows a merge without evidence', () => {
+    // A run that captured traffic but ran no check (setup failed).
+    expect(mergeVerdict(run({})).why).toEqual([
+      'chatgpt: no checks ran',
+      'claude: no checks ran',
+    ]);
+    expect(
+      mergeVerdict(run({ results: both(), error: 'worker did not answer' })),
+    ).toEqual({
+      allowed: false,
+      why: ['run ended early: worker did not answer'],
+    });
+    // A Gating check of the full list without a result (a filtered run).
+    expect(
+      mergeVerdict(
+        run({
+          results: both(),
+          expected: [
+            { site: 'claude', id: 'x' },
+            { site: 'claude', id: 'masked-rename' },
+          ],
+        }),
+      ),
+    ).toEqual({ allowed: false, why: ['claude masked-rename: no result'] });
+    expect(renderReport(run({ error: 'worker did not answer' }))).toContain(
+      'Run ended early: worker did not answer',
+    );
   });
 
   it('decides shipping Gemini from its own Gating checks', () => {
@@ -309,6 +357,7 @@ describe('the report', () => {
     const text = renderReport(
       run({
         results: [
+          result({ site: 'chatgpt' }),
           result({
             id: 'send',
             status: 'fail',

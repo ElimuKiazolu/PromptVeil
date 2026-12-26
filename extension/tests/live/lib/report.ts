@@ -4,7 +4,9 @@
  * check of ChatGPT and claude.ai passed; a memory-dependent check reported
  * "not run: memory unavailable" is covered by its local harness check and
  * does not block. Gemini's Gating checks decide only whether Gemini may
- * ship. Watch checks never block.
+ * ship. Watch checks never block. A verdict needs evidence: a run that
+ * ended early, a site with no results, or a Gating check of the full list
+ * without a result blocks (a filtered run never allows a merge).
  */
 import type { Leak } from './audit.ts';
 import { redact } from './redact.ts';
@@ -24,6 +26,10 @@ export interface RunSummary {
   readonly requests: number;
   /** Observations that are not checks (e.g. strict blocks seen). */
   readonly notes: readonly string[];
+  /** Every Gating check of the full run, whatever the filters. */
+  readonly expected: readonly { readonly site: SiteId; readonly id: string }[];
+  /** Why the run ended before its checks finished, else null. */
+  readonly error: string | null;
 }
 
 /** Reasons for a not-run that do not block a merge. */
@@ -43,13 +49,29 @@ const blocks = (result: CheckResult): boolean =>
     result.status === 'not-run' && result.note.startsWith(NON_BLOCKING_NOT_RUN)
   );
 
+/** What is missing for `site`: no results at all, or Gating checks. */
+function missing(run: RunSummary, site: SiteId): string[] {
+  const ran = new Set(
+    run.results.filter((r) => r.site === site).map((r) => r.id),
+  );
+  if (ran.size === 0) return [`${site}: no checks ran`];
+  return run.expected
+    .filter((check) => check.site === site && !ran.has(check.id))
+    .map((check) => `${site} ${check.id}: no result`);
+}
+
 /** Whether this run allows a merge to main, and what blocks it. */
 export function mergeVerdict(run: RunSummary): Verdict {
   const why: string[] = [];
+  if (run.error !== null) why.push(`run ended early: ${run.error}`);
   for (const site of MERGE_SITES) {
-    if (!run.sites.includes(site)) why.push(`${site} not in this run`);
+    if (!run.sites.includes(site)) {
+      why.push(`${site} not in this run`);
+      continue;
+    }
     const stopped = run.stopped[site];
     if (stopped !== undefined) why.push(`${site} stopped: ${stopped}`);
+    why.push(...missing(run, site));
   }
   for (const result of run.results) {
     if (MERGE_SITES.includes(result.site) && blocks(result)) {
@@ -65,9 +87,12 @@ export function mergeVerdict(run: RunSummary): Verdict {
 /** Whether this run allows shipping Gemini (its Gating checks all passed). */
 export function geminiVerdict(run: RunSummary): Verdict {
   const why: string[] = [];
-  if (!run.sites.includes('gemini')) why.push('gemini not in this run');
+  if (run.error !== null) why.push(`run ended early: ${run.error}`);
+  if (!run.sites.includes('gemini'))
+    return { allowed: false, why: [...why, 'gemini not in this run'] };
   const stopped = run.stopped.gemini;
   if (stopped !== undefined) why.push(`gemini stopped: ${stopped}`);
+  why.push(...missing(run, 'gemini'));
   for (const result of run.results) {
     if (result.site === 'gemini' && blocks(result)) {
       why.push(`gemini ${result.id}: ${result.status}`);
@@ -97,6 +122,9 @@ export function renderReport(run: RunSummary): string {
     '',
     `Messages: ${run.sites.map((site) => `${site} ${(run.messages[site] ?? 0).toString()}`).join(', ')}`,
   ];
+  if (run.error !== null) {
+    lines.push('', `Run ended early: ${cell(run.error)}`);
+  }
   const stopped = Object.entries(run.stopped);
   if (stopped.length > 0) {
     lines.push(

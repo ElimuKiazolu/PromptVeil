@@ -19,6 +19,9 @@ const CHALLENGE = [
   /unusual traffic from your computer/i,
   /complete the security check/i,
   /checking (?:if the site connection is secure|your browser)/i,
+  // Cloudflare's interstitial (claude.ai, 26 Dec 2026).
+  /performing security verification/i,
+  /verifies you are not a bot/i,
 ];
 
 const LIMIT = [

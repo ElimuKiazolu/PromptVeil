@@ -111,13 +111,19 @@ async function runSite(
     values: shared.values,
     state,
     notes: shared.notes,
+    // The tab is kept before its composer is awaited, so a stop page met
+    // while opening is still there for the failure screenshot.
     async driver() {
-      driver ??= await SiteDriver.open(live, site, shared.budget);
+      if (driver === null) {
+        driver = await SiteDriver.load(live, site, shared.budget);
+        await driver.ready();
+      }
       return driver;
     },
     async reopen() {
       await driver?.close();
-      driver = await SiteDriver.open(live, site, shared.budget);
+      driver = await SiteDriver.load(live, site, shared.budget);
+      await driver.ready();
       return driver;
     },
     async extraTab() {
@@ -146,7 +152,9 @@ async function runSite(
     const started = Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const outcome = await Promise.race([
-      check.run(ctx),
+      // Started inside a promise, so a check that throws before it awaits
+      // anything is its own failure, never the run's.
+      Promise.resolve().then(() => check.run(ctx)),
       new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => {
           reject(new CheckTimeout(shared.timeout));
@@ -229,9 +237,12 @@ async function main(): Promise<void> {
   const notes: string[] = [];
   const results: CheckResult[] = [];
   const stopped: Partial<Record<SiteId, string>> = {};
-  let build = 'not checked (--no-reload)';
+  let build = 'not checked';
+  let error: string | null = null;
   try {
-    if (!process.argv.includes('--no-reload')) {
+    if (process.argv.includes('--no-reload')) {
+      build = 'not reloaded (--no-reload)';
+    } else {
       await live.reloadExtension();
     }
     const { loaded, disk } = await live.buildStamp();
@@ -240,7 +251,7 @@ async function main(): Promise<void> {
         'the loaded extension is not the devlogs build on disk (is the profile loading another folder?)',
       );
     }
-    build = `devlogs background.js ${disk.slice(0, 12)}`;
+    build = `${build === 'not checked' ? '' : `${build}, `}devlogs background.js ${disk.slice(0, 12)}`;
     for (const site of sites) {
       const checks = ORDER[site]
         .filter((id) => only === null || only.includes(id))
@@ -261,6 +272,9 @@ async function main(): Promise<void> {
         console.info(`  ${r.status.padEnd(8)} ${r.id} ${redact(r.note)}`);
       }
     }
+  } catch (caught) {
+    error = redact(caught instanceof Error ? caught.message : String(caught));
+    process.exitCode = 1;
   } finally {
     const summary: RunSummary = {
       started: started.toISOString().slice(0, 16).replace('T', ' '),
@@ -275,6 +289,17 @@ async function main(): Promise<void> {
       leaks: auditRequests(live.requests, values.real),
       requests: live.requests.length,
       notes: notes.map(redact),
+      expected: SITES.flatMap((site) =>
+        ORDER[site]
+          .filter((id) =>
+            LIVE_CHECKS.some(
+              (c) =>
+                c.id === id && c.klass === 'gating' && c.sites.includes(site),
+            ),
+          )
+          .map((id) => ({ site, id })),
+      ),
+      error,
     };
     writeFileSync(join(dir, 'report.md'), renderReport(summary));
     writeFileSync(
@@ -287,6 +312,7 @@ async function main(): Promise<void> {
     console.info(`merge to main: ${merge.allowed ? 'allowed' : 'not allowed'}`);
     console.info(`ship Gemini: ${gemini.allowed ? 'allowed' : 'not allowed'}`);
     console.info(`report: ${join(dir, 'report.md')}`);
+    if (error !== null) console.info(`run ended early: ${error}`);
   }
 }
 

@@ -61,6 +61,19 @@ export class LiveLog {
   }
 }
 
+/** `promise`, or a rejection after `ms` (a call that never answers). */
+export function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`no answer within ${ms.toString()} ms`));
+    }, ms);
+  });
+  return Promise.race([promise, late]).finally(() => {
+    clearTimeout(timer);
+  });
+}
+
 export const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -212,11 +225,30 @@ export async function launchLive(): Promise<LiveBrowser> {
     if (isServiceWorker(target)) void attachWorker(target);
   });
 
+  /**
+   * The extension's running service worker. After a reload Chrome can list
+   * the stopped worker's target beside the new one (same URL), and calls
+   * into the stopped one never answer, so each candidate must answer a
+   * short ping; the newest that does is used.
+   */
   const serviceWorker = async (timeout = 30_000): Promise<WebWorker> => {
-    const target = await browser.waitForTarget(isServiceWorker, { timeout });
-    const worker = await target.worker();
-    if (worker === null) throw new Error('no extension service worker');
-    return worker;
+    const end = Date.now() + timeout;
+    for (;;) {
+      const candidates = browser.targets().filter(isServiceWorker).reverse();
+      for (const target of candidates) {
+        const worker = await target.worker().catch(() => null);
+        if (worker === null) continue;
+        const answered = await within(
+          worker.evaluate(() => true),
+          3_000,
+        ).catch(() => false);
+        if (answered) return worker;
+      }
+      if (Date.now() > end) {
+        throw new Error('the extension service worker did not answer');
+      }
+      await sleep(500);
+    }
   };
 
   const live: LiveBrowser = {
@@ -236,13 +268,10 @@ export async function launchLive(): Promise<LiveBrowser> {
     async reloadExtension() {
       // The service worker sleeps when idle; a site tab wakes it.
       const waker = await live.open('https://claude.ai/new');
-      const old = await browser.waitForTarget(isServiceWorker, {
-        timeout: 30_000,
-      });
-      const worker = await old.worker();
-      if (worker === null) throw new Error('no extension service worker');
+      const worker = await serviceWorker();
+      const before = new Set(browser.targets().filter(isServiceWorker));
       const fresh = browser.waitForTarget(
-        (target) => isServiceWorker(target) && target !== old,
+        (target) => isServiceWorker(target) && !before.has(target),
         { timeout: 60_000 },
       );
       // The worker ends with the reload, so the call may not answer.
@@ -263,21 +292,24 @@ export async function launchLive(): Promise<LiveBrowser> {
     async buildStamp() {
       const page = await live.open('https://claude.ai/new');
       const worker = await serviceWorker();
-      const loaded = await worker.evaluate(async () => {
-        const runtime = Reflect.get(globalThis, 'chrome') as {
-          runtime: { getURL(path: string): string };
-        };
-        const text = await (
-          await fetch(runtime.runtime.getURL('background.js'))
-        ).text();
-        const digest = await crypto.subtle.digest(
-          'SHA-256',
-          new TextEncoder().encode(text),
-        );
-        return Array.from(new Uint8Array(digest), (b) =>
-          b.toString(16).padStart(2, '0'),
-        ).join('');
-      });
+      const loaded = await within(
+        worker.evaluate(async () => {
+          const runtime = Reflect.get(globalThis, 'chrome') as {
+            runtime: { getURL(path: string): string };
+          };
+          const text = await (
+            await fetch(runtime.runtime.getURL('background.js'))
+          ).text();
+          const digest = await crypto.subtle.digest(
+            'SHA-256',
+            new TextEncoder().encode(text),
+          );
+          return Array.from(new Uint8Array(digest), (b) =>
+            b.toString(16).padStart(2, '0'),
+          ).join('');
+        }),
+        30_000,
+      );
       await page.close();
       const disk = sha256(readFileSync(join(DEVLOGS_DIR, 'background.js')));
       return { loaded, disk };
@@ -337,13 +369,49 @@ export async function noticeTitles(page: Page): Promise<string[]> {
   return titles;
 }
 
-/** A screenshot of the conversation area only (owner: never the sidebar). */
+/**
+ * A screenshot of the conversation area only (owner: never the sidebar).
+ * The area is the site's content element (Gemini's `main` holds its
+ * sidebar, so its content pane comes first), clipped to the right of any
+ * sidebar on the left; a challenge or sign-in page is taken whole. False
+ * when neither is found.
+ */
 export async function conversationShot(
   page: Page,
   file: `${string}.png`,
 ): Promise<boolean> {
-  const area = await page.$('main');
-  if (area === null) return false;
-  await area.screenshot({ path: file });
+  const clip = await page.evaluate(() => {
+    const area =
+      document.querySelector('bard-sidenav-content') ??
+      document.querySelector('main');
+    if (area === null) return null;
+    const box = area.getBoundingClientRect();
+    let left = box.left;
+    const sidebars = document.querySelectorAll(
+      'nav, aside, bard-sidenav, [data-test-id="side-nav"]',
+    );
+    for (const bar of sidebars) {
+      const r = bar.getBoundingClientRect();
+      const narrow = r.width > 0 && r.width < window.innerWidth / 2;
+      if (narrow && r.left <= box.left + 8 && r.right > left) left = r.right;
+    }
+    const width = Math.min(box.right, window.innerWidth) - left;
+    const top = Math.max(box.top, 0);
+    const height = Math.min(box.bottom, window.innerHeight) - top;
+    if (width < 50 || height < 50) return null;
+    return { x: left, y: top, width, height };
+  });
+  if (clip !== null) {
+    await page.screenshot({ path: file, clip });
+    return true;
+  }
+  // A challenge or sign-in page has no conversation area and no sidebar:
+  // the whole view shows what stopped the site.
+  const text = await page
+    .evaluate(() => document.body.innerText.slice(0, 20_000))
+    .catch(() => '');
+  const reason = stopReason(page.url(), text);
+  if (reason !== 'challenge' && reason !== 'sign-in') return false;
+  await page.screenshot({ path: file });
   return true;
 }
