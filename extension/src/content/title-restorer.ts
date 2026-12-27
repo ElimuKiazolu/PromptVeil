@@ -53,6 +53,11 @@ export interface TitleRestorer {
   reset(): void;
   /** True for a stand-in a title lookup resolved (any case). */
   isKnown(value: string): boolean;
+  /**
+   * A title with its stand-ins restored (the chat's own and the titles'
+   * lookups), or null when it holds none: the rename box's real title.
+   */
+  restore(text: string): string | null;
 }
 
 /** Remembered texts already asked for, before the set starts over. */
@@ -324,5 +329,9 @@ export function startTitleRestorer({
       // Restored text stays on screen until the site renders it again.
     },
     isKnown: (value) => titles.has(value.toLowerCase()),
+    restore(text) {
+      refreshMatcher();
+      return restoredString(text, matcher);
+    },
   };
 }

@@ -15,6 +15,7 @@ import {
   NET_MAIN_HELLO,
   isHandshakeWindowOpen,
   netChannelEvent,
+  parseCopy,
   parseReport,
   parseVerifyRequest,
   type NetAddition,
@@ -192,8 +193,9 @@ export interface NetBridge {
   /** The keyed hash of a compact form, as the net computes it. */
   hashForm(form: string): string;
   /**
-   * The user's never-mask values (their rule): the net lets these forms
-   * through on every request, for the page's life.
+   * The user's never-mask values as their rules say now (replacing the
+   * last list): the net lets these forms through on every request; forms
+   * left out are checked again at once.
    */
   allow(forms: readonly string[]): void;
   /**
@@ -204,6 +206,13 @@ export interface NetBridge {
   release(text: string, forms: readonly string[]): void;
   /** The user paused PromptVeil for the site (settings), or resumed it. */
   setPaused(paused: boolean): void;
+  /**
+   * Answers the page's clipboard writes: resolves true when it wrote the
+   * clipboard itself with this chat's real values.
+   */
+  setCopier(
+    copier: (plain: string | null, html: string | null) => Promise<boolean>,
+  ): void;
 }
 
 function formsOf(mapping: StandInMapping): readonly string[] {
@@ -224,6 +233,9 @@ export function startNetBridge(doc: Document = document): NetBridge {
   const rolling = createRollingHash(rollingBase(key));
   let ready = false;
   let verifier: MessageVerifier | null = null;
+  let copier:
+    ((plain: string | null, html: string | null) => Promise<boolean>) | null =
+    null;
   const waiting: (() => void)[] = [];
   const synced = new Set<string>();
   const ownerByHash = new Map<string, FormOwner>();
@@ -280,6 +292,7 @@ export function startNetBridge(doc: Document = document): NetBridge {
       messageExempt: [],
       prompts: [],
       exempt: [],
+      revoked: [],
       releases: [],
     };
     for (const mapping of mappings) {
@@ -350,6 +363,7 @@ export function startNetBridge(doc: Document = document): NetBridge {
         messageExempt: hashes,
         prompts: [],
         exempt: [],
+        revoked: [],
         releases: [],
       };
       doc.dispatchEvent(
@@ -369,6 +383,7 @@ export function startNetBridge(doc: Document = document): NetBridge {
         messageExempt: [],
         prompts: [promptHash],
         exempt: [],
+        revoked: [],
         releases: [],
       };
       doc.dispatchEvent(
@@ -407,6 +422,9 @@ export function startNetBridge(doc: Document = document): NetBridge {
     setVerifier(next) {
       verifier = next;
     },
+    setCopier(next) {
+      copier = next;
+    },
     onVerdict(listener) {
       verdictListeners.push(listener);
     },
@@ -417,17 +435,19 @@ export function startNetBridge(doc: Document = document): NetBridge {
     hashForm: (form) => hash(form),
     allow(forms) {
       if (!ready) return;
-      const hashes = forms
-        .map((form) => hash(form))
-        .filter((formHash) => !allowed.has(formHash));
-      if (hashes.length === 0) return;
-      for (const formHash of hashes) allowed.add(formHash);
+      const next = new Set(forms.map((form) => hash(form)));
+      const added = [...next].filter((formHash) => !allowed.has(formHash));
+      const removed = [...allowed].filter((formHash) => !next.has(formHash));
+      if (added.length === 0 && removed.length === 0) return;
+      allowed.clear();
+      for (const formHash of next) allowed.add(formHash);
       dispatchAddition({
         forms: [],
         standIns: [],
         messageExempt: [],
         prompts: [],
-        exempt: hashes,
+        exempt: added,
+        revoked: removed,
         releases: [],
       });
       devlog('net.exempt', { count: allowed.size });
@@ -440,6 +460,7 @@ export function startNetBridge(doc: Document = document): NetBridge {
         messageExempt: [],
         prompts: [],
         exempt: [],
+        revoked: [],
         releases: [
           {
             prompt: hash(promptKey(text)),
@@ -515,6 +536,26 @@ export function startNetBridge(doc: Document = document): NetBridge {
     if (!report) return;
     devlog(report.event, reportDetails(report));
     for (const listener of reportListeners) listener(report);
+  });
+  doc.addEventListener(netChannelEvent(key, 'copy'), (event) => {
+    if (!(event instanceof CustomEvent)) return;
+    const request = parseCopy(event.detail);
+    if (!request) return;
+    const answerCopy = (done: boolean): void => {
+      doc.dispatchEvent(
+        new CustomEvent(netChannelEvent(key, 'copied'), {
+          detail: JSON.stringify({ id: request.id, done }),
+        }),
+      );
+    };
+    const current = copier;
+    if (current === null) {
+      answerCopy(false);
+      return;
+    }
+    current(request.plain, request.html).then(answerCopy, () => {
+      answerCopy(false);
+    });
   });
   doc.addEventListener(netChannelEvent(key, 'verify'), (event) => {
     if (!(event instanceof CustomEvent)) return;

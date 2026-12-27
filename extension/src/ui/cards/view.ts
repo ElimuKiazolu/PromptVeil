@@ -1,0 +1,235 @@
+/**
+ * The real-values view for cards and canvases (writing cards, documents,
+ * canvases), which keep stand-ins by design (D-017): a button at the
+ * card's top-right corner opens a read-only dialog with the card's text
+ * restored, clearly marked as a view. Nothing in the card is changed.
+ */
+import type { UiHost } from '../layer/host.ts';
+
+export function cardViewCss(): string {
+  return `
+.card-open {
+  position: fixed; pointer-events: auto;
+  font: 500 12px/1 var(--pv-font);
+  padding: 5px 8px; border-radius: 6px;
+  border: 1px solid var(--pv-border); background: var(--pv-bg); color: var(--pv-fg);
+  cursor: pointer; box-shadow: 0 2px 8px color-mix(in srgb, var(--color-night) 14%, transparent);
+}
+.card-open[hidden], .card-warn[hidden] { display: none; }
+.card-warn {
+  position: fixed; pointer-events: auto; box-sizing: border-box; max-width: 360px;
+  padding: 6px 10px; border-radius: 6px; font: 400 12px/1.4 var(--pv-font);
+  border: 1px solid color-mix(in srgb, var(--pv-warning) 60%, var(--pv-bg));
+  background: var(--pv-bg); color: var(--pv-fg);
+}
+.card-warn strong { color: var(--pv-warning); font-weight: 500; }
+.card-open:focus-visible, .card-dialog button:focus-visible { outline: 2px solid var(--pv-focus); outline-offset: 2px; }
+.card-dialog {
+  position: fixed; inset: 10vh auto auto 50%; transform: translateX(-50%);
+  box-sizing: border-box; width: min(720px, calc(100vw - 32px)); max-height: 76vh;
+  display: flex; flex-direction: column; pointer-events: auto;
+  border-radius: 10px; border: 1px solid var(--pv-border); background: var(--pv-bg); color: var(--pv-fg);
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--color-night) 22%, transparent);
+  font: 400 14px/1.5 var(--pv-font);
+}
+.card-dialog h2 { margin: 12px 14px 2px; font-size: 16px; font-weight: 500; }
+.card-note { margin: 0 14px 8px; font-size: 13px; color: var(--pv-muted); }
+.card-text { margin: 0 14px; padding: 10px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--pv-border); border-radius: 6px; }
+.card-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 10px 14px 12px; }
+.card-foot button { font: inherit; font-size: 13px; color: inherit; background: transparent; border: 1px solid var(--pv-border); border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+`;
+}
+
+/**
+ * A card shown now: `viewable` when it holds stand-ins (the real-values
+ * button), `recipient` its email stand-in (the warning).
+ */
+export interface ShownCard {
+  readonly key: Element;
+  readonly rect: DOMRect;
+  readonly viewable: boolean;
+  readonly recipient?: string;
+}
+
+export interface CardView {
+  /** Places (or hides) the open button of each card shown now. */
+  place(cards: readonly ShownCard[]): void;
+  dispose(): void;
+}
+
+export interface CardViewOptions {
+  readonly host: UiHost;
+  readonly doc?: Document;
+  /** The card's text with real values (null when it has none any more). */
+  readonly realText: (card: Element) => string | null;
+  /** Writes text to the clipboard (the extension's own write). */
+  readonly copy: (text: string) => Promise<void>;
+}
+
+export function createCardView(options: CardViewOptions): CardView {
+  const doc = options.doc ?? document;
+  const container = options.host.part('cards', cardViewCss());
+  const buttons = new Map<Element, HTMLButtonElement>();
+  const warnings = new Map<Element, HTMLElement>();
+  let dialog: HTMLElement | null = null;
+
+  const close = (back: HTMLElement | null): void => {
+    dialog?.remove();
+    dialog = null;
+    back?.focus();
+  };
+
+  const open = (card: Element, from: HTMLButtonElement): void => {
+    const text = options.realText(card);
+    if (text === null) return;
+    close(null);
+    const box = doc.createElement('section');
+    box.className = 'card-dialog';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-labelledby', 'pv-card-title');
+    const title = doc.createElement('h2');
+    title.id = 'pv-card-title';
+    title.textContent = 'Real values (view only)';
+    const note = doc.createElement('p');
+    note.className = 'card-note';
+    note.textContent =
+      'The site still holds stand-ins. Edit the card there; this view doesn’t change it.';
+    const body = doc.createElement('div');
+    body.className = 'card-text';
+    body.setAttribute('tabindex', '0');
+    body.setAttribute('aria-label', 'The card with real values');
+    body.textContent = text;
+    const foot = doc.createElement('div');
+    foot.className = 'card-foot';
+    const copy = doc.createElement('button');
+    copy.type = 'button';
+    copy.textContent = 'Copy with real values';
+    copy.addEventListener('click', () => {
+      void options.copy(text).then(
+        () => {
+          copy.textContent = 'Copied';
+        },
+        () => {
+          copy.textContent = 'Couldn’t copy';
+        },
+      );
+    });
+    const done = doc.createElement('button');
+    done.type = 'button';
+    done.textContent = 'Close';
+    done.addEventListener('click', () => {
+      close(from);
+    });
+    foot.append(copy, done);
+    box.append(title, note, body, foot);
+    box.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        close(from);
+      } else if (event.key === 'Tab') {
+        const order: HTMLElement[] = [body, copy, done];
+        const root = box.getRootNode();
+        const active = root instanceof ShadowRoot ? root.activeElement : null;
+        const index = order.findIndex((element) => element === active);
+        const next = event.shiftKey
+          ? order[(index + order.length - 1) % order.length]
+          : order[(index + 1) % order.length];
+        event.preventDefault();
+        next?.focus();
+      }
+    });
+    container.append(box);
+    dialog = box;
+    done.focus();
+  };
+
+  return {
+    place(cards) {
+      const seen = new Set<Element>();
+      for (const { key, rect } of cards) {
+        seen.add(key);
+        let button = buttons.get(key);
+        if (button === undefined) {
+          const made = doc.createElement('button');
+          made.type = 'button';
+          made.className = 'card-open';
+          made.textContent = 'Show real values';
+          made.setAttribute(
+            'aria-label',
+            'Show this card with real values (view only)',
+          );
+          made.addEventListener('click', () => {
+            open(key, made);
+          });
+          container.append(made);
+          buttons.set(key, made);
+          button = made;
+        }
+        const view = doc.defaultView;
+        const visible =
+          rect.width > 0 &&
+          rect.bottom > 0 &&
+          rect.top < (view?.innerHeight ?? 0);
+        const card = cards.find((entry) => entry.key === key);
+        button.hidden = !visible || card?.viewable !== true;
+        if (!visible) {
+          const hiddenWarning = warnings.get(key);
+          if (hiddenWarning !== undefined) hiddenWarning.hidden = true;
+          continue;
+        }
+        const width = button.offsetWidth || 120;
+        const top = Math.max(4, rect.top + 4);
+        button.style.top = `${top.toString()}px`;
+        button.style.left = `${Math.max(4, rect.right - width - 4).toString()}px`;
+        const recipient = card?.recipient;
+        let warning = warnings.get(key);
+        if (recipient === undefined) {
+          warning?.remove();
+          warnings.delete(key);
+          continue;
+        }
+        if (warning === undefined) {
+          warning = doc.createElement('div');
+          warning.className = 'card-warn';
+          warning.setAttribute('role', 'note');
+          warning.setAttribute('aria-label', 'Stand-in recipient');
+          const mark = doc.createElement('strong');
+          mark.textContent = 'Stand-in recipient. ';
+          const words = doc.createElement('span');
+          warning.append(mark, words);
+          container.append(warning);
+          warnings.set(key, warning);
+        }
+        const words = warning.lastElementChild;
+        if (words !== null) {
+          words.textContent = `This card is addressed to ${recipient}, a stand-in. If ChatGPT sends it for you (Connect email), it goes to that address, not your contact.`;
+        }
+        warning.hidden = false;
+        const warnWidth = Math.min(360, rect.width);
+        warning.style.width = `${warnWidth.toString()}px`;
+        warning.style.top = `${(card?.viewable === true ? top + 32 : top).toString()}px`;
+        warning.style.left = `${Math.max(4, rect.right - warnWidth - 4).toString()}px`;
+      }
+      for (const [key, warning] of warnings) {
+        if (seen.has(key)) continue;
+        warning.remove();
+        warnings.delete(key);
+      }
+      for (const [key, button] of buttons) {
+        if (seen.has(key)) continue;
+        button.remove();
+        buttons.delete(key);
+      }
+    },
+    dispose() {
+      close(null);
+      for (const button of buttons.values()) button.remove();
+      buttons.clear();
+      for (const warning of warnings.values()) warning.remove();
+      warnings.clear();
+      options.host.remove('cards');
+    },
+  };
+}

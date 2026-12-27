@@ -34,6 +34,7 @@ import {
   type RedefineWatch,
 } from './redefined.ts';
 import { renameRequest, renamedBody, type RenameRequest } from './rename.ts';
+import { wrapClipboard } from './clipboard.ts';
 import {
   originalFunction,
   wrapNetwork,
@@ -115,7 +116,7 @@ export function installNetGuard(
   const rollingByLength = new Map<number, Set<number>>();
   const formHashes = new Set<string>();
   const messageExempt = new Set<string>();
-  /** The user's never-mask values (keyed forms); only grows. */
+  /** The user's never-mask values (keyed forms), as their rules say now. */
   const exempt = new Set<string>();
   /**
    * Values the user let go as written in one prompt: by the prompt's keyed
@@ -180,6 +181,7 @@ export function installNetGuard(
       }
       for (const hash of addition.messageExempt) messageExempt.add(hash);
       for (const hash of addition.exempt) exempt.add(hash);
+      for (const hash of addition.revoked) exempt.delete(hash);
       const until = now.call(win.performance) + RELEASE_MS;
       for (const release of addition.releases) {
         releases.set(release.prompt, { forms: new Set(release.forms), until });
@@ -219,6 +221,9 @@ export function installNetGuard(
     },
     now: () => now.call(win.performance),
   });
+
+  // The sites' Copy buttons: real values go on the clipboard (P9.2).
+  wrapClipboard(win, channel);
 
   /**
    * Reports a block with its cause, so the isolated side can explain it:

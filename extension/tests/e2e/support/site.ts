@@ -95,13 +95,13 @@ export interface Site {
 
 /** Default replies: echo, plus a writing card for "Draft an email to X". */
 function defaultReply(prompt: string): Reply {
-  const draft = /^Draft an email to (\S+@\S+?)[ ,.]/.exec(prompt);
+  const draft = /^Draft an email to (\S+@[\w.-]+\.[a-z]{2,})/i.exec(prompt);
   if (draft?.[1]) {
     return {
       text: 'Here is a draft you can edit.',
       card: {
         recipient: draft[1],
-        text: 'Dear team, the plan is below. Regards',
+        text: `Dear team, the plan is below. Copy to ${draft[1]}. Regards`,
       },
     };
   }

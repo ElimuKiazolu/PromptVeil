@@ -211,6 +211,7 @@ describe('a Send before detection is ready', () => {
     allow: () => undefined,
     release: () => undefined,
     setPaused: () => undefined,
+    setCopier: () => undefined,
   };
 
   function start(load: () => Promise<unknown>) {

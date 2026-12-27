@@ -36,6 +36,7 @@ const readyNet: NetBridge = {
   allow: () => undefined,
   release: () => undefined,
   setPaused: () => undefined,
+  setCopier: () => undefined,
 };
 
 describe('startInstance', () => {
@@ -248,6 +249,7 @@ describe('startInstance', () => {
       allow: () => undefined,
       release: () => undefined,
       setPaused: () => undefined,
+      setCopier: () => undefined,
     };
     const instance = start(undefined, pendingNet);
 
@@ -411,6 +413,7 @@ describe('startInstance with a vault session', () => {
       allow: () => undefined,
       release: () => undefined,
       setPaused: () => undefined,
+      setCopier: () => undefined,
     };
     const source = {
       version: 1,

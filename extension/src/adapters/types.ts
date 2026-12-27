@@ -64,6 +64,12 @@ export interface SiteAdapter {
    * (sidebar rows, the chat header), for restoring them (P8.4).
    */
   readonly titleSurfaces?: TitleSurfaces;
+  /**
+   * Cards the site can send as email itself (ChatGPT's email cards with
+   * Connect email): their containers, whose recipient line holds the
+   * stand-in address the site would send to (P9.2 warning).
+   */
+  readonly emailCards?: string;
 }
 
 /**

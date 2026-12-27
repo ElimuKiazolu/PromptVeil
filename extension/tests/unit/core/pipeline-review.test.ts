@@ -247,4 +247,13 @@ describe('the pipeline with the Review panel', () => {
     );
     expect(requests[0]?.items).toEqual([]);
   });
+
+  it('asks for every send with a masked value in "Review every send" mode', async () => {
+    const clean = setUp([], () => ({ choices: new Map() }));
+    await clean.pipeline.transform('Nothing here.', { reviewIfMasked: true });
+    expect(clean.requests).toHaveLength(0);
+    const masked = setUp([EMAIL], () => ({ choices: new Map() }));
+    await masked.pipeline.transform(PROMPT, { reviewIfMasked: true });
+    expect(masked.requests).toHaveLength(1);
+  });
 });

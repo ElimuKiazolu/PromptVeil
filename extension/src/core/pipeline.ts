@@ -843,12 +843,22 @@ export interface PipelineOptions {
   released?: (sent: string, items: readonly MaskItem[]) => void;
   /** Why a detection is in the panel's list (default: its source). */
   reasonOf?: (detection: Detection) => ReviewReason;
+  /** Each send's masked values (types and stand-ins; memory only). */
+  masked?: (entries: readonly MaskedEntry[]) => void;
 }
 
 /** What a send asks of the pipeline. */
 export interface TransformOptions {
   /** Show the Review panel even without possible values. */
   readonly review?: boolean;
+  /** Show it whenever a value would be masked ("Review every send"). */
+  readonly reviewIfMasked?: boolean;
+}
+
+/** One value a send masked, as the status mark's summary shows it. */
+export interface MaskedEntry {
+  readonly type: EntityType;
+  readonly standIn: string;
 }
 
 /** [start, end) of the original prompt was replaced by `text`. */
@@ -1198,6 +1208,7 @@ export function createPipeline(options: PipelineOptions): Pipeline {
     if (
       review !== undefined &&
       (request.review === true ||
+        (request.reviewIfMasked === true && spans.length > 0) ||
         extras.some((extra) => extra.status === 'possible'))
     ) {
       reviewed = true;
@@ -1397,6 +1408,12 @@ export function createPipeline(options: PipelineOptions): Pipeline {
       cursor = detection.end;
     }
     options.rewritten?.(text, rewrites);
+    options.masked?.(
+      unique.map(([, item], index) => ({
+        type: item.type,
+        standIn: standIns[index]?.value ?? '',
+      })),
+    );
     return finish(out + text.slice(cursor), unique.length);
   };
 

@@ -6,6 +6,7 @@ import {
   netChannelEvent,
   parseAddition,
   parseDraft,
+  parseCopied,
   parsePause,
   parseProgress,
   parseVerdict,
@@ -43,6 +44,12 @@ export interface MainChannel {
     /** A chat rename: the renamed conversation's ID (see rename.ts). */
     rename?: string,
   ): Promise<VerifyOutcome>;
+  /**
+   * Hands clipboard text to the isolated side; true when it wrote the
+   * clipboard itself (with real values), false (also after `ms`) when the
+   * page's own write should go ahead.
+   */
+  copy(plain: string | null, html: string | null, ms: number): Promise<boolean>;
 }
 
 export interface MainChannelHandlers {
@@ -95,6 +102,16 @@ export function startMainChannel(
   let key: string | null = null;
   let nextId = 0;
   const pending = new Map<number, Waiting>();
+  const copies = new Map<number, (done: boolean) => void>();
+
+  const onCopied = (event: Event): void => {
+    if (!(event instanceof CustomEventCtor)) return;
+    const copied = parseCopied(event.detail);
+    if (!copied) return;
+    const settle = copies.get(copied.id);
+    copies.delete(copied.id);
+    settle?.(copied.done);
+  };
 
   const onAdd = (event: Event): void => {
     if (!(event instanceof CustomEventCtor)) return;
@@ -150,6 +167,7 @@ export function startMainChannel(
     addListener.call(doc, netChannelEvent(offered, 'add'), onAdd);
     addListener.call(doc, netChannelEvent(offered, 'draft'), onDraft);
     addListener.call(doc, netChannelEvent(offered, 'pause'), onPause);
+    addListener.call(doc, netChannelEvent(offered, 'copied'), onCopied);
     if (import.meta.env.DEV) {
       addListener.call(doc, netChannelEvent(offered, 'audit'), onAudit);
     }
@@ -166,6 +184,26 @@ export function startMainChannel(
   }
 
   return {
+    copy(plain, html, ms) {
+      if (key === null) return Promise.resolve(false);
+      const id = nextId;
+      nextId += 1;
+      const answer = new Promise<boolean>((resolve) => {
+        copies.set(id, resolve);
+        handlers.setTimer(() => {
+          if (!copies.has(id)) return;
+          copies.delete(id);
+          resolve(false);
+        }, ms);
+      });
+      dispatch.call(
+        doc,
+        new CustomEventCtor(netChannelEvent(key, 'copy'), {
+          detail: JSON.stringify({ id, plain, html }),
+        }),
+      );
+      return answer;
+    },
     report(report) {
       if (key === null) return;
       dispatch.call(

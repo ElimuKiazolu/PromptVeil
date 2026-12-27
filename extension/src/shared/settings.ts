@@ -53,7 +53,9 @@ export const DEFAULT_SETTINGS = {
     gemini: { enabled: true },
     claude: { enabled: true },
   },
-  mode: 'review',
+  // 'review' opens the Review panel before every send with masked values;
+  // off by default (owner, P9.2).
+  mode: 'auto',
   entityTypes: {
     PERSON: true,
     ORG: true,

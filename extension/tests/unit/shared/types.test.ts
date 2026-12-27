@@ -85,7 +85,7 @@ describe('DEFAULT_SETTINGS', () => {
     expect(DEFAULT_SETTINGS).toMatchObject({
       enabled: true,
       pausedUntil: null,
-      mode: 'review',
+      mode: 'auto',
       homeRegions: [],
       nerThreshold: 0.4,
       keepCity: true,

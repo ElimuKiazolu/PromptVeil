@@ -272,6 +272,8 @@ export function createClaudeAdapter(doc: Document = document): ClaudeAdapter {
           form.isConnected ? queryFirst(form, SELECTORS.editor) : null,
         resolveSendButton: () =>
           form.isConnected ? queryFirst(form, SELECTORS.sendButton) : null,
+        resolveStopButton: () =>
+          form.isConnected ? queryFirst(form, SELECTORS.stopButton) : null,
         isStopButton,
       });
       formComposers.set(form, composer);

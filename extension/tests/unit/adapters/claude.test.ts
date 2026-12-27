@@ -118,11 +118,11 @@ describe('claude.ai composer', () => {
     expect(composer.readPrompt()).toBe('Masked\ntext');
   });
 
-  it('refuses to send while a reply streams (no Send button in the slot)', () => {
+  it('refuses to send while a reply streams: the Stop button is in the slot', () => {
     load('composer-streaming');
     expect(() => {
       main().triggerSend();
-    }).toThrow(new AdapterError('send-button-missing'));
+    }).toThrow(new AdapterError('send-button-stop'));
   });
 
   it('turns Enter in the editor and a click on Send into sends', () => {

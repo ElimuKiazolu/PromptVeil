@@ -158,7 +158,11 @@ export function installInterceptor({
         }
         // Names the cause in dev logs (error names only), then blocks.
         devlog('transform.failed', { error });
-        throw new SendAbort('transform-failed');
+        throw new SendAbort(
+          error instanceof Error && error.name === 'PolicyError'
+            ? 'policy-failed'
+            : 'transform-failed',
+        );
       }
       if (composer.readPrompt() !== original) {
         throw new SendAbort('prompt-changed');

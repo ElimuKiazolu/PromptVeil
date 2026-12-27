@@ -4,6 +4,7 @@ import {
   noticeCss,
   type NoticeLayer,
 } from '@/src/ui/notice/layer.ts';
+import { baseCss } from '@/src/ui/layer/host.ts';
 
 const CONTENT = {
   title: "This edit wasn't saved",
@@ -183,9 +184,11 @@ describe('notice states', () => {
     expect(css).toMatch(
       /linear-gradient\(to top, color-mix\(in srgb, var\(--tone\) \d+%, transparent\), transparent 25%\)/,
     );
-    // Error notices use Brick (light) and the lighter Brick (dark).
-    expect(css).toContain('--notice-error: var(--color-brick);');
-    expect(css).toContain('--notice-error: var(--color-brick-light);');
+    // Error notices use the layer's error colour: Brick (light) and the
+    // lighter Brick (dark), as the panel does.
+    expect(css).toContain('--notice-error: var(--pv-error);');
+    expect(baseCss()).toContain('--pv-error: var(--color-brick);');
+    expect(baseCss()).toContain('--pv-error: var(--color-brick-light);');
     // No animation of the glow: only the entrance fade, and only without
     // reduced motion.
     expect(css.match(/animation:/g)).toHaveLength(1);

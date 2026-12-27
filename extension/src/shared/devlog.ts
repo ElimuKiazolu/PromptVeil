@@ -130,7 +130,12 @@ export type DevEvent =
   | 'net.paused'
   /** The in-page layer: its font, and the status mark's state. */
   | 'ui.font'
-  | 'ui.mark';
+  | 'ui.mark'
+  /** A copy put real values on the clipboard (on), or could not (off). */
+  | 'copy.restored'
+  /** The rename box shows the real title (count of stand-ins restored). */
+  | 'rename.box'
+  | 'ui.summary';
 
 export type DevReason =
   | 'on'

@@ -12,8 +12,8 @@
  *
  * Operations are additive only: nothing can remove what it blocks. The
  * user's own decisions, made in extension UI and sent over the keyed
- * channel, are the exceptions: values they never mask (kept for the page's
- * life), values they let go as written in one prompt (that prompt only),
+ * channel, are the exceptions: values they never mask (while the rule
+ * stands; a removed rule is checked again at once), values they let go as written in one prompt (that prompt only),
  * and a pause of the site in settings.
  *
  * First-party writes sent with fetch are also verified by the isolated side:
@@ -37,6 +37,13 @@ export type NetChannelMessage =
   | 'progress'
   /** The user paused PromptVeil for the site (settings), or resumed it. */
   | 'pause'
+  /**
+   * The page wrote text to the clipboard (its Copy buttons): the isolated
+   * side restores this chat's stand-ins and writes the clipboard itself
+   * ('copied' answers whether it did; the restored text never comes back).
+   */
+  | 'copy'
+  | 'copied'
   /** Development builds: the assisted live checks' audit set. */
   | 'audit';
 
@@ -89,9 +96,14 @@ export interface NetAddition {
   prompts: string[];
   /**
    * Keyed form hashes of the user's never-mask values (their rule, set in
-   * extension UI): no check stops a request for them. Only ever grows.
+   * extension UI): no check stops a request for them.
    */
   exempt: string[];
+  /**
+   * Keyed form hashes no longer exempt: the user removed their never-mask
+   * rule (adds protection, so it is always allowed).
+   */
+  revoked: string[];
   /**
    * Values the user let go as written in one prompt (the Review panel's
    * "send as written"): their keyed form hashes, honoured only on a message
@@ -236,6 +248,9 @@ export function parseAddition(detail: unknown): NetAddition | null {
   }
   const never = record.exempt === undefined ? [] : stringArray(record.exempt);
   if (!never?.every((hash) => HASH_PATTERN.test(hash))) return null;
+  const revoked =
+    record.revoked === undefined ? [] : stringArray(record.revoked);
+  if (!revoked?.every((hash) => HASH_PATTERN.test(hash))) return null;
   const releases: NetRelease[] = [];
   if (record.releases !== undefined) {
     if (!Array.isArray(record.releases) || record.releases.length > 100) {
@@ -261,6 +276,7 @@ export function parseAddition(detail: unknown): NetAddition | null {
     messageExempt: exempt,
     prompts,
     exempt: never,
+    revoked,
     releases,
   };
 }
@@ -279,6 +295,54 @@ export function parseVerifyRequest(detail: unknown): NetVerifyRequest | null {
   if (rename === undefined) return { id: record.id as number, texts, category };
   if (typeof rename !== 'string' || !RENAME_ID.test(rename)) return null;
   return { id: record.id as number, texts, category, rename };
+}
+
+/** Text the page is about to put on the clipboard. */
+export interface NetCopy {
+  id: number;
+  plain: string | null;
+  html: string | null;
+}
+
+/** Whether the isolated side wrote the clipboard (with real values). */
+export interface NetCopied {
+  id: number;
+  done: boolean;
+}
+
+/** Longest clipboard text handed over (larger copies go as the page wrote them). */
+export const MAX_COPY_LENGTH = 1_000_000;
+
+export function parseCopy(detail: unknown): NetCopy | null {
+  const record = parseObject(detail);
+  if (
+    record === null ||
+    !isWholeNumber(record.id, 0, Number.MAX_SAFE_INTEGER)
+  ) {
+    return null;
+  }
+  const text = (value: unknown): string | null | undefined =>
+    value === null
+      ? null
+      : typeof value === 'string' && value.length <= MAX_COPY_LENGTH
+        ? value
+        : undefined;
+  const plain = text(record.plain);
+  const html = text(record.html);
+  if (plain === undefined || html === undefined) return null;
+  return { id: record.id as number, plain, html };
+}
+
+export function parseCopied(detail: unknown): NetCopied | null {
+  const record = parseObject(detail);
+  if (
+    record === null ||
+    !isWholeNumber(record.id, 0, Number.MAX_SAFE_INTEGER) ||
+    typeof record.done !== 'boolean'
+  ) {
+    return null;
+  }
+  return { id: record.id as number, done: record.done };
 }
 
 export function parsePause(detail: unknown): NetPause | null {

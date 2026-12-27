@@ -166,11 +166,21 @@ export function collect(
  * spilled into later nodes are removed from those nodes. Only nodeValue is
  * changed, so the page's own element tree stays exactly as rendered.
  */
+/** Where a real value was written into a text node (offsets in its text). */
+export interface RestoredSpan {
+  readonly start: number;
+  readonly end: number;
+  readonly standIn: string;
+  readonly real: string;
+}
+
 export function applyReplacements(
   collected: CollectedText,
   replacements: readonly Replacement[],
   written: WeakMap<Text, string>,
   originals?: WeakMap<Text, string>,
+  /** Receives, per node written, where its real values now are. */
+  restored?: WeakMap<Text, readonly RestoredSpan[]>,
 ): number {
   /** Spans of the segments written now (a no-op write is not counted). */
   const changed: { start: number; end: number }[] = [];
@@ -178,11 +188,20 @@ export function applyReplacements(
     let out = '';
     let pos = segment.start;
     let touched = false;
+    const spans: RestoredSpan[] = [];
     for (const r of replacements) {
       if (r.end <= segment.start || r.start >= segment.end) continue;
       touched = true;
       out += collected.text.slice(pos, Math.max(r.start, pos));
-      if (r.start >= segment.start) out += r.real;
+      if (r.start >= segment.start) {
+        spans.push({
+          start: out.length,
+          end: out.length + r.real.length,
+          standIn: r.standIn,
+          real: r.real,
+        });
+        out += r.real;
+      }
       pos = Math.min(r.end, segment.end);
     }
     // A surface can turn into an editor between collecting and writing.
@@ -197,6 +216,7 @@ export function applyReplacements(
       }
       written.set(node, out);
       node.nodeValue = out;
+      restored?.set(node, spans);
       changed.push(segment);
     }
   }

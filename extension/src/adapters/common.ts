@@ -150,11 +150,21 @@ export interface ComposerParts {
   readonly resolveSendButton: () => HTMLElement | null;
   /** True for a send button in its "stop generating" state (refused). */
   readonly isStopButton: (button: HTMLElement) => boolean;
+  /**
+   * The site's own Stop button, for composers whose Send button is replaced
+   * by it while a reply is written (Gemini): no Send button and a Stop
+   * button means the site is still answering, not that the page changed.
+   */
+  readonly resolveStopButton?: () => HTMLElement | null;
 }
 
 function sendWith(parts: ComposerParts): void {
   const button = parts.resolveSendButton();
-  if (!button) throw new AdapterError('send-button-missing');
+  if (!button) {
+    throw new AdapterError(
+      parts.resolveStopButton?.() ? 'send-button-stop' : 'send-button-missing',
+    );
+  }
   const disabled =
     (button instanceof HTMLButtonElement && button.disabled) ||
     button.getAttribute('aria-disabled') === 'true';

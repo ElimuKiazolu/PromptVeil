@@ -371,6 +371,8 @@ export function createGeminiAdapter(doc: Document = document): GeminiAdapter {
           root.isConnected ? queryFirst(root, SELECTORS.editor) : null,
         resolveSendButton: () =>
           root.isConnected ? queryFirst(root, SELECTORS.sendButton) : null,
+        resolveStopButton: () =>
+          root.isConnected ? queryFirst(root, SELECTORS.stopHost) : null,
         isStopButton,
       });
       rootComposers.set(root, composer);

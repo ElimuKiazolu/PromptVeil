@@ -12,7 +12,7 @@ import {
   type SendStatus,
 } from './interceptor.ts';
 import type { NetBridge } from './net-bridge.ts';
-import { startRestorer } from './restorer.ts';
+import { startRestorer, type RestoredText } from './restorer.ts';
 import { startTitleRestorer, type TitleRestorer } from './title-restorer.ts';
 import { installSendGuard } from './send-guard.ts';
 import { INSTANCE_STARTED_EVENT } from './send-events.ts';
@@ -77,6 +77,8 @@ export interface InstanceOptions {
   onInterceptor?: (interceptor: Interceptor) => void;
   /** The instance stopped (orphaned after an extension reload, replaced). */
   onStopped?: (reason: 'orphaned' | 'superseded') => void;
+  /** Receives what the restorer writes (tooltips), once it runs. */
+  onRestorer?: (restored: RestoredText) => void;
   target?: Window;
   heartbeatMs?: number;
 }
@@ -108,6 +110,7 @@ export function startInstance({
   onStatus,
   onInterceptor,
   onStopped,
+  onRestorer,
   target = window,
   heartbeatMs = DEFAULT_HEARTBEAT_MS,
 }: InstanceOptions): void {
@@ -201,13 +204,14 @@ export function startInstance({
     if (stopped) return;
     // Mappings loaded before the net was ready reach it first.
     net.sync(source.mappings());
-    startRestorer({
+    const restored = startRestorer({
       adapter,
       source,
       signal: controller.signal,
       root: target.document.documentElement,
       ...(onReplySettled === undefined ? {} : { onSettled: onReplySettled }),
     });
+    onRestorer?.(restored);
     if (adapter.titleSurfaces !== undefined && titles !== undefined) {
       titles.ready?.(
         startTitleRestorer({

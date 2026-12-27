@@ -8,11 +8,19 @@
  */
 import type { UiHost } from '../layer/host.ts';
 
+/**
+ * Why a send was not made, in the user's terms: the site was still
+ * answering (its Stop button showed), the prompt changed during the check,
+ * the protected text could not be handed to the site, the user's rules
+ * could not be read, or the check itself failed.
+ */
+export type BlockCause = 'busy' | 'changed' | 'handoff' | 'rules' | 'check';
+
 export type MarkState =
   | { readonly kind: 'protecting' }
   | { readonly kind: 'checking' }
   | { readonly kind: 'masked'; readonly count: number }
-  | { readonly kind: 'blocked' }
+  | { readonly kind: 'blocked'; readonly cause?: BlockCause }
   | { readonly kind: 'paused' }
   | { readonly kind: 'error' };
 
@@ -32,6 +40,8 @@ export interface StatusMark {
   state(): MarkState;
   /** Re-reads the composer's position. */
   layout(): void;
+  /** The mark's button (to place the summary and give the focus back). */
+  element(): HTMLElement;
   dispose(): void;
 }
 
@@ -53,7 +63,18 @@ export function markText(state: MarkState, siteName: string): string {
         ? 'PromptVeil protected 1 item in your last message'
         : `PromptVeil protected ${state.count.toString()} items in your last message`;
     case 'blocked':
-      return 'PromptVeil stopped this message. Nothing was sent.';
+      switch (state.cause) {
+        case 'busy':
+          return `${siteName} is still answering. Nothing was sent; send again when it has finished.`;
+        case 'changed':
+          return 'Your message changed while PromptVeil checked it. Nothing was sent; send it again.';
+        case 'handoff':
+          return `PromptVeil couldn't hand the protected message to ${siteName}. Nothing was sent.`;
+        case 'rules':
+          return "PromptVeil couldn't read your rules, so nothing was sent. Try again.";
+        default:
+          return "PromptVeil couldn't check this message. Nothing was sent.";
+      }
     case 'paused':
       return `PromptVeil is paused on ${siteName}. Messages go out as you type them.`;
     case 'error':
@@ -269,6 +290,7 @@ export function createStatusMark(options: StatusMarkOptions): StatusMark {
     },
     state: () => current,
     layout,
+    element: () => button,
     dispose() {
       clearInterval(timer);
       if (maskedTimer !== null) clearTimeout(maskedTimer);

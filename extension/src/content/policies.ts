@@ -46,6 +46,7 @@ export interface PolicyClientOptions {
 }
 
 const TIMEOUT_MS = 10_000;
+const RETRY_MS = 300;
 
 export function createPolicyClient({
   site,
@@ -62,11 +63,20 @@ export function createPolicyClient({
   const load = (): Promise<PolicyIndex> => {
     const started = generation;
     const run = (async () => {
-      const result = await messenger.send(
+      let result = await messenger.send(
         'policy.list',
         {},
         { timeoutMs: TIMEOUT_MS },
       );
+      // One more try after a moment (a service worker that was starting).
+      if (!result.ok || result.value.status !== 'ok') {
+        await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+        result = await messenger.send(
+          'policy.list',
+          {},
+          { timeoutMs: TIMEOUT_MS },
+        );
+      }
       if (!result.ok || result.value.status !== 'ok') {
         devlog('policy.failed', {
           reason: 'policy-failed',

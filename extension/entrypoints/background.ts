@@ -8,6 +8,7 @@ import {
 import { startNerService } from '@/src/background/ner-service.ts';
 import { registerPolicyHandlers } from '@/src/background/policy-host.ts';
 import { registerVaultHandlers } from '@/src/background/vault-host.ts';
+import { notifyTabs } from '@/src/background/tab-notices.ts';
 import { startBenchOffscreenHost } from '@/src/dev/bench/background.ts';
 import { VaultError } from '@/src/core/vault/errors.ts';
 import { createVaultService } from '@/src/core/vault/service.ts';
@@ -116,6 +117,23 @@ export default defineBackground(() => {
             vaultHeld.release();
             vaultHeld = null;
           }
+        },
+        /**
+         * Removes the user's rules for `value` (every rule with null) and
+         * tells the tabs, until the options page offers it (browser checks).
+         * Resolves with how many were removed.
+         */
+        removeRules: async (value: string | null) => {
+          const { policies } = await vault.listPolicies();
+          let removed = 0;
+          for (const policy of policies) {
+            if (value !== null && policy.value !== value) continue;
+            if (await vault.removePolicy(policy.id)) removed += 1;
+          }
+          if (removed > 0) {
+            await notifyTabs(browser.tabs, { name: 'policy.changed' });
+          }
+          return removed;
         },
         /** Fails every NER request with `code` until called with null. */
         nerFail: (code: NerErrorCode | null) => {

@@ -11,13 +11,14 @@ export async function chatWithCard(
   h: Harness,
   tab: Tab,
   label: string,
-): Promise<void> {
+): Promise<string> {
   const email = real(generated.email(label));
   const sent = await tab.send(`Draft an email to ${email} about the plan.`, {
     newChat: true,
   });
   assert(!carries(sent.received, email), 'the prompt email reached the site');
   await tab.page.waitForSelector('[data-card]', { timeout: 10_000 });
+  return email;
 }
 
 /** Card saves the site received since `before`. */

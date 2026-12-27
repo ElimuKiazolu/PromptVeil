@@ -657,6 +657,7 @@ describe('vault session in the page', () => {
     allow: () => undefined,
     release: () => undefined,
     setPaused: () => undefined,
+    setCopier: () => undefined,
     sync: (mappings) => {
       synced.push(mappings.length);
     },

@@ -202,6 +202,13 @@ export function pageMain(): void {
     const paragraph = document.createElement('p');
     paragraph.textContent = card.text;
     editor.append(paragraph);
+    // The card's "To" line, outside its editor (as ChatGPT shows it).
+    const to = document.createElement('div');
+    to.dataset.cardTo = '';
+    to.textContent = `To: ${card.recipient}`;
+    (editor.closest('.writing-block-editor') ?? editor.parentElement)?.prepend(
+      to,
+    );
     let timer: ReturnType<typeof setTimeout> | undefined;
     editor.addEventListener('input', () => {
       clearTimeout(timer);

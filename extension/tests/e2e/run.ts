@@ -35,6 +35,7 @@ import { maskingChecks } from './checks/masking.ts';
 import { nerChecks } from './checks/ner.ts';
 import { newChatChecks } from './checks/new-chat.ts';
 import { noticeChecks } from './checks/notices.ts';
+import { p92Checks } from './checks/p92.ts';
 import { reviewChecks } from './checks/review.ts';
 import { sessionChecks } from './checks/session.ts';
 import { siteNameChecks } from './checks/site-names.ts';
@@ -64,6 +65,7 @@ const CHECKS: readonly Check[] = [
   ...geminiChecks,
   ...compatChecks,
   ...reviewChecks,
+  ...p92Checks,
 ];
 
 /**

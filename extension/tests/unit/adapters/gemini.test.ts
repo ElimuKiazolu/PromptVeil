@@ -337,10 +337,11 @@ describe('Gemini redesign (27 Dec 2026)', () => {
     composer.getSendButton()?.addEventListener('click', click);
     composer.triggerSend();
     expect(click).toHaveBeenCalledOnce();
+    // The Send button is replaced by Stop: the site is still answering.
     load('composer-streaming-2026-12');
     expect(() => {
       main().triggerSend();
-    }).toThrow(new AdapterError('send-button-missing'));
+    }).toThrow(new AdapterError('send-button-stop'));
     const stop = document.querySelector('[data-test-id="stop-button"]');
     const adapter = createGeminiAdapter();
     const press = new MouseEvent('click', { bubbles: true });

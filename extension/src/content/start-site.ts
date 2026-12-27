@@ -81,6 +81,8 @@ import { promptKey } from '@/src/core/net/prompt-field.ts';
 import { SITE_NAMES } from '@/src/core/notice/text.ts';
 import type { StandInProblem } from '@/src/core/surrogate/own.ts';
 import { createPolicyClient } from './policies.ts';
+import { startCopyRestore } from './copy-restore.ts';
+import { startRenameBox } from './rename-box.ts';
 import { startInPageUi } from './in-page-ui.ts';
 import { isPausedFor } from './settings.ts';
 import { assistHooks } from './assist-hooks.ts';
@@ -417,6 +419,9 @@ export function startSite(
       policies.current()?.find(item.type, item.normalised)?.standIn ??
       undefined,
     review: (request) => ui.review(request),
+    masked: (entries) => {
+      ui.lastSend(entries);
+    },
     preview: (items, issue) => session.preview(items, issue),
     released: (sent, items) => {
       releases.set(promptKey(sent), {
@@ -608,6 +613,7 @@ export function startSite(
       // A rename masks what it must; no panel, nothing sent as written.
       review: undefined,
       released: undefined,
+      masked: undefined,
       mask: async (items, issue) => {
         const standIns = await session.maskIn(conversationId, items, issue);
         issuedHere.push(...standIns.map((s) => s.value));
@@ -686,6 +692,9 @@ export function startSite(
       hashes: await hashesOf(result.values),
     };
   });
+  // The sites' Copy buttons copy real values of this chat (P9.2).
+  const copies = startCopyRestore(session.source, ctx.signal);
+  net.setCopier((plain, html) => copies.write(plain, html));
   // Tells the user when a write was stopped, and warns while they type a
   // value into a card editor (read only).
   startWriteNotices({
@@ -736,6 +745,7 @@ export function startSite(
     site,
     siteName: SITE_NAMES[site],
     signal: ctx.signal,
+    tooltips: () => current.restoreTooltips,
     urlOf: (path) => browser.runtime.getURL(path as '/'),
     save: async (rules) => {
       for (const rule of rules) await policies.save(rule);
@@ -814,9 +824,17 @@ export function startSite(
     const index = policies.current();
     if (index !== null) allowRules(index);
   });
+  net.onReport((report) => {
+    if (report.event === 'net.blocked') ui.requestBlocked();
+  });
   startInstance({
     adapter,
-    transform: pipeline.transform,
+    // "Review every send" (settings mode 'review', off by default).
+    transform: (text, request) =>
+      pipeline.transform(text, {
+        ...request,
+        reviewIfMasked: current.reviewEverySend,
+      }),
     isPaused: () => pausedNow,
     onStatus: (status) => {
       ui.status(status);
@@ -828,6 +846,9 @@ export function startSite(
       ui.stopped();
       policies.dispose();
     },
+    onRestorer: (restored) => {
+      ui.useRestored(restored, session.source);
+    },
     source: session.source,
     session: vaultLifecycle(session, browser.runtime),
     // Stand-ins of the site's other chats (the AI's memory), restore only.
@@ -836,6 +857,8 @@ export function startSite(
       lookup: (texts) => session.lookupTitles(texts),
       ready: (restorer) => {
         titleRestorer = restorer;
+        // The rename box opens with the real title (P9.2).
+        startRenameBox(adapter, (text) => restorer.restore(text), ctx.signal);
       },
     },
     net,

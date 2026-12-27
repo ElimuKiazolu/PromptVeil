@@ -15,8 +15,19 @@ import {
   isProtected,
   restoreAttributes,
   type CollectedText,
+  type RestoredSpan,
   type WrittenAttributes,
 } from './dom-text.ts';
+/** What the restorer wrote, for tooltips and the keyboard tour (P9.2). */
+export interface RestoredText {
+  /** The real value at `offset` of `node`, if restoring put one there. */
+  spanAt(node: Text, offset: number): RestoredSpan | null;
+  /** Every real value restoring wrote under `root`, in document order. */
+  spansIn(root: Node): { node: Text; span: RestoredSpan }[];
+  /** Called after each pass that wrote something. */
+  onChange(listener: () => void): () => void;
+}
+
 export interface RestorerOptions {
   adapter: SiteAdapter;
   source: StandInSource;
@@ -87,8 +98,38 @@ export function startRestorer({
   root = document.documentElement,
   quietMs = DEFAULT_QUIET_MS,
   onSettled,
-}: RestorerOptions): void {
-  if (signal.aborted) return;
+}: RestorerOptions): RestoredText {
+  /** Real values written, per node; valid while our write stands. */
+  const restoredSpans = new WeakMap<Text, readonly RestoredSpan[]>();
+  const changeListeners = new Set<() => void>();
+  // A restorer that never started has written nothing (and its maps below
+  // are never set up).
+  const startedAborted = signal.aborted;
+  const current = (node: Text): readonly RestoredSpan[] =>
+    !startedAborted && writtenText.get(node) === node.nodeValue
+      ? (restoredSpans.get(node) ?? [])
+      : [];
+  const api: RestoredText = {
+    spanAt: (node, offset) =>
+      current(node).find((s) => s.start <= offset && offset <= s.end) ?? null,
+    spansIn(within) {
+      const out: { node: Text; span: RestoredSpan }[] = [];
+      const doc = within.ownerDocument ?? document;
+      const walker = doc.createTreeWalker(within, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
+        if (!(n instanceof Text)) continue;
+        for (const span of current(n)) out.push({ node: n, span });
+      }
+      return out;
+    },
+    onChange(listener) {
+      changeListeners.add(listener);
+      return () => {
+        changeListeners.delete(listener);
+      };
+    },
+  };
+  if (signal.aborted) return api;
 
   let matcher: RestoreMatcher = createRestoreMatcher([]);
   let matcherVersion = -1;
@@ -152,8 +193,15 @@ export function startRestorer({
     }
     const replaced =
       found.length > 0
-        ? applyReplacements(collected, found, writtenText, siteText)
+        ? applyReplacements(
+            collected,
+            found,
+            writtenText,
+            siteText,
+            restoredSpans,
+          )
         : 0;
+    if (replaced > 0) for (const listener of changeListeners) listener();
     restoreLinks(block);
     // Tooltips and accessible names inside the message (e.g. a memory
     // line's file path): display only, outside protected surfaces.
@@ -396,4 +444,5 @@ export function startRestorer({
     },
     { once: true },
   );
+  return api;
 }

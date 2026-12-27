@@ -31,6 +31,10 @@ export interface PipelineSettings {
   readonly pausedUntil: number | null;
   /** Sites switched off in settings. */
   readonly sitesOff: ReadonlySet<SiteId>;
+  /** Tooltips on restored values (settings.restoreTooltips). */
+  readonly restoreTooltips: boolean;
+  /** The Review panel before every send with masked values (mode 'review'). */
+  readonly reviewEverySend: boolean;
 }
 
 /**
@@ -60,6 +64,8 @@ const KEYS = [
   'enabled',
   'pausedUntil',
   'sites',
+  'restoreTooltips',
+  'mode',
 ] as const;
 
 export interface SettingsStorageLike {
@@ -157,6 +163,8 @@ export function parsePipelineSettings(
         ? stored.pausedUntil
         : null,
     sitesOff: sitesOff(stored.sites),
+    restoreTooltips: stored.restoreTooltips !== false,
+    reviewEverySend: stored.mode === 'review',
   };
 }
 

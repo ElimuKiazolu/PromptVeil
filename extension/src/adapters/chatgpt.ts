@@ -329,6 +329,8 @@ export function createChatGptAdapter(doc: Document = document): ChatGptAdapter {
           form.isConnected ? queryFirst(form, SELECTORS.editor) : null,
         resolveSendButton: () =>
           form.isConnected ? queryFirst(form, SELECTORS.sendButton) : null,
+        resolveStopButton: () =>
+          form.isConnected ? queryFirst(form, SELECTORS.stopButton) : null,
       });
       formComposers.set(form, composer);
     }
@@ -433,5 +435,6 @@ export function createChatGptAdapter(doc: Document = document): ChatGptAdapter {
 
     readCardText: cardText,
     titleSurfaces: CHATGPT_TITLES,
+    emailCards: CARD_CONTAINER,
   };
 }

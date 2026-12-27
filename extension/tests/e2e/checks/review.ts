@@ -120,19 +120,26 @@ async function nothingSent(tab: Tab, h: Harness, ms = 2_000): Promise<void> {
   );
 }
 
-/** A first-party write of `text` on the copy (the full write check). */
-function writeText(tab: Tab, text: string) {
+/**
+ * A first-party write of `text` on the copy: by fetch (the full write
+ * check runs) or by XHR (the net's synchronous checks only).
+ */
+function writeText(
+  tab: Tab,
+  text: string,
+  transport: 'fetch' | 'xhr' = 'fetch',
+) {
   switch (tab.profile.host) {
     case CLAUDE.host:
       return tab.request({
-        transport: 'fetch',
+        transport,
         method: 'POST',
         url: '/api/organizations/org-e2e/notes',
         body: JSON.stringify({ note: text }),
       });
     case GEMINI.host:
       return tab.request({
-        transport: 'fetch',
+        transport,
         method: 'POST',
         url: '/_/BardChatUi/graphql/schemas/GEMINI_WEB_GRAPHQL/executeQuery',
         body: JSON.stringify({
@@ -142,7 +149,7 @@ function writeText(tab: Tab, text: string) {
       });
     default:
       return tab.request({
-        transport: 'fetch',
+        transport,
         method: 'PATCH',
         url: `/backend-api/conversation/${tab.conversationId() ?? 'none'}`,
         body: JSON.stringify({ title: text }),
@@ -222,6 +229,25 @@ async function setStored(h: Harness, values: Record<string, unknown>) {
     ) as { set(items: Record<string, unknown>): Promise<void> };
     await area.set(entries);
   }, values);
+}
+
+/** Removes the user's rules for a value through the dev helper. */
+async function removeRules(h: Harness, value: string | null): Promise<number> {
+  const worker = await h.worker();
+  return worker.evaluate((target) => {
+    const dev = Reflect.get(globalThis, 'promptveilDev') as {
+      removeRules(value: string | null): Promise<number>;
+    };
+    return dev.removeRules(target);
+  }, value);
+}
+
+/** Calls the Gemini copy's page API. */
+function gemini(tab: Tab, call: 'holdReplies' | 'finishReplies') {
+  return tab.page.evaluate((name) => {
+    const api = Reflect.get(window, '__gemini') as Record<string, () => void>;
+    api[name]?.();
+  }, call);
 }
 
 export const reviewChecks: readonly Check[] = [
@@ -438,5 +464,81 @@ export const reviewChecks: readonly Check[] = [
       }
       return notes.join(', ');
     },
+  },
+  {
+    id: 'gemini-send-while-answering',
+    title:
+      'Gemini: a clean send goes out; while a reply is still being written (Stop shown) a second send is held with "Gemini is still answering", the prompt kept; once the reply ends it goes out',
+    phase: 'P9.2',
+    run: (h) =>
+      withTabs(async (track) => {
+        const tab = track(await h.openTab(undefined, GEMINI));
+        const first = await tab.send('hello', { newChat: true });
+        assert(first.received === 'hello', 'the clean send did not go out');
+        await gemini(tab, 'holdReplies');
+        await tab.send('Hello again, a plain question.');
+        await tab.type('And one more plain question.');
+        await sleep(400);
+        await tab.page.keyboard.press('Enter');
+        await nothingSent(tab, h, 1_500);
+        await waitForMark(
+          tab,
+          'Gemini is still answering. Nothing was sent; send again when it has finished.',
+        );
+        assert(
+          (await tab.editorText()).includes('And one more plain question.'),
+          'the prompt changed',
+        );
+        await gemini(tab, 'finishReplies');
+        await sleep(800);
+        const before = h.site.requests.length;
+        await tab.page.focus(tab.profile.editor);
+        await tab.page.keyboard.press('Enter');
+        const request = await waitFor(
+          () =>
+            h.site.requests
+              .slice(before)
+              .find((r) => tab.profile.isMessageRequest(r)),
+          10_000,
+          'the send after the reply',
+        );
+        assert(
+          tab.profile.promptOf(request.body) === 'And one more plain question.',
+          'the held prompt was not sent as typed',
+        );
+        return undefined;
+      }),
+  },
+  {
+    id: 'review-never-mask-removed',
+    title:
+      'removing a never-mask rule takes effect at once, without a reload: the value is masked again on the next send and the net stops it in other writes',
+    phase: 'P9.2',
+    run: (h) =>
+      eachSite(h, async (tab, site) => {
+        // Sent as written while the rule stands: never registered.
+        const email = generated.email(`never removed ${site}`);
+        await review(tab, `Please copy ${email} on this.`);
+        await panel(tab, 1);
+        await choose(tab, 'email', 'never');
+        const first = await sendProtected(tab, h);
+        assert(carries(first, email), 'the email was masked under the rule');
+        // An XHR write gets only the net's own checks (tier 1 and 2).
+        assert(
+          (await writeText(tab, `Notes for ${email}`, 'xhr')) !== 'blocked',
+          'the write was blocked under the rule',
+        );
+        assert((await removeRules(h, email)) === 1, 'the rule was not removed');
+        await sleep(1_000);
+        assert(
+          (await writeText(tab, `Notes for ${email}`, 'xhr')) === 'blocked',
+          'the net still let the value through after the rule was removed',
+        );
+        const again = await tab.send(`Copy ${email} again.`);
+        assert(
+          !carries(again.received, email),
+          'the value went out as written after the rule was removed',
+        );
+      }),
   },
 ];

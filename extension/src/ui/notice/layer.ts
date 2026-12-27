@@ -53,23 +53,16 @@ export function noticeCss(): string {
 :host { all: initial; }
 .layer {
   ${tokenProperties()}
-  --notice-bg: var(--color-mist);
-  --notice-fg: var(--color-graphite);
-  --notice-warning: var(--color-mustard-ink);
-  --notice-error: var(--color-brick);
-  --notice-border: color-mix(in srgb, var(--color-spruce) 12%, transparent);
-  --notice-focus: var(--color-spruce);
+  /* The layer's shared colours (src/ui/layer/host.ts), as the panel uses. */
+  --notice-bg: var(--pv-bg);
+  --notice-fg: var(--pv-fg);
+  --notice-warning: var(--pv-warning);
+  --notice-error: var(--pv-error);
+  --notice-border: var(--pv-border);
+  --notice-focus: var(--pv-focus);
   font-family: var(--pv-font);
   font-size: 14px;
   line-height: 1.45;
-}
-.layer[data-theme='dark'] {
-  --notice-bg: var(--color-night);
-  --notice-fg: var(--color-mist);
-  --notice-warning: var(--color-mustard);
-  --notice-error: var(--color-brick-light);
-  --notice-border: color-mix(in srgb, var(--color-mist) 16%, transparent);
-  --notice-focus: var(--color-mist);
 }
 /*
  * The state colour rises from the bottom edge: a soft glow over the lowest

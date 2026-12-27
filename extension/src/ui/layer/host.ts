@@ -42,7 +42,7 @@ export interface UiHost {
 }
 
 /** Shared by every part: tokens, font, theme variables. */
-function baseCss(): string {
+export function baseCss(): string {
   return `
 :host { all: initial; }
 .layer {

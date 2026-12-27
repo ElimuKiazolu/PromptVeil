@@ -12,13 +12,14 @@ import type { ReviewAnswer, ReviewRequest } from '@/src/core/review/types.ts';
 import type { StandInCheck } from '@/src/core/surrogate/own.ts';
 import type { ReviewItem } from '@/src/core/review/types.ts';
 import { typeLabel } from '@/src/core/notice/text.ts';
-import { devlog } from '@/src/shared/devlog.ts';
+import { devlog, type DevReason } from '@/src/shared/devlog.ts';
 import type { PolicySaveRequest } from '@/src/shared/policy-protocol.ts';
 import type { SiteId } from '@/src/shared/settings.ts';
 import { loadLayerFont, randomFamilyName } from '@/src/ui/layer/font.ts';
 import { uiHost, type UiHost } from '@/src/ui/layer/host.ts';
 import {
   createStatusMark,
+  type BlockCause,
   type MarkState,
   type StatusMark,
 } from '@/src/ui/mark/mark.ts';
@@ -28,6 +29,12 @@ import {
   openReviewPanel,
 } from '@/src/ui/review/panel.ts';
 import type { Interceptor, SendStatus } from './interceptor.ts';
+import type { MaskedEntry } from '@/src/core/pipeline.ts';
+import { createSummary } from '@/src/ui/mark/summary.ts';
+import type { RestoredText } from './restorer.ts';
+import { startRestoredTips } from './restored-tips.ts';
+import { startRealValuesView } from './real-values.ts';
+import type { StandInSource } from '@/src/core/restore/index.ts';
 
 /** A blocked send's mark shows this long, then the mark is back to on. */
 const BLOCKED_MS = 8_000;
@@ -43,6 +50,8 @@ export interface InPageUiOptions {
   readonly save: (rules: readonly PolicySaveRequest[]) => Promise<void>;
   /** chrome.runtime.getURL, for the bundled font. */
   readonly urlOf: (path: string) => string;
+  /** Tooltips on restored values switched on (settings). */
+  readonly tooltips: () => boolean;
 }
 
 export interface InPageUi {
@@ -58,6 +67,32 @@ export interface InPageUi {
   stopped(): void;
   /** The interceptor, for sends from the mark and the shortcut. */
   useInterceptor(interceptor: Interceptor): void;
+  /** What the restorer writes, for the restored-value tooltips. */
+  useRestored(restored: RestoredText, source: StandInSource): void;
+  /** The values the send now finishing masked (types and stand-ins). */
+  lastSend(entries: readonly MaskedEntry[]): void;
+  /** The net stopped a request on this page. */
+  requestBlocked(): void;
+}
+
+/** A blocked send's reason code in the mark's terms. */
+export function blockCause(reason: DevReason): BlockCause {
+  switch (reason) {
+    case 'send-button-stop':
+      return 'busy';
+    case 'prompt-changed':
+      return 'changed';
+    case 'write-mismatch':
+    case 'editor-missing':
+    case 'send-button-missing':
+    case 'send-button-disabled':
+    case 'send-failed':
+      return 'handoff';
+    case 'policy-failed':
+      return 'rules';
+    default:
+      return 'check';
+  }
 }
 
 /** The composer form the layer sits next to. */
@@ -75,35 +110,53 @@ export function startInPageUi(options: InPageUiOptions): InPageUi {
   let lastMasked = 0;
   let blockedTimer: ReturnType<typeof setTimeout> | null = null;
 
-  // The brand typeface from the package; the system font until it loads.
-  void loadLayerFont({
-    doc: document,
-    urlOf: options.urlOf,
-    fetch: (url) => fetch(url),
-    familyName: () =>
-      randomFamilyName((bytes) => crypto.getRandomValues(bytes)),
-  }).then((family) => {
-    host.setFont(family);
-    devlog('ui.font', { reason: family === null ? 'off' : 'on' });
-  });
-
+  const summary = createSummary(host);
+  /** The last send's values (null before any); stand-ins and types only. */
+  let lastEntries: readonly MaskedEntry[] | null = null;
+  let pendingEntries: readonly MaskedEntry[] = [];
+  let blockedRequests = 0;
+  const showSummary = (): void => {
+    const button = mark?.element() ?? null;
+    summary.open(
+      {
+        entries:
+          lastEntries === null
+            ? null
+            : lastEntries.map((entry) => ({
+                type: typeLabel({ type: entry.type, subtype: null, count: 1 }),
+                standIn: entry.standIn,
+              })),
+        blocked: blockedRequests,
+        siteName: options.siteName,
+      },
+      button?.getBoundingClientRect() ?? new DOMRect(0, 0, 0, 0),
+      button,
+    );
+    devlog('ui.summary');
+  };
   const openForDraft = (): void => {
     if (isReviewOpen() || isStopped) return;
     const composer = adapter.getMainComposer();
-    if (composer === null || interceptor === null) return;
-    interceptor.reviewSend(composer);
+    // An empty composer (or none): the last send's summary instead.
+    if (composer === null || interceptor?.reviewSend(composer) !== true) {
+      if (summary.isOpen()) summary.close();
+      else showSummary();
+    }
   };
 
   let mark: StatusMark | null = null;
+  /** The state to show once the mark exists. */
+  let shown: MarkState = { kind: 'protecting' };
   const setMark = (state: MarkState): void => {
     if (blockedTimer !== null) clearTimeout(blockedTimer);
     blockedTimer = null;
+    shown = state;
     mark?.set(state);
     devlog('ui.mark', { state: state.kind });
     if (state.kind === 'blocked') {
       blockedTimer = setTimeout(() => {
         blockedTimer = null;
-        if (mark?.state().kind === 'blocked') rest();
+        if (shown.kind === 'blocked') rest();
       }, BLOCKED_MS);
     }
   };
@@ -118,12 +171,66 @@ export function startInPageUi(options: InPageUiOptions): InPageUi {
     );
   };
 
-  mark = createStatusMark({
-    host,
-    anchor: () => composerAnchor(adapter),
-    siteName: options.siteName,
-    onActivate: openForDraft,
-  });
+  /**
+   * The layer touches the page only once its document is parsed: an
+   * element under the document root during document_start would close the
+   * request net's handshake window (net-protocol.ts) for a net that has not
+   * answered yet, and a page's own start-up may expect the root's children
+   * it wrote.
+   */
+  let restoredText: { restored: RestoredText; source: StandInSource } | null =
+    null;
+  let built = false;
+  const startTips = (): void => {
+    if (!built || restoredText === null) return;
+    startRestoredTips({
+      host,
+      restored: restoredText.restored,
+      source: restoredText.source,
+      typeLabel: (type) => typeLabel({ type, subtype: null, count: 1 }),
+      enabled: options.tooltips,
+      signal,
+    });
+    // Cards and canvases keep stand-ins; a read-only view shows them real.
+    startRealValuesView({
+      adapter,
+      host,
+      source: restoredText.source,
+      restored: restoredText.restored,
+      signal,
+    });
+  };
+  const build = (): void => {
+    if (signal.aborted || mark !== null) return;
+    built = true;
+    startTips();
+    mark = createStatusMark({
+      host,
+      anchor: () => composerAnchor(adapter),
+      siteName: options.siteName,
+      onActivate: openForDraft,
+    });
+    if (shown.kind !== 'protecting') mark.set(shown);
+    // The brand typeface from the package; the system font until it loads.
+    void loadLayerFont({
+      doc: document,
+      urlOf: options.urlOf,
+      fetch: (url) => fetch(url),
+      familyName: () =>
+        randomFamilyName((bytes) => crypto.getRandomValues(bytes)),
+    }).then((family) => {
+      host.setFont(family);
+      devlog('ui.font', { reason: family === null ? 'off' : 'on' });
+    });
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', build, {
+      once: true,
+      signal,
+    });
+  } else {
+    build();
+  }
 
   // Alt+Shift+P in a composer: review this draft before sending it.
   window.addEventListener(
@@ -185,9 +292,11 @@ export function startInPageUi(options: InPageUiOptions): InPageUi {
       switch (status.kind) {
         case 'checking':
           lastMasked = 0;
+          pendingEntries = [];
           setMark({ kind: 'checking' });
           break;
         case 'sent':
+          lastEntries = pendingEntries;
           if (status.masked && lastMasked > 0) {
             setMark({ kind: 'masked', count: lastMasked });
           } else rest();
@@ -200,7 +309,7 @@ export function startInPageUi(options: InPageUiOptions): InPageUi {
             status.reason === 'context-invalidated' ||
               status.reason === 'net-missing'
               ? { kind: 'error' }
-              : { kind: 'blocked' },
+              : { kind: 'blocked', cause: blockCause(status.reason) },
           );
           break;
       }
@@ -210,7 +319,7 @@ export function startInPageUi(options: InPageUiOptions): InPageUi {
     },
     paused(paused) {
       isPaused = paused;
-      if (mark?.state().kind !== 'checking') rest();
+      if (shown.kind !== 'checking') rest();
     },
     stopped() {
       isStopped = true;
@@ -219,6 +328,17 @@ export function startInPageUi(options: InPageUiOptions): InPageUi {
     },
     useInterceptor(next) {
       interceptor = next;
+    },
+    lastSend(entries) {
+      pendingEntries = entries;
+    },
+    requestBlocked() {
+      blockedRequests += 1;
+    },
+    useRestored(restored, source) {
+      if (restoredText !== null) return;
+      restoredText = { restored, source };
+      startTips();
     },
   };
 }

@@ -49,6 +49,12 @@ export interface GeminiPageApi {
   batch(text: string): Promise<'sent' | 'blocked'>;
   /** A play.google.com/log POST whose body carries `text`. */
   log(text: string): Promise<'sent' | 'blocked'>;
+  /**
+   * Keeps later replies "thinking" (streaming, Stop shown) until
+   * `finishReplies`, as a live reply that takes long.
+   */
+  holdReplies(): void;
+  finishReplies(): void;
 }
 
 export function geminiPageMain(): void {
@@ -75,6 +81,8 @@ export function geminiPageMain(): void {
   let rendered = 0;
   let syncing = false;
   let streaming = false;
+  /** Replies kept streaming (holdReplies), finished by finishReplies. */
+  let replyHold: (() => void)[] | null = null;
 
   const api: PageApi = {
     cardSaves: [],
@@ -236,6 +244,14 @@ export function geminiPageMain(): void {
       () => 'blocked' as const,
     );
   const gemini: GeminiPageApi = {
+    holdReplies: () => {
+      replyHold = [];
+    },
+    finishReplies: () => {
+      const waiting = replyHold ?? [];
+      replyHold = null;
+      for (const finish of waiting) finish();
+    },
     streamSend: (prompt) => outcome(streamSend(prompt, true)),
     traffic: (kind) =>
       outcome(
@@ -533,13 +549,15 @@ export function geminiPageMain(): void {
     thread.append(node);
     showStop(true);
     // Written while "streaming", then marked finished.
-    setTimeout(() => {
+    const finish = (): void => {
       if (slot) slot.textContent = message.text;
       setTimeout(() => {
         section?.setAttribute('data-turn-status', 'settled');
         showStop(false);
       }, 300);
-    }, 100);
+    };
+    if (replyHold !== null) replyHold.push(finish);
+    else setTimeout(finish, 100);
   };
 
   const sync = async (): Promise<void> => {
