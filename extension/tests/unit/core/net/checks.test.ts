@@ -242,6 +242,28 @@ describe('tier 2: known real values anywhere', () => {
 });
 
 describe('decideRequest', () => {
+  it('checks the custom terms on requests the full check does not read (F6)', () => {
+    const k = knowledge();
+    const term = knowledge([{ type: 'CUSTOM', value: 'Project Falcon' }]);
+    const withTerms: NetKnowledge = {
+      ...k,
+      terms: {
+        rollingByLength: term.rollingByLength,
+        formHashes: term.formHashes,
+      },
+    };
+    const texts = { all: ['status of project-falcon'], user: null };
+    expect(decideRequest(texts, withTerms)).toEqual({
+      block: true,
+      tier: 2,
+      forms: [...term.formHashes],
+    });
+    expect(
+      decideRequest(texts, withTerms, true, false, undefined, false),
+    ).toEqual({ block: false });
+    expect(decideRequest(texts, k)).toEqual({ block: false });
+  });
+
   it('checks the draft values on background writes only (P8.4)', () => {
     const k = knowledge();
     const drafted = knowledge(['dana@example.com']);

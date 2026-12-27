@@ -29,6 +29,20 @@ export type PolicyTarget =
     >
   | `NATIONAL_ID:${NationalIdSubtype}`;
 
+/**
+ * A work profile (FB-1.3): its own per-type policies; its custom terms,
+ * value lists and own stand-ins are the rules saved with its id.
+ */
+export interface WorkProfile {
+  /** Lower-case letters, digits and hyphens; never 'personal'. */
+  id: string;
+  name: string;
+  typePolicies: Partial<Record<PolicyTarget, TypePolicyMode>>;
+}
+
+/** The default profile's id. */
+export const PERSONAL = 'personal';
+
 /** When the name model loads: first composer focus, or when a chat opens. */
 export type StartupBehaviour = 'on-focus' | 'on-open';
 
@@ -41,8 +55,15 @@ export interface Settings {
   /** Epoch ms until which a site is paused (popup "pause for N minutes"). */
   sitePausedUntil: Partial<Record<SiteId, number>>;
   mode: Mode;
-  /** Per-type policy; a type without an entry masks everything. */
+  /**
+   * Per-type policy of the Personal profile (the default); a type without
+   * an entry masks everything.
+   */
   typePolicies: Partial<Record<PolicyTarget, TypePolicyMode>>;
+  /** Work profiles (FB-1.3) besides Personal, each with its own policies. */
+  profiles: WorkProfile[];
+  /** The profile each site uses; absent: Personal. */
+  siteProfiles: Partial<Record<SiteId, string>>;
   /** Set at onboarding; decide stand-in formats and which regions are tried first. */
   homeRegions: readonly CountryCode[];
   /** The region a phone number without +country is read in first; null: the home regions. */
@@ -89,6 +110,8 @@ export const DEFAULT_SETTINGS = {
   // off by default (owner, P9.2).
   mode: 'auto',
   typePolicies: {},
+  profiles: [],
+  siteProfiles: {},
   homeRegions: [],
   phoneRegion: null,
   idPacks: {

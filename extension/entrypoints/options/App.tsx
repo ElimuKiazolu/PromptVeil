@@ -14,6 +14,7 @@ import type { EntitySubtype, EntityType } from '@/src/shared/entities.ts';
 import { createMessenger, PROTOCOL } from '@/src/shared/messaging.ts';
 import {
   DEFAULT_SETTINGS,
+  PERSONAL,
   type Mode,
   type PolicyTarget,
   type Settings,
@@ -23,6 +24,8 @@ import {
 import { POLICY_TARGETS, SITE_IDS } from '@/src/shared/settings-store.ts';
 import { Button, Notice, Switch } from '@/src/ui/pages/controls.tsx';
 import { useSettings } from '@/src/ui/pages/use-settings.ts';
+import { profileNames } from '@/src/ui/pages/profile-choice.tsx';
+import { Backup, PrivacyLog, Profiles, StandIns, Terms } from './sections.tsx';
 
 const messenger = createMessenger(PROTOCOL, browser.runtime);
 const regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
@@ -34,12 +37,25 @@ const SITE_NAMES: Readonly<Record<SiteId, string>> = {
 };
 const PACK_COUNTRIES = Object.keys(DEFAULT_SETTINGS.idPacks) as CountryCode[];
 
-type Section = 'general' | 'types' | 'regions' | 'sites' | 'privacy';
+type Section =
+  | 'general'
+  | 'profiles'
+  | 'types'
+  | 'terms'
+  | 'standins'
+  | 'regions'
+  | 'sites'
+  | 'log'
+  | 'privacy';
 const SECTIONS: readonly { id: Section; name: string }[] = [
   { id: 'general', name: 'General' },
+  { id: 'profiles', name: 'Profiles' },
   { id: 'types', name: 'Data types' },
+  { id: 'terms', name: 'Custom terms' },
+  { id: 'standins', name: 'Your stand-ins' },
   { id: 'regions', name: 'Your regions' },
   { id: 'sites', name: 'Sites' },
+  { id: 'log', name: 'Privacy log' },
   { id: 'privacy', name: 'Privacy & data' },
 ];
 
@@ -237,6 +253,8 @@ export default function App() {
   const [usage, setUsage] = useState<number | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleted, setDeleted] = useState(false);
+  /** The profile whose data types the Data types section edits. */
+  const [typesProfile, setTypesProfile] = useState<string>(PERSONAL);
 
   const loadRules = useCallback(async () => {
     const result = await messenger.send('policy.list', {});
@@ -284,9 +302,28 @@ export default function App() {
     );
   }
 
+  const editedProfile =
+    settings.profiles.find((profile) => profile.id === typesProfile) ?? null;
+  const editedPolicies = editedProfile?.typePolicies ?? settings.typePolicies;
+  const setTypePolicy = (target: PolicyTarget, mode: TypePolicyMode): void => {
+    if (editedProfile === null) {
+      apply({ typePolicies: { ...settings.typePolicies, [target]: mode } });
+      return;
+    }
+    apply({
+      profiles: settings.profiles.map((profile) =>
+        profile.id === editedProfile.id
+          ? {
+              ...profile,
+              typePolicies: { ...profile.typePolicies, [target]: mode },
+            }
+          : profile,
+      ),
+    });
+  };
   const addRule = async (target: PolicyTarget, value: string) => {
     const { type, subtype } = targetParts(target);
-    const mode = settings.typePolicies[target] ?? 'all';
+    const mode = editedPolicies[target] ?? 'all';
     const result = await messenger.send('policy.save', {
       list: mode === 'only' ? 'always_mask' : 'never_mask',
       type,
@@ -295,6 +332,8 @@ export default function App() {
       normalised: normaliseReal(type, subtype, null, value),
       scope: 'everywhere',
       standIn: null,
+      match: 'word',
+      profile: editedProfile?.id ?? PERSONAL,
     });
     if (!result.ok || result.value.status !== 'ok') {
       setError('That value could not be saved.');
@@ -407,19 +446,27 @@ export default function App() {
                 For each kind of value: mask all of them, only the values you
                 list, all except the values you list, or none.
               </p>
+              <Select<string>
+                label="Profile"
+                value={typesProfile}
+                options={profileNames(settings).map((p) => ({
+                  value: p.id,
+                  label: p.name,
+                }))}
+                onChange={setTypesProfile}
+              />
               {POLICY_TARGETS.map((target) => (
                 <TypePolicy
                   key={target}
                   target={target}
-                  mode={settings.typePolicies[target] ?? 'all'}
-                  rules={rules}
+                  mode={editedPolicies[target] ?? 'all'}
+                  rules={rules.filter(
+                    (rule) =>
+                      rule.profile === null ||
+                      rule.profile === (editedProfile?.id ?? PERSONAL),
+                  )}
                   onMode={(mode) => {
-                    apply({
-                      typePolicies: {
-                        ...settings.typePolicies,
-                        [target]: mode,
-                      },
-                    });
+                    setTypePolicy(target, mode);
                   }}
                   onAdd={(value) => addRule(target, value)}
                   onRemove={removeRule}
@@ -475,64 +522,89 @@ export default function App() {
               ))}
             </Panel>
           ) : null}
-          {section === 'privacy' ? (
-            <Panel title="Privacy & data">
-              <Select<string>
-                label="Delete conversation data after"
-                value={settings.retentionDays.toString()}
-                options={[
-                  { value: '7', label: '7 days' },
-                  { value: '30', label: '30 days' },
-                  { value: '90', label: '90 days' },
-                  { value: '365', label: '1 year' },
-                  { value: '0', label: 'Never' },
-                ]}
-                onChange={(value) => {
-                  apply({ retentionDays: Number(value) });
-                }}
-              />
-              <p className="py-2 text-sm">
-                Stored on this device:{' '}
-                {usage === null
-                  ? 'unknown'
-                  : `${(usage / 1_048_576).toFixed(1)} MB`}{' '}
-                (encrypted values, settings and the bundled files' cache).
-              </p>
-              <div className="py-2">
-                <Button
-                  danger
-                  onClick={() => {
-                    if (!confirmDelete) {
-                      setConfirmDelete(true);
-                      return;
-                    }
-                    void messenger
-                      .send('admin.deleteAll', {})
-                      .then((result) => {
-                        setConfirmDelete(false);
-                        if (result.ok && result.value.status === 'ok') {
-                          setDeleted(true);
-                          void loadRules();
-                        } else {
-                          setError(
-                            'Not everything could be deleted. Try again.',
-                          );
-                        }
-                      });
-                  }}
-                >
-                  {confirmDelete
-                    ? 'Click again to delete all data'
-                    : 'Delete all data'}
-                </Button>
-                {deleted ? (
-                  <Notice tone="note">
-                    Everything was deleted. Refresh open chat tabs: values on
-                    screen stay until then.
-                  </Notice>
-                ) : null}
-              </div>
+          {section === 'profiles' ? (
+            <Panel title="Profiles">
+              <Profiles settings={settings} apply={apply} />
             </Panel>
+          ) : null}
+          {section === 'terms' ? (
+            <Panel title="Custom terms">
+              <Terms settings={settings} rules={rules} reload={loadRules} />
+            </Panel>
+          ) : null}
+          {section === 'standins' ? (
+            <Panel title="Your stand-ins">
+              <StandIns settings={settings} rules={rules} reload={loadRules} />
+            </Panel>
+          ) : null}
+          {section === 'log' ? (
+            <Panel title="Privacy log">
+              <PrivacyLog />
+            </Panel>
+          ) : null}
+          {section === 'privacy' ? (
+            <>
+              <Panel title="Backup">
+                <Backup rules={rules} reload={loadRules} />
+              </Panel>
+              <Panel title="Privacy & data">
+                <Select<string>
+                  label="Delete conversation data after"
+                  value={settings.retentionDays.toString()}
+                  options={[
+                    { value: '7', label: '7 days' },
+                    { value: '30', label: '30 days' },
+                    { value: '90', label: '90 days' },
+                    { value: '365', label: '1 year' },
+                    { value: '0', label: 'Never' },
+                  ]}
+                  onChange={(value) => {
+                    apply({ retentionDays: Number(value) });
+                  }}
+                />
+                <p className="py-2 text-sm">
+                  Stored on this device:{' '}
+                  {usage === null
+                    ? 'unknown'
+                    : `${(usage / 1_048_576).toFixed(1)} MB`}{' '}
+                  (encrypted values, settings and the bundled files' cache).
+                </p>
+                <div className="py-2">
+                  <Button
+                    danger
+                    onClick={() => {
+                      if (!confirmDelete) {
+                        setConfirmDelete(true);
+                        return;
+                      }
+                      void messenger
+                        .send('admin.deleteAll', {})
+                        .then((result) => {
+                          setConfirmDelete(false);
+                          if (result.ok && result.value.status === 'ok') {
+                            setDeleted(true);
+                            void loadRules();
+                          } else {
+                            setError(
+                              'Not everything could be deleted. Try again.',
+                            );
+                          }
+                        });
+                    }}
+                  >
+                    {confirmDelete
+                      ? 'Click again to delete all data'
+                      : 'Delete all data'}
+                  </Button>
+                  {deleted ? (
+                    <Notice tone="note">
+                      Everything was deleted. Refresh open chat tabs: values on
+                      screen stay until then.
+                    </Notice>
+                  ) : null}
+                </div>
+              </Panel>
+            </>
           ) : null}
         </main>
       </div>

@@ -17,6 +17,7 @@ import type {
   ReviewRequest,
 } from '@/src/core/review/types.ts';
 import type { StandInCheck } from '@/src/core/surrogate/own.ts';
+import type { RiskClue, RiskResult } from '@/src/core/risk/score.ts';
 import type { PolicySaveRequest } from '@/src/shared/policy-protocol.ts';
 import type { SiteId } from '@/src/shared/settings.ts';
 import type { UiHost } from '../layer/host.ts';
@@ -59,6 +60,26 @@ const REASONS: Readonly<Record<ReviewReason, string>> = {
   'your-list': 'On your always-mask list',
 };
 
+const CLUE_WORDS: Readonly<Record<RiskClue, string>> = {
+  AGE: 'an exact age',
+  TOWN: 'a town',
+  EMPLOYER: 'an employer or school',
+  JOB: 'a job',
+  DATE: 'a specific date',
+  GENDER: 'gender',
+  CONDITION: 'a health condition or distinctive role',
+  FAMILY: 'family members',
+  DIRECT: 'details sent as written',
+  COMBINATION: 'several identifiers together',
+};
+
+/** "an exact age, a town and a job". */
+export function riskWords(clues: readonly RiskClue[]): string {
+  const words = clues.map((clue) => CLUE_WORDS[clue]);
+  if (words.length <= 1) return words.join('');
+  return `${words.slice(0, -1).join(', ')} and ${words.at(-1) ?? ''}`;
+}
+
 export function reviewCss(): string {
   return `
 .panel {
@@ -80,6 +101,11 @@ export function reviewCss(): string {
 }
 .head { display: flex; align-items: baseline; gap: 8px; padding: 12px 14px 6px; }
 .head h2 { margin: 0; font-size: 16px; font-weight: 500; }
+.risk { margin-left: auto; padding: 1px 8px; border-radius: 6px; font-size: 13px; font-weight: 500; border: 1px solid currentColor; }
+.risk[hidden], .risk-note[hidden] { display: none; }
+.risk[data-level='medium'] { color: var(--pv-warning); }
+.risk[data-level='high'] { color: var(--pv-error); }
+.risk-note { margin: 0 14px 8px; font-size: 13px; color: var(--pv-error); }
 .sub { margin: 0 14px 8px; font-size: 13px; color: var(--pv-muted); }
 .rows { overflow: auto; padding: 0 14px; flex: 1 1 auto; }
 .group { margin: 10px 0 4px; font-size: 13px; font-weight: 500; color: var(--pv-muted); }
@@ -204,7 +230,14 @@ export function openReviewPanel(
         : count === 1
           ? 'PromptVeil found 1 item'
           : `PromptVeil found ${count.toString()} items`;
-    head.append(title);
+    const riskChip = doc.createElement('span');
+    riskChip.className = 'risk';
+    head.append(title, riskChip);
+    const riskNote = doc.createElement('p');
+    riskNote.className = 'risk-note';
+    riskNote.setAttribute('role', 'alert');
+    /** The second click a High risk needs before sending (U10). */
+    let riskConfirmed = false;
     const sub = doc.createElement('p');
     sub.className = 'sub';
     sub.id = 'pv-review-sub';
@@ -243,7 +276,7 @@ export function openReviewPanel(
     send.textContent = 'Send protected';
     foot.append(blocker, cancel, send);
 
-    panel.append(head, sub, rows, previewToggle, preview, foot);
+    panel.append(head, sub, riskNote, rows, previewToggle, preview, foot);
     container.append(panel);
 
     const renderPreview = (): void => {
@@ -258,10 +291,32 @@ export function openReviewPanel(
       );
     };
 
+    const currentRisk = (): RiskResult | null =>
+      request.riskOf?.(answerOf(model)) ?? request.risk ?? null;
+    const renderRisk = (): void => {
+      const risk = currentRisk();
+      const level = risk?.level ?? 'low';
+      riskChip.hidden = level === 'low';
+      riskChip.setAttribute('data-level', level);
+      riskChip.textContent = level === 'high' ? 'Risk: high' : 'Risk: medium';
+      riskNote.hidden = level !== 'high';
+      riskNote.textContent =
+        risk === null || level !== 'high'
+          ? ''
+          : `Together these details could identify you: ${riskWords(risk.clues)}.`;
+      if (level !== 'high') riskConfirmed = false;
+      send.textContent =
+        level !== 'high'
+          ? 'Send protected'
+          : riskConfirmed
+            ? 'Click again to send anyway'
+            : 'Send anyway';
+    };
     const renderFoot = (): void => {
       const reason = sendBlocker(model);
       blocker.textContent = reason ?? '';
       send.setAttribute('aria-disabled', reason === null ? 'false' : 'true');
+      renderRisk();
     };
 
     const message = (
@@ -531,6 +586,12 @@ export function openReviewPanel(
         send.getAttribute('aria-busy') === 'true'
       ) {
         renderFoot();
+        return;
+      }
+      if (currentRisk()?.level === 'high' && !riskConfirmed) {
+        // High risk: one more click (U10).
+        riskConfirmed = true;
+        renderRisk();
         return;
       }
       send.setAttribute('aria-busy', 'true');

@@ -19,15 +19,21 @@ import type {
   StartupBehaviour,
 } from '@/src/shared/settings.ts';
 import {
+  activeProfile,
   isPaused,
   parseSettings,
   pauseEnds,
+  profilePolicies,
   SETTING_KEYS,
 } from '@/src/shared/settings-store.ts';
 
 export interface PipelineSettings {
   /** Every setting, as the store reads them. */
   readonly all: Settings;
+  /** The work profile this site uses (FB-1.3), Personal by default. */
+  readonly profile: { readonly id: string; readonly name: string };
+  /** That profile's per-type policies (what the pipeline and net follow). */
+  readonly policies: Settings['typePolicies'];
   /** Types detected and masked: a policy other than off, with a generator. */
   readonly entityTypes: ReadonlySet<EntityType>;
   readonly idPacks: Readonly<Partial<Record<CountryCode, boolean>>>;
@@ -93,10 +99,13 @@ const KEYS = SETTING_KEYS;
 /** The content script's settings from stored values (any version). */
 export function parsePipelineSettings(
   stored: Readonly<Record<string, unknown>>,
+  site: SiteId = 'chatgpt',
 ): PipelineSettings {
   const all = parseSettings(stored);
+  const profile = activeProfile(all, site);
+  const policies = profilePolicies(all, profile.id);
   const off = (target: string): boolean =>
-    (all.typePolicies as Readonly<Record<string, string>>)[target] === 'off';
+    (policies as Readonly<Record<string, string>>)[target] === 'off';
   const entityTypes = new Set(
     [...MASKABLE_TYPES].filter((type) =>
       type === 'NATIONAL_ID'
@@ -106,6 +115,8 @@ export function parsePipelineSettings(
   );
   return {
     all,
+    profile,
+    policies,
     entityTypes,
     idPacks: all.idPacks,
     homeRegions:
@@ -141,6 +152,8 @@ export interface SettingsWatcher {
 export function watchSettings(
   area: SettingsStorageLike,
   changes: SettingsChangesLike,
+  /** The site whose profile applies. */
+  site: SiteId = 'chatgpt',
 ): SettingsWatcher {
   let stored: Record<string, unknown> = {};
   let isLoaded = false;
@@ -161,7 +174,7 @@ export function watchSettings(
       for (const [key, value] of early.splice(0)) apply(key, value);
       isLoaded = true;
       devlog('settings.loaded');
-      return parsePipelineSettings(stored);
+      return parsePipelineSettings(stored, site);
     },
     (error: unknown) => {
       isLoaded = true;
@@ -181,7 +194,7 @@ export function watchSettings(
       else early.push([key, change.newValue]);
     }
     if (!relevant || !isLoaded) return;
-    const settings = parsePipelineSettings(stored);
+    const settings = parsePipelineSettings(stored, site);
     for (const listener of listeners) listener(settings);
   };
   changes.addListener(onChange);

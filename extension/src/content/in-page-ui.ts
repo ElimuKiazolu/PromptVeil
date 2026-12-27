@@ -31,7 +31,9 @@ import {
 import type { Interceptor, SendStatus } from './interceptor.ts';
 import type { MaskedEntry } from '@/src/core/pipeline.ts';
 import { createSummary } from '@/src/ui/mark/summary.ts';
+import { createOffer } from '@/src/ui/mark/offer.ts';
 import type { RestoredText } from './restorer.ts';
+import type { RiskLevel } from '@/src/core/risk/score.ts';
 import { startRestoredTips } from './restored-tips.ts';
 import { startRealValuesView } from './real-values.ts';
 import type { StandInSource } from '@/src/core/restore/index.ts';
@@ -52,6 +54,8 @@ export interface InPageUiOptions {
   readonly urlOf: (path: string) => string;
   /** Tooltips on restored values switched on (settings). */
   readonly tooltips: () => boolean;
+  /** The site's active work profile's name (shown in the mark). */
+  readonly profileName: () => string;
 }
 
 export interface InPageUi {
@@ -59,8 +63,8 @@ export interface InPageUi {
   review(request: ReviewRequest): Promise<ReviewAnswer | null>;
   /** The interceptor's send status. */
   status(status: SendStatus): void;
-  /** How many values the pipeline masked in the send now finishing. */
-  masked(count: number): void;
+  /** How many values the pipeline masked in the send now finishing, and its risk. */
+  masked(count: number, risk?: RiskLevel): void;
   /** The site is paused (settings) or not. */
   paused(paused: boolean): void;
   /** The instance stopped: nothing is protected in this tab any more. */
@@ -73,6 +77,8 @@ export interface InPageUi {
   lastSend(entries: readonly MaskedEntry[]): void;
   /** The net stopped a request on this page. */
   requestBlocked(): void;
+  /** After "Mask selected text": offers "Always mask this". */
+  offerAlways(standIn: string, always: () => Promise<void>): void;
   /** What the popup shows of this tab (types and stand-ins only). */
   state(): {
     lastSend: readonly MaskedEntry[] | null;
@@ -114,9 +120,11 @@ export function startInPageUi(options: InPageUiOptions): InPageUi {
   let isPaused = false;
   let isStopped = false;
   let lastMasked = 0;
+  let lastRisk: 'medium' | 'high' | undefined;
   let blockedTimer: ReturnType<typeof setTimeout> | null = null;
 
   const summary = createSummary(host);
+  const offer = createOffer(host);
   /** The last send's values (null before any); stand-ins and types only. */
   let lastEntries: readonly MaskedEntry[] | null = null;
   let pendingEntries: readonly MaskedEntry[] = [];
@@ -215,6 +223,7 @@ export function startInPageUi(options: InPageUiOptions): InPageUi {
       anchor: () => composerAnchor(adapter),
       siteName: options.siteName,
       onActivate: openForDraft,
+      detail: () => `Profile: ${options.profileName()}`,
     });
     if (shown.kind !== 'protecting') mark.set(shown);
     // The brand typeface from the package; the system font until it loads.
@@ -304,7 +313,11 @@ export function startInPageUi(options: InPageUiOptions): InPageUi {
         case 'sent':
           lastEntries = pendingEntries;
           if (status.masked && lastMasked > 0) {
-            setMark({ kind: 'masked', count: lastMasked });
+            setMark({
+              kind: 'masked',
+              count: lastMasked,
+              ...(lastRisk === undefined ? {} : { risk: lastRisk }),
+            });
           } else rest();
           break;
         case 'cancelled':
@@ -320,8 +333,9 @@ export function startInPageUi(options: InPageUiOptions): InPageUi {
           break;
       }
     },
-    masked(count) {
+    masked(count, risk) {
       lastMasked = count;
+      lastRisk = risk === 'medium' || risk === 'high' ? risk : undefined;
     },
     paused(paused) {
       isPaused = paused;
@@ -340,6 +354,14 @@ export function startInPageUi(options: InPageUiOptions): InPageUi {
     },
     requestBlocked() {
       blockedRequests += 1;
+    },
+    offerAlways(standIn, always) {
+      const button = mark?.element() ?? null;
+      offer.show(
+        standIn,
+        button?.getBoundingClientRect() ?? new DOMRect(0, 0, 0, 0),
+        always,
+      );
     },
     state: () => ({
       lastSend: lastEntries,

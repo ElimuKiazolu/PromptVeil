@@ -138,6 +138,11 @@ export interface NetKnowledge {
    * sent yet; see NetDraft), checked on the site's background writes only.
    */
   readonly draft: FormSet;
+  /**
+   * Forms of the active profile's always-mask custom terms (F6), checked
+   * on every request like masked values, replaced when the rules change.
+   */
+  readonly terms?: FormSet;
   readonly matcher: FormMatcher | null;
 }
 
@@ -212,9 +217,11 @@ export function violatesTier2(
   ignore: ReadonlySet<string> = EMPTY,
   /** A background write: the draft values count too. */
   background = false,
+  /** The custom terms count too (requests without the full check). */
+  terms = false,
 ): boolean {
   const { matcher } = knowledge;
-  const sets = formSets(knowledge, background);
+  const sets = formSets(knowledge, background, terms);
   if (!matcher || sets.length === 0) return false;
   for (const text of texts) {
     for (const compact of compactForms(text)) {
@@ -225,9 +232,20 @@ export function violatesTier2(
 }
 
 /** The form sets a request is checked against, empty ones left out. */
-function formSets(knowledge: NetKnowledge, background: boolean): FormSet[] {
+function formSets(
+  knowledge: NetKnowledge,
+  background: boolean,
+  terms: boolean,
+): FormSet[] {
   const sets: FormSet[] = [];
   if (knowledge.formHashes.size > 0) sets.push(knowledge);
+  if (
+    terms &&
+    knowledge.terms !== undefined &&
+    knowledge.terms.formHashes.size > 0
+  ) {
+    sets.push(knowledge.terms);
+  }
   if (background && knowledge.draft.formHashes.size > 0) {
     sets.push(knowledge.draft);
   }
@@ -243,11 +261,12 @@ function tier2Forms(
   knowledge: NetKnowledge,
   ignore: ReadonlySet<string>,
   background: boolean,
+  terms: boolean,
 ): string[] {
   const { matcher } = knowledge;
   const found = new Set<string>();
   if (!matcher) return [];
-  const sets = formSets(knowledge, background);
+  const sets = formSets(knowledge, background, terms);
   for (const text of texts) {
     for (const compact of compactForms(text)) {
       if (scanCompact(compact, sets, matcher, found, ignore)) {
@@ -333,6 +352,12 @@ export function decideRequest(
    * Review panel's "send as written"), on top of the never-mask values.
    */
   released: ReadonlySet<string> = EMPTY,
+  /**
+   * The always-mask custom terms count (F6). Off for requests the full
+   * check reads, which applies the terms on word boundaries ("Falcon" is
+   * not in "Falconry"); this compact-form scan would not.
+   */
+  terms = true,
 ): NetVerdict {
   const allowed =
     released.size === 0
@@ -354,11 +379,11 @@ export function decideRequest(
         ? knowledge.messageExempt
         : new Set([...knowledge.messageExempt, ...allowed])
       : allowed;
-  if (violatesTier2(texts.all, knowledge, ignore, background)) {
+  if (violatesTier2(texts.all, knowledge, ignore, background, terms)) {
     return {
       block: true,
       tier: 2,
-      forms: tier2Forms(texts.all, knowledge, ignore, background),
+      forms: tier2Forms(texts.all, knowledge, ignore, background, terms),
     };
   }
   return ALLOW;

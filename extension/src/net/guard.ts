@@ -138,6 +138,11 @@ export function installNetGuard(
     rollingByLength: Map<number, Set<number>>;
     formHashes: Set<string>;
   } = { rollingByLength: new Map(), formHashes: new Set() };
+  /** The always-mask custom terms (F6), replaced as a whole. */
+  const terms: {
+    rollingByLength: Map<number, Set<number>>;
+    formHashes: Set<string>;
+  } = { rollingByLength: new Map(), formHashes: new Set() };
   /**
    * Development builds: the assisted live checks' audit set (the run's
    * fictional values), replaced as a whole; observed, never blocking.
@@ -166,6 +171,7 @@ export function installNetGuard(
     exempt,
     emailPolicy,
     draft,
+    terms,
     get matcher() {
       return matcher;
     },
@@ -213,6 +219,13 @@ export function installNetGuard(
       draft.formHashes.clear();
       for (const form of update.forms) {
         addForm(draft.rollingByLength, draft.formHashes, form);
+      }
+    },
+    onTerms(update) {
+      terms.rollingByLength.clear();
+      terms.formHashes.clear();
+      for (const form of update.forms) {
+        addForm(terms.rollingByLength, terms.formHashes, form);
       }
     },
     ...(import.meta.env.DEV
@@ -361,6 +374,10 @@ export function installNetGuard(
     const verdict = decideRequest(
       { all: texts.all, user: texts.write?.user ?? null },
       knowledge,
+      false,
+      false,
+      undefined,
+      // The full check has just read the title.
       false,
     );
     if (verdict.block) {
@@ -552,6 +569,7 @@ export function installNetGuard(
         category === 'message' && write !== null
           ? releasedIn(write.user)
           : undefined,
+        checked !== 'full',
       );
       if (verdict.block) {
         if (write !== null)

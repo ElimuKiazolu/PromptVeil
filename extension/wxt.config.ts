@@ -267,7 +267,14 @@ export default defineConfig({
     version: '0.6.0',
     description:
       'Masks personal data in prompts to AI chatbots with realistic stand-ins and restores it in the replies. Runs entirely on your device.',
-    permissions: ['storage', 'unlimitedStorage', 'offscreen', 'alarms'],
+    // contextMenus: "Mask with PromptVeil" on selected text (U9).
+    permissions: [
+      'storage',
+      'unlimitedStorage',
+      'offscreen',
+      'alarms',
+      'contextMenus',
+    ],
     host_permissions: [
       'https://chatgpt.com/*',
       ...(runsOnGemini(mode) ? [GEMINI_ORIGIN] : []),

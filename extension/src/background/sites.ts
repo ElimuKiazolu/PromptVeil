@@ -18,22 +18,24 @@ export const VAULT_SITE_TABS: readonly string[] = SITE_ORIGINS.map(
 
 /**
  * True for a message from one of the extension's own pages (`pages`, e.g.
- * options.html): no tab, a URL under the extension's origin. The messenger
- * already refuses senders of other extensions.
+ * options.html): its URL is under the extension's origin, in a tab of its
+ * own (the options page opened as a tab) or not (the popup, the embedded
+ * options). A content script's messages carry the site page's URL, and the
+ * messenger already refuses senders of other extensions; these pages are
+ * not web-accessible, so no site can frame them.
  */
 export function isExtensionPage(
   sender: MessageSenderLike,
   origin: string,
   pages: readonly string[],
 ): boolean {
-  if (sender.tab !== undefined || sender.url === undefined) return false;
-  let url: URL;
-  try {
-    url = new URL(sender.url);
-  } catch {
-    return false;
-  }
-  return `${url.origin}/` === origin && pages.includes(url.pathname);
+  if (sender.url === undefined) return false;
+  if (sender.tab !== undefined && sender.frameId !== 0) return false;
+  // By prefix: `origin` ends with "/", and a URL parser may not know the
+  // extension scheme's origin.
+  if (!sender.url.startsWith(origin)) return false;
+  const path = `/${sender.url.slice(origin.length).split(/[?#]/u)[0] ?? ''}`;
+  return pages.includes(path);
 }
 
 /**

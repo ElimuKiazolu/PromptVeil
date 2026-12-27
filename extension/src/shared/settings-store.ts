@@ -28,6 +28,8 @@ import {
   type StartupBehaviour,
   type TypePolicyMode,
   type PolicyTarget,
+  type WorkProfile,
+  PERSONAL,
 } from './settings.ts';
 
 export const SETTINGS_VERSION = 2;
@@ -122,6 +124,50 @@ function typePolicies(
   return out;
 }
 
+const PROFILE_ID = /^[a-z0-9-]{1,40}$/u;
+const MAX_PROFILES = 20;
+
+function profiles(value: unknown): WorkProfile[] {
+  if (!Array.isArray(value)) return [];
+  const out: WorkProfile[] = [];
+  for (const entry of value.slice(0, MAX_PROFILES)) {
+    if (!isRecord(entry)) continue;
+    const { id, name } = entry;
+    if (
+      typeof id !== 'string' ||
+      !PROFILE_ID.test(id) ||
+      id === PERSONAL ||
+      out.some((profile) => profile.id === id) ||
+      typeof name !== 'string' ||
+      name.trim() === '' ||
+      name.length > 60
+    ) {
+      continue;
+    }
+    out.push({
+      id,
+      name,
+      typePolicies: typePolicies(entry.typePolicies, undefined),
+    });
+  }
+  return out;
+}
+
+/**
+ * Each site's chosen profile id, as stored when well formed. A choice can
+ * be checked on its own (validChange), so a profile that no longer exists
+ * is kept here and falls back to Personal where it is used (activeProfile).
+ */
+function siteProfiles(value: unknown): Partial<Record<SiteId, string>> {
+  const out: Partial<Record<SiteId, string>> = {};
+  if (!isRecord(value)) return out;
+  for (const site of SITE_IDS) {
+    const id = value[site];
+    if (typeof id === 'string' && PROFILE_ID.test(id)) out[site] = id;
+  }
+  return out;
+}
+
 function idPacks(value: unknown): Partial<Record<CountryCode, boolean>> {
   if (!isRecord(value)) return { ...DEFAULT_SETTINGS.idPacks };
   const out: Partial<Record<CountryCode, boolean>> = {};
@@ -205,6 +251,8 @@ export function parseSettings(
     sitePausedUntil: sitePauses(stored.sitePausedUntil),
     mode,
     typePolicies: typePolicies(stored.typePolicies, stored.entityTypes),
+    profiles: profiles(stored.profiles),
+    siteProfiles: siteProfiles(stored.siteProfiles),
     homeRegions: regions(stored.homeRegions),
     phoneRegion:
       typeof stored.phoneRegion === 'string' &&
@@ -306,6 +354,55 @@ export async function writeSettings(
   change: Partial<Settings>,
 ): Promise<void> {
   await area.set({ ...validChange(change), [VERSION_KEY]: SETTINGS_VERSION });
+}
+
+/** The profile `site` uses: a work profile, or Personal. */
+export function activeProfile(
+  settings: Settings,
+  site: SiteId,
+): { id: string; name: string } {
+  const id = settings.siteProfiles[site];
+  const profile = settings.profiles.find((entry) => entry.id === id);
+  return profile === undefined
+    ? { id: PERSONAL, name: 'Personal' }
+    : { id: profile.id, name: profile.name };
+}
+
+/** The per-type policies of a profile (Personal: settings.typePolicies). */
+export function profilePolicies(
+  settings: Settings,
+  profile: string,
+): Partial<Record<PolicyTarget, TypePolicyMode>> {
+  if (profile === PERSONAL) return settings.typePolicies;
+  return (
+    settings.profiles.find((entry) => entry.id === profile)?.typePolicies ??
+    settings.typePolicies
+  );
+}
+
+/** How much a mode protects: all and except mask most, off nothing. */
+const STRENGTH: Readonly<Record<TypePolicyMode, number>> = {
+  all: 2,
+  except: 2,
+  only: 1,
+  off: 0,
+};
+
+/**
+ * The types a switch from profile `from` to profile `to` protects less
+ * (a weaker mode); empty when it protects as much or more. Value lists
+ * are compared by the caller.
+ */
+export function weakerTypes(
+  settings: Settings,
+  from: string,
+  to: string,
+): PolicyTarget[] {
+  const a = profilePolicies(settings, from);
+  const b = profilePolicies(settings, to);
+  return POLICY_TARGETS.filter(
+    (target) => STRENGTH[b[target] ?? 'all'] < STRENGTH[a[target] ?? 'all'],
+  );
 }
 
 /** True when the user paused or switched off PromptVeil for `site`. */

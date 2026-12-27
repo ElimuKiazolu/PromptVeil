@@ -22,6 +22,7 @@ import {
   isPolicyScope,
   type NewValuePolicy,
   type PolicyList,
+  type PolicyMatch,
   type PolicyScope,
   type ValuePolicy,
 } from '../policy/types.ts';
@@ -44,8 +45,8 @@ export interface CustomTermRecord {
   termHash: string;
   type: EntityType;
   subtype: EntitySubtype | null;
-  /** 05 §2.5; whole words, as every rule matches today. */
-  matchMode: 'word';
+  /** 05 §2.5: whole words, case ignored ('word') or exact ('case'). */
+  matchMode: PolicyMatch;
   scope: PolicyScope;
   profile: string | null;
   standInEnc: EncryptedValue | null;
@@ -71,7 +72,7 @@ export function isCustomTermRecord(value: unknown): value is CustomTermRecord {
     typeof record.termHash === 'string' &&
     isEntityType(record.type) &&
     (record.subtype === null || isEntitySubtype(record.subtype)) &&
-    record.matchMode === 'word' &&
+    (record.matchMode === 'word' || record.matchMode === 'case') &&
     isPolicyScope(record.scope) &&
     (record.profile === null || typeof record.profile === 'string') &&
     (record.standInEnc === null || isEncrypted(record.standInEnc)) &&
@@ -167,6 +168,7 @@ export async function listPolicies(
         scope: record.scope,
         profile: record.profile,
         standIn,
+        match: record.matchMode,
         createdAt: record.createdAt,
       });
     } catch (error) {
@@ -214,7 +216,7 @@ export async function savePolicy(
     termHash: hash,
     type: input.type,
     subtype: input.subtype,
-    matchMode: 'word',
+    matchMode: input.match,
     scope: input.scope,
     profile: input.profile,
     standInEnc,

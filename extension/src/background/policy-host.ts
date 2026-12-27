@@ -76,7 +76,11 @@ export function registerPolicyHandlers({
         return FORBIDDEN;
       }
       try {
-        const id = await vault.savePolicy({ ...request, profile: null });
+        const id = await vault.savePolicy({
+          ...request,
+          match: request.match ?? 'word',
+          profile: request.profile ?? null,
+        });
         devlog('policy.saved');
         changed(sender.tab?.id);
         return { status: 'ok', id };

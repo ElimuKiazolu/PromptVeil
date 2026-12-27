@@ -163,6 +163,12 @@ export interface NetBridge {
    */
   setDraft(forms: readonly string[]): void;
   /**
+   * The net forms of the always-mask custom terms in force (F6), replacing
+   * the previous set: every request carrying one is stopped, whether or
+   * not it was masked before.
+   */
+  setTerms(forms: readonly string[]): void;
+  /**
    * True when a keyed form hash belongs to a value of the conversation shown
    * now (the last mappings synced), false for one masked in another chat of
    * this page.
@@ -411,6 +417,21 @@ export function startNetBridge(doc: Document = document): NetBridge {
         ]),
       );
       sendDraft();
+    },
+    setTerms(forms) {
+      if (!ready) return;
+      const terms: NetDraft = {
+        forms: [...new Set(forms)].map((form) => ({
+          length: form.length,
+          roll: rolling.of(form),
+          hash: hash(form),
+        })),
+      };
+      doc.dispatchEvent(
+        new CustomEvent(netChannelEvent(key, 'terms'), {
+          detail: JSON.stringify(terms),
+        }),
+      );
     },
     isCurrentForm: (formHash) => currentHashes.has(formHash),
     setAudit(forms) {

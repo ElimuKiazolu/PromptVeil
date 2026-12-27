@@ -31,6 +31,8 @@ export type NetChannelMessage =
   | 'ready'
   | 'add'
   | 'draft'
+  /** The active profile's always-mask custom terms (replaces the set). */
+  | 'terms'
   | 'report'
   | 'verify'
   | 'verdict'

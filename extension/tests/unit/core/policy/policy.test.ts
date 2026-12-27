@@ -19,6 +19,7 @@ function rule(fields: Partial<ValuePolicy>): ValuePolicy {
     scope: 'everywhere',
     profile: null,
     standIn: null,
+    match: 'word',
     createdAt: 1,
     ...fields,
   };
@@ -76,6 +77,66 @@ describe('PolicyIndex', () => {
     const index = new PolicyIndex([rule({ type: 'ORG' })], 'chatgpt');
     expect(index.find('PERSON', 'priya venkataraman')).toBeUndefined();
     expect(index.find('ORG', 'priya venkataraman')?.type).toBe('ORG');
+  });
+});
+
+describe('PolicyIndex with work profiles (FB-1.3)', () => {
+  it('applies rules of every profile and of the active one only', () => {
+    const rules = [
+      rule({ id: 'all', normalised: 'a' }),
+      rule({ id: 'work', normalised: 'b', profile: 'work-acme' }),
+      rule({ id: 'personal', normalised: 'c', profile: 'personal' }),
+    ];
+    const work = new PolicyIndex(rules, 'chatgpt', 'work-acme');
+    expect(
+      work
+        .all()
+        .map((r) => r.id)
+        .sort(),
+    ).toEqual(['all', 'work']);
+    const personal = new PolicyIndex(rules, 'chatgpt', 'personal');
+    expect(
+      personal
+        .all()
+        .map((r) => r.id)
+        .sort(),
+    ).toEqual(['all', 'personal']);
+  });
+
+  it("takes the profile's own rule over a rule of every profile", () => {
+    const index = new PolicyIndex(
+      [
+        rule({ id: 'everyone', list: 'never_mask', scope: 'chatgpt' }),
+        rule({ id: 'work', list: 'always_mask', profile: 'work-acme' }),
+      ],
+      'chatgpt',
+      'work-acme',
+    );
+    expect(index.find('PERSON', 'priya venkataraman')?.id).toBe('work');
+  });
+
+  it('lists custom terms: type CUSTOM or exact case', () => {
+    const index = new PolicyIndex(
+      [
+        rule({ id: 't1', type: 'CUSTOM', normalised: 'falcon' }),
+        rule({ id: 't2', match: 'case', normalised: 'atlas' }),
+        rule({ id: 'v1', normalised: 'other' }),
+        rule({
+          id: 'n1',
+          type: 'CUSTOM',
+          normalised: 'acme',
+          list: 'never_mask',
+        }),
+      ],
+      'chatgpt',
+    );
+    expect(
+      index
+        .terms('always_mask')
+        .map((r) => r.id)
+        .sort(),
+    ).toEqual(['t1', 't2']);
+    expect(index.terms('never_mask').map((r) => r.id)).toEqual(['n1']);
   });
 });
 

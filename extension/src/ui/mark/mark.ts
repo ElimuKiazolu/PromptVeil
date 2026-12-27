@@ -19,7 +19,12 @@ export type BlockCause = 'busy' | 'changed' | 'handoff' | 'rules' | 'check';
 export type MarkState =
   | { readonly kind: 'protecting' }
   | { readonly kind: 'checking' }
-  | { readonly kind: 'masked'; readonly count: number }
+  | {
+      readonly kind: 'masked';
+      readonly count: number;
+      /** The sent message's risk (TR-K2), Medium or High only. */
+      readonly risk?: 'medium' | 'high';
+    }
   | { readonly kind: 'blocked'; readonly cause?: BlockCause }
   | { readonly kind: 'paused' }
   | { readonly kind: 'error' };
@@ -33,6 +38,8 @@ export interface StatusMarkOptions {
   readonly onActivate: () => void;
   /** Site name for the texts ("ChatGPT"). */
   readonly siteName: string;
+  /** Added to the tooltip, e.g. the active work profile. */
+  readonly detail?: () => string | null;
 }
 
 export interface StatusMark {
@@ -58,10 +65,15 @@ export function markText(state: MarkState, siteName: string): string {
       return 'PromptVeil is on for this chat';
     case 'checking':
       return 'PromptVeil is checking your message';
-    case 'masked':
-      return state.count === 1
-        ? 'PromptVeil protected 1 item in your last message'
-        : `PromptVeil protected ${state.count.toString()} items in your last message`;
+    case 'masked': {
+      const base =
+        state.count === 1
+          ? 'PromptVeil protected 1 item in your last message'
+          : `PromptVeil protected ${state.count.toString()} items in your last message`;
+      return state.risk === undefined
+        ? base
+        : `${base}. Re-identification risk: ${state.risk}`;
+    }
     case 'blocked':
       switch (state.cause) {
         case 'busy':
@@ -218,10 +230,14 @@ export function createStatusMark(options: StatusMarkOptions): StatusMark {
   let maskedTimer: ReturnType<typeof setTimeout> | null = null;
 
   const render = (): void => {
+    const detail = options.detail?.() ?? null;
     const text = markText(current, options.siteName);
     button.setAttribute('data-state', current.kind);
     button.setAttribute('aria-label', `PromptVeil: ${text}`);
-    tip.textContent = text;
+    // The active work profile: in the tooltip and as the description.
+    if (detail === null) button.removeAttribute('aria-description');
+    else button.setAttribute('aria-description', detail);
+    tip.textContent = detail === null ? text : `${text} · ${detail}`;
     badge.hidden = current.kind !== 'masked';
     badge.textContent =
       current.kind === 'masked' ? Math.min(current.count, 99).toString() : '';

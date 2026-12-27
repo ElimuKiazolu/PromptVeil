@@ -84,13 +84,19 @@ export function isLetThrough(
  * capitals, the finder's guard for values of the chat shown).
  */
 export function alwaysValues(index: PolicyIndex): CarriedValue[] {
-  return index.always().map((policy: ValuePolicy) => ({
-    type: policy.type,
-    subtype: policy.subtype,
-    country: null,
-    real: policy.value,
-    here: true,
-  }));
+  return (
+    index
+      .always()
+      // Custom terms have their own matcher (terms.ts).
+      .filter((policy) => policy.type !== 'CUSTOM' && policy.match !== 'case')
+      .map((policy: ValuePolicy) => ({
+        type: policy.type,
+        subtype: policy.subtype,
+        country: null,
+        real: policy.value,
+        here: true,
+      }))
+  );
 }
 
 /** True when the detection is a value of the user's always-mask list. */

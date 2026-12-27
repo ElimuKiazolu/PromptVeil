@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '@/src/shared/settings.ts';
 import {
+  activeProfile,
   isPaused,
+  profilePolicies,
+  weakerTypes,
   migrateSettings,
   migration,
   parseSettings,
@@ -128,5 +131,50 @@ describe('the settings store', () => {
     });
     expect(policyModeOf(settings, 'NATIONAL_ID', 'UK_NINO')).toBe('off');
     expect(policyModeOf(settings, 'NATIONAL_ID', 'US_SSN')).toBe('all');
+  });
+});
+
+describe('work profiles (FB-1.3)', () => {
+  const work = {
+    id: 'work-acme',
+    name: 'Work: Acme',
+    typePolicies: { EMAIL: 'off', PHONE: 'only' },
+  } as const;
+
+  it('reads profiles and per-site choices, dropping unknown ones', () => {
+    const settings = parseSettings({
+      profiles: [work, { id: 'Bad Id', name: 'x', typePolicies: {} }],
+      siteProfiles: { chatgpt: 'work-acme', claude: 'missing' },
+    });
+    expect(settings.profiles.map((p) => p.id)).toEqual(['work-acme']);
+    expect(activeProfile(settings, 'chatgpt')).toEqual({
+      id: 'work-acme',
+      name: 'Work: Acme',
+    });
+    expect(activeProfile(settings, 'claude')).toEqual({
+      id: 'personal',
+      name: 'Personal',
+    });
+  });
+
+  it("gives each profile its own type policies (Personal's are typePolicies)", () => {
+    const settings = parseSettings({
+      profiles: [work],
+      typePolicies: { CARD: 'off' },
+    });
+    expect(profilePolicies(settings, 'personal')).toEqual({ CARD: 'off' });
+    expect(profilePolicies(settings, 'work-acme')).toEqual({
+      EMAIL: 'off',
+      PHONE: 'only',
+    });
+  });
+
+  it('names the types a switch would protect less', () => {
+    const settings = parseSettings({ profiles: [work] });
+    expect(weakerTypes(settings, 'personal', 'work-acme').sort()).toEqual([
+      'EMAIL',
+      'PHONE',
+    ]);
+    expect(weakerTypes(settings, 'work-acme', 'personal')).toEqual([]);
   });
 });

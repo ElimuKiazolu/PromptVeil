@@ -38,6 +38,10 @@ export interface PolicySaveRequest {
   scope: PolicyScope;
   /** always_mask only. */
   standIn: string | null;
+  /** Custom terms: case ignored (default) or exact. */
+  match?: 'word' | 'case';
+  /** The work profile (FB-1.3); absent or null: every profile. */
+  profile?: string | null;
 }
 
 export type PolicyListResponse =
@@ -89,6 +93,7 @@ function isPolicy(value: unknown): value is ValuePolicy {
     isPolicyScope(value.scope) &&
     (value.profile === null || isText(value.profile)) &&
     (value.standIn === null || isText(value.standIn)) &&
+    (value.match === 'word' || value.match === 'case') &&
     typeof value.createdAt === 'number'
   );
 }
@@ -103,6 +108,13 @@ function isSaveRequest(value: unknown): value is PolicySaveRequest {
     typeof value.normalised === 'string' &&
     value.normalised.length <= MAX_VALUE_LENGTH &&
     isPolicyScope(value.scope) &&
+    (value.match === undefined ||
+      value.match === 'word' ||
+      value.match === 'case') &&
+    (value.profile === undefined ||
+      value.profile === null ||
+      (typeof value.profile === 'string' &&
+        /^[a-z0-9-]{1,40}$/u.test(value.profile))) &&
     (value.standIn === null ||
       (value.list === 'always_mask' && isText(value.standIn)))
   );

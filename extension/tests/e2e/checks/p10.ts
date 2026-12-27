@@ -25,7 +25,7 @@ const SITES: readonly { name: string; profile: SiteProfile }[] = [
   { name: 'Gemini', profile: GEMINI },
 ];
 
-async function eachSite(
+export async function eachSite(
   h: Harness,
   body: (tab: Tab, site: string) => Promise<void>,
 ): Promise<string> {
@@ -45,7 +45,7 @@ async function eachSite(
   return SITES.map((site) => site.name).join(', ');
 }
 
-async function setStored(h: Harness, values: Record<string, unknown>) {
+export async function setStored(h: Harness, values: Record<string, unknown>) {
   const worker = await h.worker();
   await worker.evaluate(async (entries) => {
     const area = Reflect.get(
@@ -59,7 +59,7 @@ async function setStored(h: Harness, values: Record<string, unknown>) {
   }, values);
 }
 
-async function stored(h: Harness, key: string): Promise<unknown> {
+export async function stored(h: Harness, key: string): Promise<unknown> {
   const worker = await h.worker();
   return worker.evaluate(async (name) => {
     const area = Reflect.get(
@@ -113,7 +113,7 @@ function removeRules(h: Harness, value: string): Promise<unknown> {
 }
 
 /** An XHR write on the copy (the net's own checks only). */
-function xhrWrite(tab: Tab, text: string) {
+export function xhrWrite(tab: Tab, text: string) {
   const url =
     tab.profile === CLAUDE
       ? '/api/organizations/org-e2e/notes'
@@ -129,7 +129,7 @@ function xhrWrite(tab: Tab, text: string) {
 }
 
 /** Lets an open tab hear a settings or rules change. */
-const settle = (): Promise<void> => sleep(800);
+export const settle = (): Promise<void> => sleep(800);
 
 export const p10Checks: readonly Check[] = [
   {

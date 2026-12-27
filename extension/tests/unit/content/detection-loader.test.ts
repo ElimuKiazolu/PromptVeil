@@ -204,6 +204,7 @@ describe('a Send before detection is ready', () => {
     exemptFromMessages: () => undefined,
     learn: () => undefined,
     setDraft: () => undefined,
+    setTerms: () => undefined,
     expectPrompt: () => undefined,
     isCurrentForm: () => true,
     setAudit: () => [],

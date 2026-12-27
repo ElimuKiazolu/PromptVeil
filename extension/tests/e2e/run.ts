@@ -36,6 +36,7 @@ import { nerChecks } from './checks/ner.ts';
 import { newChatChecks } from './checks/new-chat.ts';
 import { noticeChecks } from './checks/notices.ts';
 import { p10Checks } from './checks/p10.ts';
+import { p102Checks } from './checks/p102.ts';
 import { p92Checks } from './checks/p92.ts';
 import { reviewChecks } from './checks/review.ts';
 import { sessionChecks } from './checks/session.ts';
@@ -68,6 +69,7 @@ const CHECKS: readonly Check[] = [
   ...reviewChecks,
   ...p92Checks,
   ...p10Checks,
+  ...p102Checks,
 ];
 
 /**

@@ -28,6 +28,7 @@ const EMAIL: NewValuePolicy = {
   scope: 'everywhere',
   profile: null,
   standIn: null,
+  match: 'word',
 };
 
 const NAME: NewValuePolicy = {
@@ -39,6 +40,7 @@ const NAME: NewValuePolicy = {
   scope: 'claude',
   profile: null,
   standIn: 'Dana Reed',
+  match: 'word',
 };
 
 describe('the custom-terms store (per-value rules)', () => {

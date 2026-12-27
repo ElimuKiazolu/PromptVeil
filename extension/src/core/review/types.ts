@@ -6,6 +6,7 @@
  */
 import type { DetectionSource, KeptReason } from '../../shared/entities.ts';
 import type { MaskItem } from '../../shared/vault-protocol.ts';
+import type { RiskResult } from '../risk/score.ts';
 
 /** Why a value is in the list (shown to the user). */
 export type ReviewReason =
@@ -65,6 +66,10 @@ export interface ReviewRequest {
   readonly spans: readonly ReviewSpan[];
   /** True when the user asked for the panel (status mark, shortcut). */
   readonly requested: boolean;
+  /** The message's re-identification risk with the default choices. */
+  readonly risk?: RiskResult;
+  /** The risk with these choices (the panel updates its warning). */
+  readonly riskOf?: (answer: ReviewAnswer) => RiskResult;
 }
 
 /** What happens to a value in this send. */

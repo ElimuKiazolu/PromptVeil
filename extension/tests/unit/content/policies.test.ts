@@ -34,11 +34,12 @@ function setUp(withHandlers = true) {
   const tab = ext.openTab('https://chatgpt.com/');
   return {
     ext,
-    client: () =>
+    client: (profile?: () => string) =>
       createPolicyClient({
         site: 'chatgpt',
         messenger: createMessenger(PROTOCOL, tab.runtime),
         runtime: tab.runtime,
+        ...(profile === undefined ? {} : { profile }),
       }),
   };
 }
@@ -69,6 +70,29 @@ describe('the tab’s rule client', () => {
     const { client } = setUp(false);
     const rules = client();
     await expect(rules.ready()).rejects.toBeInstanceOf(PolicyError);
+    rules.dispose();
+  });
+
+  it("follows the site's active work profile at once", async () => {
+    const { client } = setUp();
+    const state = { profile: 'personal' };
+    const rules = client(() => state.profile);
+    await rules.save({
+      list: 'always_mask',
+      type: 'CUSTOM',
+      subtype: null,
+      value: 'Project Falcon',
+      normalised: 'Project Falcon',
+      scope: 'everywhere',
+      standIn: null,
+      match: 'word',
+      profile: 'work-acme',
+    });
+    expect((await rules.ready()).terms('always_mask')).toEqual([]);
+    state.profile = 'work-acme';
+    expect(
+      (await rules.ready()).terms('always_mask').map((rule) => rule.value),
+    ).toEqual(['Project Falcon']);
     rules.dispose();
   });
 });

@@ -43,6 +43,8 @@ export interface PolicyClientOptions {
   readonly site: SiteId;
   readonly messenger: Messenger<Protocol>;
   readonly runtime: RuntimeLike;
+  /** The site's active work profile (FB-1.3), read on every use. */
+  readonly profile?: () => string;
 }
 
 const TIMEOUT_MS = 10_000;
@@ -52,8 +54,27 @@ export function createPolicyClient({
   site,
   messenger,
   runtime,
+  profile = () => 'personal',
 }: PolicyClientOptions): PolicyClient {
-  let index: PolicyIndex | null = null;
+  /** The rules as last read (every profile). */
+  let raw: readonly ValuePolicy[] | null = null;
+  /** The index for these rules and the profile in force, built once. */
+  let built: {
+    rules: readonly ValuePolicy[];
+    profile: string;
+    index: PolicyIndex;
+  } | null = null;
+  const indexOf = (rules: readonly ValuePolicy[]): PolicyIndex => {
+    const active = profile();
+    if (built?.rules !== rules || built.profile !== active) {
+      built = {
+        rules,
+        profile: active,
+        index: new PolicyIndex(rules, site, active),
+      };
+    }
+    return built.index;
+  };
   let loading: Promise<PolicyIndex> | null = null;
   /** Bumped by every change notice, so an older read is not kept. */
   let generation = 0;
@@ -85,9 +106,9 @@ export function createPolicyClient({
         throw new PolicyError();
       }
       const policies: readonly ValuePolicy[] = result.value.policies;
-      const next = new PolicyIndex(policies, site);
+      const next = indexOf(policies);
       if (started === generation && !disposed) {
-        index = next;
+        raw = policies;
         devlog('policy.loaded', { count: next.size });
         for (const listener of listeners) listener(next);
       }
@@ -110,10 +131,12 @@ export function createPolicyClient({
   return {
     ready: () => {
       if (disposed) return Promise.reject(new PolicyError());
-      if (loading !== null) return loading;
+      if (loading !== null) {
+        return loading.then(() => (raw === null ? indexOf([]) : indexOf(raw)));
+      }
       return load();
     },
-    current: () => index,
+    current: () => (raw === null ? null : indexOf(raw)),
     async save(request) {
       const result = await messenger.send('policy.save', request, {
         timeoutMs: TIMEOUT_MS,

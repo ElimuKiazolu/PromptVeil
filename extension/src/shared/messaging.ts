@@ -24,6 +24,7 @@ import { devlog } from './devlog.ts';
 import { NER_PROTOCOL, type NerProtocol } from './ner-protocol.ts';
 import { POLICY_PROTOCOL, type PolicyProtocol } from './policy-protocol.ts';
 import { ADMIN_PROTOCOL, type AdminProtocol } from './admin-protocol.ts';
+import { LOG_PROTOCOL, type LogProtocol } from './log-protocol.ts';
 import { VAULT_PROTOCOL, type VaultProtocol } from './vault-protocol.ts';
 
 /** A shape check for data that arrived from another context. */
@@ -50,13 +51,15 @@ export type ProtocolSpec<P extends ProtocolShape<P>> = {
 export type Protocol = VaultProtocol &
   NerProtocol &
   PolicyProtocol &
-  AdminProtocol;
+  AdminProtocol &
+  LogProtocol;
 
 export const PROTOCOL: ProtocolSpec<Protocol> = {
   ...VAULT_PROTOCOL,
   ...NER_PROTOCOL,
   ...POLICY_PROTOCOL,
   ...ADMIN_PROTOCOL,
+  ...LOG_PROTOCOL,
 };
 
 export type MessagingError =

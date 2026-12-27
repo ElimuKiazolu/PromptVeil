@@ -42,7 +42,7 @@ const SITES: readonly { name: string; profile: SiteProfile }[] = [
 const POSSIBLE_PHONE = '0612345678';
 
 /** A control of the layer by its role and accessible name. */
-async function control(
+export async function control(
   tab: Tab,
   role: string,
   name: string,
@@ -158,7 +158,7 @@ function writeText(
 }
 
 /** The mark's accessible name ("PromptVeil: …"). */
-async function markName(tab: Tab): Promise<string> {
+export async function markName(tab: Tab): Promise<string> {
   const tree = await tab.page.accessibility.snapshot({
     interestingOnly: false,
   });

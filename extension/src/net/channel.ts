@@ -59,6 +59,8 @@ export interface MainChannelHandlers {
   onAdd(addition: NetAddition): void;
   /** The values in the tab's drafts now (replaces the previous set). */
   onDraft(draft: NetDraft): void;
+  /** The always-mask custom terms now (replaces the previous set). */
+  onTerms?(terms: NetDraft): void;
   /** The user paused PromptVeil for the site, or resumed it. */
   onPause?(pause: NetPause): void;
   /** The user's email policy for tier 1. */
@@ -129,6 +131,12 @@ export function startMainChannel(
     if (draft) handlers.onDraft(draft);
   };
 
+  const onTerms = (event: Event): void => {
+    if (!(event instanceof CustomEventCtor)) return;
+    const terms = parseDraft(event.detail);
+    if (terms) handlers.onTerms?.(terms);
+  };
+
   const onPause = (event: Event): void => {
     if (!(event instanceof CustomEventCtor)) return;
     const pause = parsePause(event.detail);
@@ -176,6 +184,7 @@ export function startMainChannel(
     removeListener.call(doc, NET_KEY_OFFER, onOffer);
     addListener.call(doc, netChannelEvent(offered, 'add'), onAdd);
     addListener.call(doc, netChannelEvent(offered, 'draft'), onDraft);
+    addListener.call(doc, netChannelEvent(offered, 'terms'), onTerms);
     addListener.call(doc, netChannelEvent(offered, 'pause'), onPause);
     addListener.call(doc, netChannelEvent(offered, 'policy'), onPolicy);
     addListener.call(doc, netChannelEvent(offered, 'copied'), onCopied);

@@ -77,6 +77,17 @@ import {
   isLetThrough,
 } from '@/src/core/policy/apply.ts';
 import { policyKey } from '@/src/core/policy/types.ts';
+import { withTerms } from '@/src/core/policy/terms.ts';
+import {
+  MAX_LOG_STAND_INS,
+  type LogAction,
+  type LogEntry,
+} from '@/src/core/vault/log.ts';
+import type { RiskResult } from '@/src/core/risk/score.ts';
+import type { MaskedEntry } from '@/src/core/pipeline.ts';
+import { createRestoreMatcher } from '@/src/core/restore/index.ts';
+import type { EntityType } from '@/src/shared/entities.ts';
+import type { ValuePolicy } from '@/src/core/policy/types.ts';
 import { reasonFor } from '@/src/core/review/types.ts';
 import { promptKey } from '@/src/core/net/prompt-field.ts';
 import { SITE_NAMES } from '@/src/core/notice/text.ts';
@@ -190,6 +201,7 @@ export function startSite(
   const settings = watchSettings(
     browser.storage.local,
     browser.storage.onChanged,
+    adapter.id,
   );
   let current: PipelineSettings = DEFAULT_PIPELINE_SETTINGS;
   const detectionConfig = (
@@ -216,6 +228,8 @@ export function startSite(
     site: adapter.id,
     messenger,
     runtime: browser.runtime,
+    // The site's active work profile, as the settings say now.
+    profile: () => current.profile.id,
   });
   void policies.ready().catch(() => undefined);
   const detection = createLazyDetection({
@@ -281,8 +295,16 @@ export function startSite(
       ],
       await analyse(runtime),
     );
-    const applied = applyPolicies(
+    // The user's custom terms (F6): always terms found as words, values
+    // inside a never term dropped.
+    const termed = withTerms(
+      text,
       found,
+      rules.terms('always_mask'),
+      rules.terms('never_mask'),
+    );
+    const applied = applyPolicies(
+      termed,
       rules,
       (value) => runtime.normalise(value),
       modeOf,
@@ -432,9 +454,13 @@ export function startSite(
     review: (request) => ui.review(request),
     masked: (entries) => {
       ui.lastSend(entries);
+      pendingLog.masked = entries;
     },
     preview: (items, issue) => session.preview(items, issue),
+    // The risk meter (TR-K1–K3), from the settings in force.
+    risk: () => current.all.riskMeter,
     released: (sent, items) => {
+      pendingLog.released = items.map((item) => item.type);
       releases.set(promptKey(sent), {
         keys: new Set(
           items.map((item) => policyKey(item.type, item.normalised)),
@@ -476,9 +502,24 @@ export function startSite(
       carried,
       dictionary,
       released,
+      risk,
     }) => {
       devlog('pipeline.timing', { count: masked, timings });
-      ui.masked(masked);
+      ui.masked(masked, risk?.level);
+      // The privacy log: types, counts, stand-ins and the risk's names.
+      if (pendingLog.masked.length > 0) {
+        logEvent(
+          'masked',
+          pendingLog.masked.map((entry) => entry.type),
+          pendingLog.masked.map((entry) => entry.standIn),
+          risk,
+        );
+      }
+      if (pendingLog.released.length > 0) {
+        logEvent('released', pendingLog.released, [], risk);
+      }
+      pendingLog.masked = [];
+      pendingLog.released = [];
       if ((released ?? 0) > 0) {
         devlog('pipeline.released', { count: released });
       }
@@ -762,9 +803,41 @@ export function startSite(
     }
     net.setDraft([...forms]);
   };
+  /** What the send now finishing did, for the privacy log. */
+  const pendingLog: { masked: readonly MaskedEntry[]; released: EntityType[] } =
+    {
+      masked: [],
+      released: [],
+    };
+  /**
+   * A privacy-log row (P10.2): types, counts, stand-ins (what the AI saw)
+   * and the risk's category names; never a real value. Best effort: a log
+   * that cannot be written never blocks anything.
+   */
+  const logEvent = (
+    action: LogAction,
+    types: readonly EntityType[],
+    standIns: readonly string[],
+    risk?: RiskResult,
+  ): void => {
+    const counts: Partial<Record<EntityType, number>> = {};
+    for (const type of types) counts[type] = (counts[type] ?? 0) + 1;
+    const entry: LogEntry = {
+      timestamp: Date.now(),
+      site: adapter.id,
+      conversationId: session.conversationId(),
+      action,
+      counts,
+      standIns: [...new Set(standIns)].slice(0, MAX_LOG_STAND_INS),
+      riskLevel: risk?.level ?? null,
+      riskClues: [...(risk?.clues ?? [])],
+      profile: current.profile.id,
+    };
+    void messenger.send('log.add', entry);
+  };
   /** Each value's type policy (FB-1), from the settings in force. */
   const modeOf = (found: Detection): TypePolicyMode =>
-    policyModeOf(current.all, found.type, found.subtype);
+    policyModeOf({ typePolicies: current.policies }, found.type, found.subtype);
   /** The tab's in-page layer (status mark, Review panel). */
   const ui = startInPageUi({
     adapter,
@@ -772,9 +845,18 @@ export function startSite(
     siteName: SITE_NAMES[site],
     signal: ctx.signal,
     tooltips: () => current.restoreTooltips,
+    profileName: () => current.profile.name,
     urlOf: (path) => browser.runtime.getURL(path as '/'),
     save: async (rules) => {
-      for (const rule of rules) await policies.save(rule);
+      // Rules the panel saves belong to the active work profile (FB-1.3),
+      // so a never-mask choice in one profile never weakens another.
+      for (const rule of rules) {
+        await policies.save({
+          ...rule,
+          match: rule.match ?? 'word',
+          profile: current.profile.id,
+        });
+      }
     },
     check: (row, standIn) => {
       const runtime = detection.current();
@@ -856,7 +938,7 @@ export function startSite(
         continue;
       }
       const mode = policyModeOf(
-        current.all,
+        { typePolicies: current.policies },
         mapping.entity,
         mapping.subtype ?? null,
       );
@@ -868,7 +950,19 @@ export function startSite(
       }
     }
     net.allow(forms);
-    const emailMode = policyModeOf(current.all, 'EMAIL', null);
+    // Always-mask custom terms of the active profile: stopped in every
+    // request, masked before or not (F6); a term used up by a type policy
+    // of 'off' still counts (the user listed it to be masked).
+    net.setTerms(
+      index
+        .terms('always_mask')
+        .flatMap((rule) => netForms(rule.type, rule.value, rule.normalised)),
+    );
+    const emailMode = policyModeOf(
+      { typePolicies: current.policies },
+      'EMAIL',
+      null,
+    );
     net.setEmailPolicy(
       emailMode === 'off' ? 'off' : emailMode === 'only' ? 'only' : 'all',
       index
@@ -881,7 +975,129 @@ export function startSite(
   settings.subscribe(refreshProtection);
   net.onReady(refreshProtection);
   net.onReport((report) => {
-    if (report.event === 'net.blocked') ui.requestBlocked();
+    if (report.event === 'net.blocked') {
+      ui.requestBlocked();
+      // Types of the values it carried, where the net names them.
+      logEvent(
+        'blocked',
+        report.forms.flatMap((form) => {
+          const owner = net.valueOfForm(form);
+          return owner === null ? [] : [owner.type];
+        }),
+        [],
+      );
+    }
+  });
+  /**
+   * Mask selected text (U9): the selection in the composer is masked now
+   * (every occurrence of it in the prompt, as a custom term), written back
+   * into the composer, and "Always mask this" is offered. Any failure
+   * leaves the prompt as it was.
+   */
+  const maskSelection = async (): Promise<void> => {
+    if (pausedNow) return;
+    const composer = adapter.getMainComposer();
+    const editor = composer?.getEditor() ?? null;
+    const selection = document.getSelection();
+    if (composer === null || editor === null || selection === null) return;
+    if (
+      selection.rangeCount === 0 ||
+      !editor.contains(selection.getRangeAt(0).commonAncestorContainer)
+    ) {
+      return;
+    }
+    const chosen = selection.toString().trim();
+    if (chosen === '' || chosen.length > 200) return;
+    const prompt = composer.readPrompt();
+    const term: ValuePolicy = {
+      id: 'selection',
+      list: 'always_mask',
+      type: 'CUSTOM',
+      subtype: null,
+      value: chosen,
+      normalised: chosen.normalize('NFC'),
+      scope: 'everywhere',
+      profile: null,
+      standIn: null,
+      match: 'case',
+      createdAt: 0,
+    };
+    const manual = withTerms(prompt, [], [term], []).map((found) => ({
+      ...found,
+      source: 'manual' as const,
+    }));
+    if (manual.length === 0) return;
+    const masker = createPipeline({
+      ...pipelineOptions,
+      detect: () => Promise.resolve(manual),
+      siteNames: undefined,
+      review: undefined,
+      released: undefined,
+      masked: undefined,
+      report: undefined,
+    });
+    let standIn: string;
+    try {
+      const masked = await masker.transform(prompt);
+      if (composer.readPrompt() !== prompt) return;
+      await composer.writePrompt(masked);
+      standIn =
+        session.issued().find((value) => value.real === manual[0]?.value)
+          ?.standIn ?? '';
+    } catch (error) {
+      devlog('transform.failed', { error });
+      return;
+    }
+    logEvent('masked', ['CUSTOM'], standIn === '' ? [] : [standIn]);
+    ui.offerAlways(standIn, async () => {
+      const profile = current.profile.id;
+      await policies.save({
+        list: 'always_mask',
+        type: 'CUSTOM',
+        subtype: null,
+        value: chosen,
+        normalised: chosen.normalize('NFC'),
+        scope: 'everywhere',
+        standIn: null,
+        match: 'word',
+        profile,
+      });
+    });
+  };
+  // Alt+Shift+M in a composer.
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (
+        !event.isTrusted ||
+        !event.altKey ||
+        !event.shiftKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.code !== 'KeyM' ||
+        adapter.composerFor(event.target) === null
+      ) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      void maskSelection();
+    },
+    { capture: true, signal: ctx.signal },
+  );
+  // The context menu's "Mask with PromptVeil" (the service worker asks).
+  browser.runtime.onMessage.addListener((message, sender) => {
+    if (sender.id !== browser.runtime.id || sender.tab !== undefined) {
+      return undefined;
+    }
+    if (
+      typeof message === 'object' &&
+      message !== null &&
+      (message as Record<string, unknown>).promptveilMaskSelection === true
+    ) {
+      void maskSelection();
+    }
+    return undefined;
   });
   // The popup asks this tab how it is doing (the extension's pages only).
   browser.runtime.onMessage.addListener((message, sender, respond) => {
@@ -901,6 +1117,7 @@ export function startSite(
     respond(answer);
     return undefined;
   });
+  const crossChat = createCrossChatRestore(session);
   startInstance({
     adapter,
     // "Review every send" (settings mode 'review', off by default).
@@ -914,6 +1131,8 @@ export function startSite(
     isPaused: () => pausedNow,
     onStatus: (status) => {
       ui.status(status);
+      if (status.kind === 'cancelled') logEvent('cancelled', [], []);
+      if (status.kind === 'blocked') logEvent('blocked', [], []);
     },
     onInterceptor: (interceptor) => {
       ui.useInterceptor(interceptor);
@@ -928,7 +1147,20 @@ export function startSite(
     source: session.source,
     session: vaultLifecycle(session, browser.runtime),
     // Stand-ins of the site's other chats (the AI's memory), restore only.
-    onReplySettled: createCrossChatRestore(session),
+    onReplySettled: (text) => {
+      crossChat(text);
+      // The privacy log: the stand-ins this reply showed real.
+      const found = createRestoreMatcher(session.source.mappings()).find(text);
+      if (found.length === 0) return;
+      const types = new Map(
+        session.source.mappings().map((m) => [m.standIn, m.entity ?? 'CUSTOM']),
+      );
+      logEvent(
+        'restored',
+        found.map((r) => types.get(r.standIn) ?? 'CUSTOM'),
+        found.map((r) => r.standIn),
+      );
+    },
     titles: {
       lookup: (texts) => session.lookupTitles(texts),
       ready: (restorer) => {
@@ -951,7 +1183,15 @@ export function startSite(
         // model's (names, organisations, addresses) when its batch answers,
         // with the full analysis below replacing this set.
         const rules = policies.current();
-        const ruledFound = await runtime.rules(text);
+        const ruledFound =
+          rules === null
+            ? await runtime.rules(text)
+            : withTerms(
+                text,
+                await runtime.rules(text),
+                rules.terms('always_mask'),
+                rules.terms('never_mask'),
+              );
         const ruled = (
           rules === null
             ? ruledFound

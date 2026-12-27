@@ -56,9 +56,11 @@ import { isSpikeStandIn } from './spike-standin.ts';
 import { emailDomain, emailMatchesPerson } from './names/email-links.ts';
 import { nameParts } from './names/parts.ts';
 import { publicNameKey } from './detect/public-names.ts';
+import { scoreRisk, type RiskResult } from './risk/score.ts';
 import {
   defaultAction,
   reasonFor,
+  type ReviewAnswer,
   ReviewCancelled,
   type ReviewHook,
   type ReviewItem,
@@ -89,6 +91,8 @@ export const MASKABLE_TYPES: ReadonlySet<EntityType> = new Set<EntityType>([
   'NATIONAL_ID',
   'IP',
   'CRYPTO',
+  /** The user's custom terms (F6). */
+  'CUSTOM',
 ]);
 
 export type PreparedValue =
@@ -275,6 +279,8 @@ export interface PipelineReport {
   own?: number;
   /** True when the Review panel was shown for this send. */
   reviewed?: boolean;
+  /** The sent message's risk (level and category names only). */
+  risk?: RiskResult;
 }
 
 /**
@@ -845,6 +851,11 @@ export interface PipelineOptions {
   reasonOf?: (detection: Detection) => ReviewReason;
   /** Each send's masked values (types and stand-ins; memory only). */
   masked?: (entries: readonly MaskedEntry[]) => void;
+  /**
+   * The risk meter (TR-K1–K3): on, and whether a High risk opens the
+   * panel before the send (U10). Absent: no risk is computed.
+   */
+  risk?: () => { readonly enabled: boolean; readonly confirmOnHigh: boolean };
 }
 
 /** What a send asks of the pipeline. */
@@ -1210,9 +1221,31 @@ export function createPipeline(options: PipelineOptions): Pipeline {
     const review = options.review;
     const extras =
       review === undefined ? [] : await reviewExtras(detections, spans);
+    const riskSetting = options.risk?.();
+    const riskOn = riskSetting?.enabled === true;
+    /** The risk if these spans are masked and these values go as written. */
+    const riskWith = (
+      masked: readonly { start: number; end: number }[],
+      asWritten: readonly { type: EntityType }[],
+    ): RiskResult => scoreRisk(text, masked, asWritten);
+    const initialRisk = riskOn
+      ? riskWith(
+          [
+            ...spans.map((span) => span.detection),
+            ...extras
+              .filter((extra) => extra.status === 'possible')
+              .map((extra) => extra.detection),
+          ],
+          extras
+            .filter((extra) => extra.status === 'kept')
+            .map((extra) => extra.item),
+        )
+      : null;
     if (
       review !== undefined &&
       (request.review === true ||
+        (initialRisk?.level === 'high' &&
+          riskSetting?.confirmOnHigh === true) ||
         (request.reviewIfMasked === true && spans.length > 0) ||
         (request.reviewPossible !== false &&
           extras.some((extra) => extra.status === 'possible')))
@@ -1295,11 +1328,28 @@ export function createPipeline(options: PipelineOptions): Pipeline {
           key,
         })),
       ].sort((a, b) => a.start - b.start);
+      const riskOf = (choices: ReviewAnswer): RiskResult => {
+        const masked: { start: number; end: number }[] = [];
+        const asWritten: { type: EntityType }[] = [];
+        for (const [key, candidate] of list) {
+          const action =
+            choices.choices.get(key)?.action ?? defaultAction(candidate.status);
+          if (action === 'release') {
+            asWritten.push(candidate.item);
+            continue;
+          }
+          for (const span of reviewSpans) {
+            if (span.key === key) masked.push(span);
+          }
+        }
+        return riskWith(masked, asWritten);
+      };
       const answer = await review({
         text,
         items: reviewItems,
         spans: reviewSpans,
         requested: request.review === true,
+        ...(initialRisk === null ? {} : { risk: initialRisk, riskOf }),
       });
       if (answer === null) throw new ReviewCancelled();
       for (const [key, candidate] of list) {
@@ -1347,6 +1397,19 @@ export function createPipeline(options: PipelineOptions): Pipeline {
 
     const finish = (sent: string, masked: number): string => {
       if (released.length > 0) options.released?.(sent, released);
+      const finalRisk = riskOn
+        ? riskWith(
+            spans.map((span) => span.detection),
+            [
+              ...released,
+              ...extras
+                .filter(
+                  (extra) => extra.status === 'kept' && !items.has(extra.key),
+                )
+                .map((extra) => extra.item),
+            ],
+          )
+        : null;
       timings.total = clock() - started;
       options.report?.({
         timings,
@@ -1366,6 +1429,7 @@ export function createPipeline(options: PipelineOptions): Pipeline {
         released: released.length,
         own: counts.own,
         reviewed,
+        ...(finalRisk === null ? {} : { risk: finalRisk }),
       });
       return sent;
     };

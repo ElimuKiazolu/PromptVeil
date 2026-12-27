@@ -7,7 +7,8 @@ import {
 } from '@/src/background/maintenance.ts';
 import { startNerService } from '@/src/background/ner-service.ts';
 import { registerPolicyHandlers } from '@/src/background/policy-host.ts';
-import { isExtensionPage } from '@/src/background/sites.ts';
+import { registerLogHandlers } from '@/src/background/log-host.ts';
+import { isExtensionPage, VAULT_SITE_TABS } from '@/src/background/sites.ts';
 import { migrateSettings } from '@/src/shared/settings-store.ts';
 import { registerVaultHandlers } from '@/src/background/vault-host.ts';
 import { notifyTabs } from '@/src/background/tab-notices.ts';
@@ -64,6 +65,12 @@ export default defineBackground(() => {
     tabs: browser.tabs,
     origin: browser.runtime.getURL('/'),
   });
+  // The privacy log (P10.2).
+  registerLogHandlers({
+    messenger,
+    vault,
+    origin: browser.runtime.getURL('/'),
+  });
   // Delete-all from the options page (extension pages only).
   messenger.handle('admin.deleteAll', async (_request, sender) => {
     if (
@@ -102,8 +109,31 @@ export default defineBackground(() => {
     runCleanup(deps).catch(reportFailure);
   };
 
+  // "Mask with PromptVeil" on text selected in a chat site's composer (U9):
+  // the tab masks its own selection (nothing is read here).
+  const MASK_MENU = 'promptveil-mask-selection';
+  browser.contextMenus.onClicked.addListener((info, tab) => {
+    if (info.menuItemId !== MASK_MENU || tab?.id === undefined) return;
+    void browser.tabs
+      .sendMessage(
+        tab.id,
+        { promptveilMaskSelection: true },
+        { frameId: info.frameId ?? 0 },
+      )
+      .catch(reportFailure);
+  });
+
   // Keys are created on install; operations also create them lazily if missing.
   browser.runtime.onInstalled.addListener(() => {
+    // Made afresh on every install or update.
+    browser.contextMenus.removeAll().then(() => {
+      browser.contextMenus.create({
+        id: MASK_MENU,
+        title: 'Mask with PromptVeil',
+        contexts: ['selection'],
+        documentUrlPatterns: [...VAULT_SITE_TABS],
+      });
+    }, reportFailure);
     vault.ensureKeys().then((state) => {
       devlog(state.status === 'ready' ? 'vault.ready' : 'vault.keys-lost');
     }, reportFailure);
@@ -169,6 +199,7 @@ export default defineBackground(() => {
           type: EntityType;
           value: string;
           normalised: string;
+          match?: 'word' | 'case';
         }) => {
           const id = await vault.savePolicy({
             ...rule,
@@ -176,6 +207,7 @@ export default defineBackground(() => {
             scope: 'everywhere',
             profile: null,
             standIn: null,
+            match: rule.match ?? 'word',
           });
           await notifyTabs(browser.tabs, { name: 'policy.changed' });
           return id;

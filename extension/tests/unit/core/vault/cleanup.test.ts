@@ -1,6 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
-import { deleteExpired, LOG_RETENTION_DAYS } from '@/src/core/vault/cleanup.ts';
+import { deleteExpired } from '@/src/core/vault/cleanup.ts';
 import type { VaultContext } from '@/src/core/vault/mappings.ts';
 import { STORE } from '@/src/core/vault/schema.ts';
 import { createVaultService } from '@/src/core/vault/service.ts';
@@ -50,8 +50,8 @@ async function setUp() {
   await touchAt(clock, context, 'chatgpt:edge-conv', NOW - 30 * DAY);
   await touchAt(clock, context, 'chatgpt:new-conv', NOW - DAY);
   for (const [id, age] of [
-    [1, LOG_RETENTION_DAYS + 1],
-    [2, LOG_RETENTION_DAYS],
+    [1, 31],
+    [2, 30],
     [3, 1],
   ] as const) {
     await putRaw(context.db, STORE.log, {
@@ -95,10 +95,11 @@ describe('auto-delete', () => {
     });
   });
 
-  it('keeps every conversation when retention is 0, but still prunes the log', async () => {
+  it('keeps every conversation and log row when retention is 0', async () => {
     const context = await setUp();
     const result = await deleteExpired(context.db, NOW, { retentionDays: 0 });
-    expect(result).toEqual({ conversations: [], mappings: 0, logRows: 1 });
+    expect(result).toEqual({ conversations: [], mappings: 0, logRows: 0 });
+    expect((await dumpAll(context.db)).get(STORE.log)).toHaveLength(3);
     expect((await dumpAll(context.db)).get(STORE.conversations)).toHaveLength(
       3,
     );

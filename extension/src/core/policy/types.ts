@@ -19,6 +19,8 @@ import type { SiteId } from '../../shared/settings.ts';
 
 export type PolicyList = 'always_mask' | 'never_mask';
 
+export type PolicyMatch = 'word' | 'case';
+
 /** Where a rule applies: every site, or one. */
 export type PolicyScope = 'everywhere' | SiteId;
 
@@ -43,10 +45,15 @@ export interface ValuePolicy {
   /** Its vault normal form (how it is matched). */
   readonly normalised: string;
   readonly scope: PolicyScope;
-  /** FB-1 work profile; null for the default (the only one so far). */
+  /** FB-1.3 work profile it belongs to; null: every profile. */
   readonly profile: string | null;
   /** always_mask: the user's own stand-in, or null for a generated one. */
   readonly standIn: string | null;
+  /**
+   * How a custom term is found (F6): whole words, case ignored ('word') or
+   * exactly as written ('case'). Values from the Review panel use 'word'.
+   */
+  readonly match: PolicyMatch;
   readonly createdAt: number;
 }
 
@@ -65,13 +72,24 @@ export function policyKey(type: EntityType, normalised: string): string {
 export class PolicyIndex {
   private readonly byKey = new Map<string, ValuePolicy>();
 
-  constructor(policies: readonly ValuePolicy[], site: SiteId) {
+  /**
+   * `profile`: the site's active work profile (FB-1.3); rules of every
+   * profile (null) and of that one apply.
+   */
+  constructor(
+    policies: readonly ValuePolicy[],
+    site: SiteId,
+    profile: string | null = null,
+  ) {
     for (const policy of policies) {
-      if (policy.profile !== null) continue;
+      if (policy.profile !== null && policy.profile !== profile) continue;
       if (policy.scope !== 'everywhere' && policy.scope !== site) continue;
       const key = policyKey(policy.type, policy.normalised);
       const earlier = this.byKey.get(key);
-      if (earlier === undefined || earlier.scope === 'everywhere') {
+      // The profile's own rule, then the site's, win over broader ones.
+      const rank = (rule: ValuePolicy): number =>
+        (rule.profile !== null ? 2 : 0) + (rule.scope !== 'everywhere' ? 1 : 0);
+      if (earlier === undefined || rank(policy) >= rank(earlier)) {
         this.byKey.set(key, policy);
       }
     }
@@ -89,6 +107,15 @@ export class PolicyIndex {
   /** Values masked wherever they appear. */
   always(): ValuePolicy[] {
     return this.all().filter((policy) => policy.list === 'always_mask');
+  }
+
+  /** Custom terms (type CUSTOM, or matched in exact case): found as words. */
+  terms(list: ValuePolicy['list']): ValuePolicy[] {
+    return this.all().filter(
+      (policy) =>
+        policy.list === list &&
+        (policy.type === 'CUSTOM' || policy.match === 'case'),
+    );
   }
 
   /** Values that go out as written. */

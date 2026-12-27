@@ -1,7 +1,7 @@
 /**
  * Auto-delete: conversations unused for longer than the retention period
- * are deleted with their mappings, and log rows older than LOG_RETENTION_DAYS
- * whatever the setting. Needs no keys, so it also runs when they are lost.
+ * are deleted with their mappings, and privacy-log rows older than the same
+ * period (none when the period is "never"). Needs no keys, so it also runs when they are lost.
  * A site's stand-in for a value (site.ts) goes when no mapping of the value
  * is left, a name part when none of its persons and no value of its own is.
  */
@@ -11,9 +11,6 @@ import { INDEX, STORE } from './schema.ts';
 import { isSiteStandIn } from './site.ts';
 
 const DAY_MS = 86_400_000;
-
-/** Log rows are kept this long. */
-export const LOG_RETENTION_DAYS = 90;
 
 export interface CleanupOptions {
   /** Days a conversation may stay unused; 0 keeps conversations forever. */
@@ -94,7 +91,12 @@ export async function deleteExpired(
       }
 
       let logRows = 0;
-      const logCutoff = now - LOG_RETENTION_DAYS * DAY_MS;
+      // The privacy log follows the auto-delete period (P10.2); kept with
+      // the data when that is "never".
+      const logCutoff =
+        options.retentionDays > 0
+          ? now - options.retentionDays * DAY_MS
+          : Number.NEGATIVE_INFINITY;
       await forEachCursor(
         transaction
           .objectStore(STORE.log)

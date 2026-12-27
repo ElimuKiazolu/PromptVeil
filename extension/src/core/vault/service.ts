@@ -47,6 +47,15 @@ import {
   type LoadedPolicies,
 } from './policies.ts';
 import type { NewValuePolicy } from '../policy/types.ts';
+import {
+  addLog,
+  clearLogs,
+  listLogs,
+  revealLog,
+  type LogEntry,
+  type LogFilter,
+  type LogRow,
+} from './log.ts';
 import { backfillSiteStandIns } from './site-backfill.ts';
 import type { Migration } from './schema.ts';
 import type { ConversationRecord } from './types.ts';
@@ -98,6 +107,11 @@ export interface VaultService {
   savePolicy(input: NewValuePolicy): Promise<string>;
   /** Deletes a rule; true when it existed. */
   removePolicy(id: string): Promise<boolean>;
+  /** The privacy log (see log.ts). */
+  addLog(entry: LogEntry): Promise<void>;
+  listLogs(filter?: LogFilter): Promise<LogRow[]>;
+  clearLogs(): Promise<void>;
+  revealLog(id: number): Promise<{ standIn: string; real: string }[]>;
   /** Auto-delete (see cleanup.ts); works without keys. */
   deleteExpired(options: CleanupOptions): Promise<CleanupResult>;
   /**
@@ -224,6 +238,10 @@ export function createVaultService(deps: VaultDeps): VaultService {
     listPolicies: async () => listPolicies(await context()),
     savePolicy: async (input) => savePolicy(await context(), input),
     removePolicy: async (id) => removePolicy(await context(), id),
+    addLog: async (entry) => addLog(await context(), entry),
+    listLogs: async (filter) => listLogs(await context(), filter),
+    clearLogs: async () => clearLogs(await context()),
+    revealLog: async (id) => revealLog(await context(), id),
     deleteExpired: async (options) =>
       deleteExpired(await database(), now(), options),
     deleteDatabase: async () => {

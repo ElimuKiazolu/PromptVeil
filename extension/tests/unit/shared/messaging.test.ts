@@ -361,9 +361,13 @@ describe('createMessenger', () => {
 });
 
 describe('production protocol', () => {
-  it('has the vault, NER, policy and admin messages', () => {
+  it('has the vault, NER, policy, admin and log messages', () => {
     expect(Object.keys(PROTOCOL).sort()).toEqual([
       'admin.deleteAll',
+      'log.add',
+      'log.clear',
+      'log.list',
+      'log.reveal',
       'ner.detect',
       'ner.warm',
       'policy.list',
