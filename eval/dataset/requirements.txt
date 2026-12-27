@@ -1,0 +1,5 @@
+# Exact versions for the multi-region dataset generator (Python 3.14).
+# Install: .venv/Scripts/python -m pip install --only-binary=:all: -r requirements.txt
+Faker==40.83.0
+phonenumbers==9.0.46
+tzdata==2026.6
