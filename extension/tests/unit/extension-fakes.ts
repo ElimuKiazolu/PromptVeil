@@ -109,6 +109,18 @@ export class FakeExtension {
     return tab;
   }
 
+  /** An extension page outside any tab (the toolbar popup). */
+  openPage(url: string): { runtime: FakeRuntime } {
+    return {
+      runtime: new FakeRuntime((message) =>
+        deliver([...this.background.listeners], message, {
+          id: EXTENSION_ID,
+          url,
+        }),
+      ),
+    };
+  }
+
   readonly tabs: TabsLike = {
     query: (info) =>
       Promise.resolve(

@@ -14,6 +14,8 @@ import {
   isPolicyNotice,
   type PolicySaveRequest,
 } from '@/src/shared/policy-protocol.ts';
+import type { Settings } from '@/src/shared/settings.ts';
+import { parseSettings } from '@/src/shared/settings-store.ts';
 import { webCrypto } from '../core/vault/harness.ts';
 import { FakeExtension } from '../extension-fakes.ts';
 
@@ -34,7 +36,7 @@ afterEach(() => {
   for (const vault of vaults.splice(0)) vault.close();
 });
 
-function setUp() {
+function setUp(settings: Settings = parseSettings({})) {
   const ext = new FakeExtension();
   const vault = createVaultService({
     idb: new IDBFactory(),
@@ -46,12 +48,15 @@ function setUp() {
     vault,
     tabs: ext.tabs,
     origin: 'chrome-extension://test-id/',
+    readSettings: () => Promise.resolve(settings),
   });
   const open = (url: string) => {
     const tab = ext.openTab(url);
     return { tab, client: createMessenger(PROTOCOL, tab.runtime) };
   };
-  return { open };
+  const page = (url: string) =>
+    createMessenger(PROTOCOL, ext.openPage(url).runtime);
+  return { open, page };
 }
 
 describe('the service worker rule handlers', () => {
@@ -111,6 +116,54 @@ describe('the service worker rule handlers', () => {
     const other = open('https://example.com/');
     const listed = await other.client.send('policy.list', {});
     expect(listed.ok && listed.value).toEqual({
+      status: 'error',
+      code: 'forbidden',
+    });
+  });
+
+  it('counts how a profile switch changes the rules, for the popup and options only', async () => {
+    const work = {
+      id: 'work-acme',
+      name: 'Work: Acme',
+      typePolicies: {},
+    };
+    const { open, page } = setUp(parseSettings({ profiles: [work] }));
+    const options = open('chrome-extension://test-id/options.html');
+    // The work profile sends a value as written and lacks a term.
+    await options.client.send('policy.save', { ...RULE, profile: 'work-acme' });
+    await options.client.send('policy.save', {
+      ...RULE,
+      list: 'always_mask',
+      type: 'CUSTOM',
+      value: 'Project Saltmarsh',
+      normalised: 'Project Saltmarsh',
+      profile: 'personal',
+    });
+    const popup = page('chrome-extension://test-id/popup.html');
+    const request = {
+      site: 'chatgpt',
+      from: 'personal',
+      to: 'work-acme',
+    } as const;
+    const weaker = await popup.send('policy.compare', request);
+    expect(weaker.ok && weaker.value).toEqual({
+      status: 'ok',
+      values: 1,
+      terms: 1,
+    });
+    const back = await popup.send('policy.compare', {
+      ...request,
+      from: 'work-acme',
+      to: 'personal',
+    });
+    expect(back.ok && back.value).toEqual({
+      status: 'ok',
+      values: 0,
+      terms: 0,
+    });
+    const site = open('https://chatgpt.com/');
+    const refused = await site.client.send('policy.compare', request);
+    expect(refused.ok && refused.value).toEqual({
       status: 'error',
       code: 'forbidden',
     });

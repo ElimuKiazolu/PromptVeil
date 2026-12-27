@@ -19,6 +19,7 @@ import {
   type EntityType,
 } from './entities.ts';
 import type { ProtocolSpec } from './messaging.ts';
+import type { SiteId } from './settings.ts';
 import {
   isVaultFailure,
   MAX_VALUE_LENGTH,
@@ -52,6 +53,20 @@ export type PolicySaveResponse = { status: 'ok'; id: string } | VaultFailure;
 export type PolicyRemoveResponse =
   { status: 'ok'; removed: boolean } | VaultFailure;
 
+/**
+ * Extension pages (popup, options) → service worker: how a profile switch
+ * on `site` changes the protection of the user's rules. The answer holds
+ * counts only, never values, so the popup never sees the rules.
+ */
+export interface PolicyCompareRequest {
+  site: SiteId;
+  from: string;
+  to: string;
+}
+
+export type PolicyCompareResponse =
+  { status: 'ok'; values: number; terms: number } | VaultFailure;
+
 export interface PolicyProtocol {
   'policy.list': {
     request: Record<string, never>;
@@ -59,6 +74,10 @@ export interface PolicyProtocol {
   };
   'policy.save': { request: PolicySaveRequest; response: PolicySaveResponse };
   'policy.remove': { request: { id: string }; response: PolicyRemoveResponse };
+  'policy.compare': {
+    request: PolicyCompareRequest;
+    response: PolicyCompareResponse;
+  };
 }
 
 /** Service worker → tabs: the rules changed; ask again. */
@@ -151,7 +170,33 @@ export const POLICY_PROTOCOL: ProtocolSpec<PolicyProtocol> = {
         ? typeof value.removed === 'boolean'
         : isVaultFailure(value)),
   },
+  'policy.compare': {
+    request: isCompareRequest,
+    response: (value): value is PolicyCompareResponse =>
+      isObject(value) &&
+      (value.status === 'ok'
+        ? isCount(value.values) && isCount(value.terms)
+        : isVaultFailure(value)),
+  },
 };
+
+const PROFILE_ID = /^[a-z0-9-]{1,40}$/u;
+
+function isCompareRequest(value: unknown): value is PolicyCompareRequest {
+  return (
+    isObject(value) &&
+    (value.site === 'chatgpt' ||
+      value.site === 'claude' ||
+      value.site === 'gemini') &&
+    typeof value.from === 'string' &&
+    PROFILE_ID.test(value.from) &&
+    typeof value.to === 'string' &&
+    PROFILE_ID.test(value.to)
+  );
+}
+
+const isCount = (value: unknown): boolean =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0;
 
 export function isPolicyNotice(value: unknown): value is PolicyNotice {
   return isObject(value) && value.name === 'policy.changed';

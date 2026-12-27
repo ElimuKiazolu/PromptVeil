@@ -4,12 +4,15 @@
  * tab reads and writes rules for every site and for its own site only, and
  * other tabs are told that the rules changed (no values).
  */
+import { weakerRules, type ProfileRules } from '@/src/core/policy/compare.ts';
 import { VaultError } from '@/src/core/vault/errors.ts';
 import type { VaultService } from '@/src/core/vault/service.ts';
 import { devlog } from '@/src/shared/devlog.ts';
 import type { Messenger, Protocol } from '@/src/shared/messaging.ts';
 import type { VaultFailure } from '@/src/shared/vault-protocol.ts';
 import { MAX_POLICIES } from '@/src/shared/policy-protocol.ts';
+import type { Settings } from '@/src/shared/settings.ts';
+import { policyModeOf, profilePolicies } from '@/src/shared/settings-store.ts';
 import { isExtensionPage, senderSite } from './sites.ts';
 import { notifyTabs, type TabsLike } from './tab-notices.ts';
 
@@ -19,10 +22,15 @@ export interface PolicyHostDeps {
   tabs: TabsLike;
   /** The extension's origin with a trailing slash (runtime.getURL('/')). */
   origin: string;
+  /** The settings in force (profiles and their type policies). */
+  readSettings: () => Promise<Settings>;
 }
 
 /** Extension pages that manage every rule (any scope). */
 const MANAGERS = ['/options.html'];
+
+/** Extension pages that may compare profiles (counts only, no values). */
+const COMPARERS = ['/options.html', '/popup.html'];
 
 const FORBIDDEN: VaultFailure = { status: 'error', code: 'forbidden' };
 
@@ -39,6 +47,7 @@ export function registerPolicyHandlers({
   vault,
   tabs,
   origin,
+  readSettings,
 }: PolicyHostDeps): () => void {
   const manager = (sender: Parameters<typeof senderSite>[0]): boolean =>
     isExtensionPage(sender, origin, MANAGERS);
@@ -105,6 +114,32 @@ export function registerPolicyHandlers({
         const removed = await vault.removePolicy(request.id);
         if (removed) changed(sender.tab?.id);
         return { status: 'ok', removed };
+      } catch (error) {
+        return failure(error);
+      }
+    }),
+    messenger.handle('policy.compare', async (request, sender) => {
+      if (!isExtensionPage(sender, origin, COMPARERS)) return FORBIDDEN;
+      try {
+        const [loaded, settings] = await Promise.all([
+          vault.listPolicies(),
+          readSettings(),
+        ]);
+        const rules = (profile: string): ProfileRules => {
+          const typePolicies = profilePolicies(settings, profile);
+          return {
+            id: profile,
+            modeOf: (type, subtype) =>
+              policyModeOf({ typePolicies }, type, subtype),
+          };
+        };
+        const weaker = weakerRules(
+          loaded.policies,
+          request.site,
+          rules(request.from),
+          rules(request.to),
+        );
+        return { status: 'ok', ...weaker };
       } catch (error) {
         return failure(error);
       }

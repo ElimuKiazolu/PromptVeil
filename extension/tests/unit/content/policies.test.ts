@@ -7,6 +7,7 @@ import {
   type VaultService,
 } from '@/src/core/vault/service.ts';
 import { createMessenger, PROTOCOL } from '@/src/shared/messaging.ts';
+import { parseSettings } from '@/src/shared/settings-store.ts';
 import { webCrypto } from '../core/vault/harness.ts';
 import { FakeExtension } from '../extension-fakes.ts';
 
@@ -29,6 +30,7 @@ function setUp(withHandlers = true) {
       vault,
       tabs: ext.tabs,
       origin: 'chrome-extension://test-id/',
+      readSettings: () => Promise.resolve(parseSettings({})),
     });
   }
   const tab = ext.openTab('https://chatgpt.com/');

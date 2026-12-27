@@ -370,6 +370,7 @@ describe('production protocol', () => {
       'log.reveal',
       'ner.detect',
       'ner.warm',
+      'policy.compare',
       'policy.list',
       'policy.remove',
       'policy.save',

@@ -16,7 +16,10 @@ import type { SiteId } from '@/src/shared/settings.ts';
 import { isPaused, pauseEnds } from '@/src/shared/settings-store.ts';
 import { Button, Chip, Switch } from '@/src/ui/pages/controls.tsx';
 import { useSettings } from '@/src/ui/pages/use-settings.ts';
-import { ProfileChoice } from '@/src/ui/pages/profile-choice.tsx';
+import {
+  ProfileChoice,
+  rulesComparer,
+} from '@/src/ui/pages/profile-choice.tsx';
 
 const SITES: Readonly<Record<string, { id: SiteId; name: string }>> = {
   'https://chatgpt.com': { id: 'chatgpt', name: 'ChatGPT' },
@@ -188,7 +191,12 @@ export default function App() {
                 apply({ sites: { ...settings.sites, [site.id]: { enabled } } });
               }}
             />
-            <ProfileChoice settings={settings} site={site.id} apply={apply} />
+            <ProfileChoice
+              settings={settings}
+              site={site.id}
+              apply={apply}
+              compare={rulesComparer(browser.runtime, site.id)}
+            />
             <div className="flex flex-wrap gap-2">
               {paused && settings.sites[site.id].enabled && settings.enabled ? (
                 <Button onClick={resume}>Resume now</Button>

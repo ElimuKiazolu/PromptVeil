@@ -29,6 +29,7 @@ interface Dev {
     value: string;
     normalised: string;
     match?: 'word' | 'case';
+    profile?: string | null;
   }): Promise<string>;
   removeRules(value: string | null): Promise<number>;
 }
@@ -199,6 +200,25 @@ const WORK = {
   typePolicies: { EMAIL: 'off' },
 } as const;
 
+/** A work profile with Personal's type policies (only its rules differ). */
+const LISTS = {
+  id: 'work-lists',
+  name: 'Work: Lists',
+  typePolicies: {},
+} as const;
+
+/** The tab's id as the popup's development override reads it. */
+async function tabIdOf(h: Harness, host: string): Promise<number> {
+  const worker = await h.worker();
+  return worker.evaluate(async (name) => {
+    const tabs = Reflect.get(
+      Reflect.get(globalThis, 'chrome') as object,
+      'tabs',
+    ) as { query(info: object): Promise<{ id?: number }[]> };
+    return (await tabs.query({ url: [`https://${name}/*`] })).at(-1)?.id ?? -1;
+  }, host);
+}
+
 export const p102Checks: readonly Check[] = [
   {
     id: 'custom-terms',
@@ -319,6 +339,96 @@ export const p102Checks: readonly Check[] = [
         });
       } finally {
         await setStored(h, { profiles: [], siteProfiles: {} });
+      }
+    },
+  },
+  {
+    id: 'profile-switch-rules',
+    title:
+      'a switch to a profile with the same type policies but a never-mask value and without an always-mask term asks first, naming both; the open tab then sends the value as written (all three copies)',
+    phase: 'P10.2',
+    run: async (h) => {
+      const values: string[] = [];
+      try {
+        await setStored(h, { profiles: [LISTS] });
+        return await eachSite(h, async (tab, site) => {
+          const id =
+            tab.profile === CHATGPT
+              ? 'chatgpt'
+              : site === 'claude.ai'
+                ? 'claude'
+                : 'gemini';
+          // Sent as written on purpose, so not registered for the audit.
+          const released = generated.email(`profile lists ${site}`);
+          const term = real(codeName(`lists ${site}`));
+          values.push(released, term);
+          await addRule(h, {
+            list: 'never_mask',
+            type: 'EMAIL',
+            value: released,
+            normalised: released,
+            profile: LISTS.id,
+          });
+          await addRule(h, {
+            list: 'always_mask',
+            type: 'CUSTOM',
+            value: term,
+            normalised: term,
+            profile: 'personal',
+          });
+          const tabId = await tabIdOf(h, tab.profile.host);
+          await withTabs(async (track) => {
+            const popup = track(await h.browser.newPage());
+            await popup.goto(
+              `chrome-extension://${h.extensionId()}/popup.html#tab=${tabId.toString()}`,
+            );
+            const select = await byLabel(
+              popup,
+              'combobox',
+              `Profile on ${site === 'claude.ai' ? 'Claude' : site}`,
+            );
+            await select.select(LISTS.id);
+            await sleep(500);
+            const chosen = (await stored(h, 'siteProfiles')) as
+              Record<string, string> | undefined;
+            assert(
+              chosen?.[id] !== LISTS.id,
+              'a profile that protects less by its lists was chosen without asking',
+            );
+            await popup.waitForSelector('::-p-text(on your lists)', {
+              timeout: 5_000,
+            });
+            await popup.waitForSelector('::-p-text(custom term)', {
+              timeout: 5_000,
+            });
+            await (await byLabel(popup, 'button', 'Switch anyway')).click();
+            await waitFor(
+              async () =>
+                (
+                  (await stored(h, 'siteProfiles')) as
+                    Record<string, string> | undefined
+                )?.[id] === LISTS.id || null,
+              5_000,
+              'the profile stored',
+            );
+          });
+          await settle();
+          const sent = await tab.send(`Write to ${released}.`, {
+            newChat: true,
+          });
+          assert(
+            carries(sent.received, released),
+            "the work profile's never-mask value did not apply",
+          );
+          await setStored(h, { siteProfiles: {} });
+          // Leave no rules for the next copy (other checks may add their own).
+          await removeRules(h, released);
+          await removeRules(h, term);
+          await settle();
+        });
+      } finally {
+        await setStored(h, { profiles: [], siteProfiles: {} });
+        for (const value of values) await removeRules(h, value);
       }
     },
   },

@@ -1,11 +1,17 @@
 /**
  * Choosing a site's work profile (FB-1.3), shared by the popup and the
- * options page. A switch to a profile that protects some type less asks
- * for confirmation first; nothing weakens silently.
+ * options page. A switch to a profile that protects anything less asks for
+ * confirmation first: a weaker type mode, or a value or custom term the
+ * new profile masks less (never-mask rules, shorter always-mask lists; the
+ * service worker counts them, values never reach the page). Nothing
+ * weakens silently: when the rules cannot be compared, it asks too.
  */
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
+import type { WeakerRules } from '@/src/core/policy/compare.ts';
 import { typeLabel } from '@/src/core/notice/text.ts';
 import { NATIONAL_ID_SUBTYPES } from '@/src/shared/entities.ts';
+import { createMessenger, type RuntimeLike } from '@/src/shared/messaging.ts';
+import { POLICY_PROTOCOL } from '@/src/shared/policy-protocol.ts';
 import {
   PERSONAL,
   type PolicyTarget,
@@ -49,27 +55,79 @@ function targetLabel(target: PolicyTarget): string {
   });
 }
 
+const count = (n: number, one: string, many: string): string =>
+  `${n.toString()} ${n === 1 ? one : many}`;
+
+/** What a switch protects less, in words; empty when nothing. */
+export function weakerReasons(
+  types: readonly PolicyTarget[],
+  rules: WeakerRules | null,
+): string[] {
+  const reasons = types.map(targetLabel);
+  if (rules === null) {
+    reasons.push('your value lists could not be compared');
+    return reasons;
+  }
+  if (rules.values > 0) {
+    reasons.push(
+      count(rules.values, 'value on your lists', 'values on your lists'),
+    );
+  }
+  if (rules.terms > 0) {
+    reasons.push(count(rules.terms, 'custom term', 'custom terms'));
+  }
+  return reasons;
+}
+
+/** Asks the service worker how a switch on `site` changes the rules. */
+export function rulesComparer(
+  runtime: RuntimeLike,
+  site: SiteId,
+): (from: string, to: string) => Promise<WeakerRules | null> {
+  const messenger = createMessenger(POLICY_PROTOCOL, runtime);
+  return async (from, to) => {
+    const result = await messenger.send('policy.compare', { site, from, to });
+    return result.ok && result.value.status === 'ok'
+      ? { values: result.value.values, terms: result.value.terms }
+      : null;
+  };
+}
+
 /**
  * One site's profile; a switch to a profile that protects less asks first.
+ * `compare` asks the service worker how the user's rules change (null when
+ * it cannot answer).
  */
 export function ProfileChoice({
   settings,
   site,
   apply,
+  compare,
 }: {
   settings: Settings;
   site: SiteId;
   apply: (change: Partial<Settings>) => void;
+  compare: (from: string, to: string) => Promise<WeakerRules | null>;
 }) {
   const id = useId();
   const current = activeProfile(settings, site).id;
-  const [pending, setPending] = useState<string | null>(null);
-  const check = (from: string, to: string): string[] =>
-    weakerTypes(settings, from, to).map(targetLabel);
-  const choose = (to: string): void => {
+  const [pending, setPending] = useState<{
+    to: string;
+    reasons: string[];
+  } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const latest = useRef(0);
+  const choose = async (to: string): Promise<void> => {
+    setPending(null);
     if (to === current) return;
-    if (check(current, to).length > 0) {
-      setPending(to);
+    const asked = ++latest.current;
+    setChecking(true);
+    const rules = await compare(current, to).catch(() => null);
+    if (asked !== latest.current) return;
+    setChecking(false);
+    const reasons = weakerReasons(weakerTypes(settings, current, to), rules);
+    if (reasons.length > 0) {
+      setPending({ to, reasons });
       return;
     }
     commit(to);
@@ -90,8 +148,9 @@ export function ProfileChoice({
         <select
           id={id}
           value={current}
+          disabled={checking}
           onChange={(event) => {
-            choose(event.target.value);
+            void choose(event.target.value);
           }}
           className={field}
         >
@@ -105,15 +164,14 @@ export function ProfileChoice({
       {pending === null ? null : (
         <div className="mt-2">
           <Notice tone="warning">
-            “{profileName(settings, pending)}” protects less on{' '}
-            {SITE_NAMES[site]}: {check(current, pending).join(', ')}. Switch
-            anyway?
+            “{profileName(settings, pending.to)}” protects less on{' '}
+            {SITE_NAMES[site]}: {pending.reasons.join(', ')}. Switch anyway?
           </Notice>
           <div className="mt-2 flex gap-2">
             <Button
               primary
               onClick={() => {
-                commit(pending);
+                commit(pending.to);
               }}
             >
               Switch anyway

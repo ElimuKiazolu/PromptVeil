@@ -9,7 +9,7 @@ import { startNerService } from '@/src/background/ner-service.ts';
 import { registerPolicyHandlers } from '@/src/background/policy-host.ts';
 import { registerLogHandlers } from '@/src/background/log-host.ts';
 import { isExtensionPage, VAULT_SITE_TABS } from '@/src/background/sites.ts';
-import { migrateSettings } from '@/src/shared/settings-store.ts';
+import { migrateSettings, parseSettings } from '@/src/shared/settings-store.ts';
 import { registerVaultHandlers } from '@/src/background/vault-host.ts';
 import { notifyTabs } from '@/src/background/tab-notices.ts';
 import { startBenchOffscreenHost } from '@/src/dev/bench/background.ts';
@@ -64,6 +64,8 @@ export default defineBackground(() => {
     vault,
     tabs: browser.tabs,
     origin: browser.runtime.getURL('/'),
+    readSettings: async () =>
+      parseSettings(await browser.storage.local.get(null)),
   });
   // The privacy log (P10.2).
   registerLogHandlers({
@@ -200,12 +202,13 @@ export default defineBackground(() => {
           value: string;
           normalised: string;
           match?: 'word' | 'case';
+          profile?: string | null;
         }) => {
           const id = await vault.savePolicy({
             ...rule,
             subtype: null,
             scope: 'everywhere',
-            profile: null,
+            profile: rule.profile ?? null,
             standIn: null,
             match: rule.match ?? 'word',
           });

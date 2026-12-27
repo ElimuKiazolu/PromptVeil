@@ -31,7 +31,11 @@ import {
   writeSettings,
 } from '@/src/shared/settings-store.ts';
 import { Button, Chip, Notice } from '@/src/ui/pages/controls.tsx';
-import { ProfileChoice, profileNames } from '@/src/ui/pages/profile-choice.tsx';
+import {
+  ProfileChoice,
+  profileNames,
+  rulesComparer,
+} from '@/src/ui/pages/profile-choice.tsx';
 import { problemText } from '@/src/ui/review/model.ts';
 
 const messenger = createMessenger(PROTOCOL, browser.runtime);
@@ -213,6 +217,7 @@ export function Profiles({
           settings={settings}
           site={site}
           apply={apply}
+          compare={rulesComparer(browser.runtime, site)}
         />
       ))}
     </div>
