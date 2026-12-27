@@ -7,7 +7,7 @@
  */
 import type { Page } from 'puppeteer-core';
 import { SITE_URLS } from './config.ts';
-import { sleep, waitFor, type LiveBrowser } from './browser.ts';
+import { sleep, waitFor, within, type LiveBrowser } from './browser.ts';
 import type { Budget } from './lib/budget.ts';
 import { promptOf, renameTitleOf } from './lib/payloads.ts';
 import type { CapturedRequest, SiteId } from './lib/types.ts';
@@ -248,6 +248,47 @@ export class SiteDriver {
       timeout,
       `the ${this.site} reply`,
     );
+    if (this.site !== 'gemini') return;
+    // Gemini (live 27 Dec 2026): the restorer can settle on the "Thinking"
+    // placeholder, and a reload before the turn ends loses it. The turn is
+    // done when its section says settled, or (after an edit, where the last
+    // section was seen not to reach settled within 60 s) when Stop has been
+    // gone for 5 s. Each page call is bounded: one call was seen not to
+    // answer for 180 s, so a call that does not answer counts as not done.
+    let quietSince: number | null = null;
+    await waitFor(
+      this.page,
+      async () => {
+        const state = await within(
+          this.page.evaluate(() => {
+            const sections = document.querySelectorAll(
+              'section[data-test-id="model-response"]',
+            );
+            const last = sections[sections.length - 1];
+            return {
+              // The 6 Dec layout has no such section: the restorer decides.
+              settled:
+                last === undefined ||
+                last.getAttribute('data-turn-status') === 'settled',
+              stop:
+                document.querySelector('[data-test-id="stop-button"]') !== null,
+            };
+          }),
+          5_000,
+        ).catch(() => null);
+        if (state === null) return null;
+        if (state.settled) return true;
+        if (state.stop) {
+          quietSince = null;
+          return null;
+        }
+        quietSince ??= Date.now();
+        return Date.now() - quietSince >= 5_000 ? true : null;
+      },
+      timeout,
+      'the gemini reply to settle',
+    );
+    await sleep(2_000);
   }
 
   /** Sends `text` from the composer with Enter; the prompt the site got. */
@@ -477,11 +518,19 @@ export class SiteDriver {
     const last = responses.at(-1);
     if (last === undefined) throw new DriverError('gemini: no reply');
     await last.hover();
-    const button = await last.$(
-      'button[data-testid="response-regenerate-button"], button[data-test-id="regenerate-button"], button[aria-label="Redo"], button[mattooltip="Redo"], button[aria-label*="Regenerate" i], button[aria-label*="Try again" i]',
-    );
-    if (button === null)
+    // Live 27 Dec 2026: Redo in the reply's action bar, shown once the
+    // reply settled (a reply still thinking has no action bar).
+    const button = await waitFor(
+      this.page,
+      () =>
+        last.$(
+          '[data-test-id="chat-response-action-bar"] button[data-testid="response-regenerate-button"], button[data-testid="response-regenerate-button"], button[data-test-id="regenerate-button"]',
+        ),
+      10_000,
+      'the regenerate control',
+    ).catch(() => {
       throw new DriverError('gemini: the regenerate control not found');
+    });
     const mark = this.live.requests.length;
     const logMark = this.live.log.mark();
     await button.click();

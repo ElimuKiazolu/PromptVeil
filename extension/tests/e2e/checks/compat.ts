@@ -108,7 +108,7 @@ async function checkSite(h: Harness, profile: SiteProfile): Promise<string> {
     for (const transport of TRANSPORTS) {
       await h.logs.waitFor(
         new RegExp(
-          ` net\\.blocked tier=2 category=other transport=${transport}$`,
+          ` net\\.blocked tier=2 category=other transport=${transport} cause=masked$`,
         ),
         blockedMark,
         5_000,

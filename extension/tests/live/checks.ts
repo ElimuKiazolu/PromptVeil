@@ -629,34 +629,55 @@ export const LIVE_CHECKS: readonly LiveCheck[] = [
   {
     id: 'strict-blocking',
     title:
-      'Gemini: no request on executeGraphqlStream was blocked as unreadable during the run, and its other traffic passed as background (tier 2, key names only)',
+      'Gemini: every block on executeGraphqlStream during the run had a value behind it (an unmasked email, or a masked or draft value: silent and intended, owner P8.6); none was unreadable; its other traffic passed as background (tier 2, key names only)',
     klass: 'gating',
     sites: ['gemini'],
     run(ctx) {
-      const all = ctx.live.log
-        .matching(/ net\.write .*path=\/v1\/:id /, 0, 'page')
-        .map((l) => l.text);
-      const blocked = all.filter(
-        (line) =>
-          line.endsWith(' result=block') &&
-          !/ category=message .*checked=full/.test(line),
-      );
-      const background = all.filter((line) =>
-        / category=background .* checked=skipped result=pass$/.test(line),
-      );
-      for (const line of blocked)
-        ctx.notes.push(
-          `gemini strict block: ${line.replace(/^.* net\.write /, 'net.write ')}`,
-        );
-      if (blocked.length > 0) {
+      const lines = ctx.live.log.lines.filter((l) => l.source === 'page');
+      const tagOf = (text: string): string =>
+        / dev (\w+) /.exec(text)?.[1] ?? '';
+      let background = 0;
+      let intended = 0;
+      const wrong: string[] = [];
+      lines.forEach((line, index) => {
+        if (!/ net\.write .*path=\/v1\/:id /.test(line.text)) return;
+        if (
+          / category=background .* checked=skipped result=pass$/.test(line.text)
+        )
+          background += 1;
+        if (
+          !line.text.endsWith(' result=block') ||
+          / category=message .*checked=full/.test(line.text)
+        )
+          return;
+        // The net's own report of the same block follows in the same tab.
+        const tag = tagOf(line.text);
+        const report = lines
+          .slice(index + 1, index + 6)
+          .find(
+            (l) => tagOf(l.text) === tag && l.text.includes(' net.blocked '),
+          );
+        const cause = / cause=(\w+)/.exec(report?.text ?? '')?.[1] ?? 'none';
+        const write = line.text.replace(/^.* net\.write /, 'net.write ');
+        if (cause === 'email' || cause === 'masked') {
+          intended += 1;
+          ctx.notes.push(`gemini silent block (cause=${cause}): ${write}`);
+        } else {
+          wrong.push(`${write} (cause=${cause})`);
+        }
+      });
+      for (const line of wrong) ctx.notes.push(`gemini strict block: ${line}`);
+      if (wrong.length > 0) {
         return Promise.reject(
           new Error(
-            `${blocked.length.toString()} blocks on the send path (see observations)`,
+            `${wrong.length.toString()} blocks on the send path with no value behind them (see observations)`,
           ),
         );
       }
       return Promise.resolve(
-        pass(`${background.length.toString()} background passes on the path`),
+        pass(
+          `${background.toString()} background passes on the path, ${intended.toString()} silent blocks with a value behind them`,
+        ),
       );
     },
   },

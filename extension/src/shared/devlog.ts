@@ -7,6 +7,7 @@
  */
 
 import type {
+  NetBlockCause,
   NetCategory,
   NetSkipReason,
   NetTransport,
@@ -166,6 +167,8 @@ export interface DevDetails {
   tier?: 1 | 2;
   category?: NetCategory;
   transport?: NetTransport;
+  /** Why the net blocked (email, masked, verified, unreadable). */
+  cause?: NetBlockCause;
   /** Kinds of values a full check blocked for (type or type/subtype). */
   kinds?: readonly string[];
   /** Which notice (write notices): card, message or write. */
@@ -244,6 +247,7 @@ export function devlog(event: DevEvent, details: DevDetails = {}): void {
   if (details.transport !== undefined) {
     parts.push(`transport=${details.transport}`);
   }
+  if (details.cause !== undefined) parts.push(`cause=${details.cause}`);
   if (details.skip !== undefined) parts.push(`skip=${details.skip}`);
   if (details.surface !== undefined) parts.push(`surface=${details.surface}`);
   if (details.kinds !== undefined)

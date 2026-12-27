@@ -207,7 +207,9 @@ describe('handshake between the isolated script and the MAIN-world net', () => {
     const lines = info.mock.calls.map((c) => String(c[0]));
     expect(
       lines.some((l) =>
-        l.endsWith('net.blocked tier=2 category=other transport=beacon'),
+        l.endsWith(
+          'net.blocked tier=2 category=other transport=beacon cause=masked',
+        ),
       ),
     ).toBe(true);
   });

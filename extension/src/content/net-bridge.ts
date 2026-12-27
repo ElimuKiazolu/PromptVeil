@@ -94,6 +94,7 @@ function reportDetails(report: NetReport): DevDetails {
         tier: report.tier,
         category: report.category,
         transport: report.transport,
+        cause: report.cause,
       };
     case 'net.skipped-binary':
       return {

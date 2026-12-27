@@ -273,16 +273,18 @@ export function geminiPageMain(): void {
     if (button) button.replaceWith(next);
     else actions.append(next);
   };
-  const paragraphs = (el: HTMLElement): string =>
-    Array.from(el.querySelectorAll('p'), (p) => p.textContent).join('\n');
 
   /**
    * The composer as Lexical keeps it (live, 27 Dec 2026): its own model of
    * paragraphs, changed only by beforeinput events it handles itself
-   * (typed or dispatched), and rendered back over anything else that
-   * changed the DOM (execCommand('insertText') reverts, as live).
+   * (typed or dispatched) and by paste, and rendered back over anything
+   * else that changed the DOM (execCommand('insertText') reverts, as live).
+   * The prompt Gemini sends is its own state, which follows typing and
+   * paste only (live probe, 27 Dec 2026): a dispatched beforeinput changes
+   * what the composer shows, not what is sent.
    */
   let model: string[] = [''];
+  let prompt = '';
   interface Point {
     readonly line: number;
     readonly offset: number;
@@ -345,6 +347,7 @@ export function geminiPageMain(): void {
   };
   const clearEditor = (): void => {
     model = [''];
+    prompt = '';
     renderComposer(null);
   };
   const lexicalEditor = (): void => {
@@ -396,13 +399,43 @@ export function geminiPageMain(): void {
           return;
       }
       event.preventDefault();
-      handled = true;
       renderComposer(caret);
+      if (!event.isTrusted) return;
+      prompt = model.join('\n');
+      handled = true;
       // Lexical's edits end in an input event, as typing does live.
       el.dispatchEvent(
         new InputEvent('input', {
           inputType: event.inputType,
           data: event.data,
+          bubbles: true,
+        }),
+      );
+    });
+    el.addEventListener('paste', (event) => {
+      const data = event.clipboardData?.getData('text/plain');
+      if (data === undefined) return;
+      event.preventDefault();
+      const selection = getSelection();
+      if (!selection || selection.rangeCount === 0) return;
+      const range = selection.getRangeAt(0);
+      let start = pointOf(range.startContainer, range.startOffset);
+      let end = pointOf(range.endContainer, range.endOffset);
+      if (!before(start, end)) [start, end] = [end, start];
+      const caret = cut(start, end);
+      const line = model[caret.line] ?? '';
+      const pasted = data.replace(/\r\n?/g, '\n').split('\n');
+      const last = pasted.length - 1;
+      pasted[0] = line.slice(0, caret.offset) + (pasted[0] ?? '');
+      const offset = (pasted[last] ?? '').length;
+      pasted[last] = (pasted[last] ?? '') + line.slice(caret.offset);
+      model.splice(caret.line, 1, ...pasted);
+      renderComposer({ line: caret.line + last, offset });
+      prompt = model.join('\n');
+      handled = true;
+      el.dispatchEvent(
+        new InputEvent('input', {
+          inputType: 'insertFromPaste',
           bubbles: true,
         }),
       );
@@ -612,11 +645,11 @@ export function geminiPageMain(): void {
 
   const send = (): void => {
     if (streaming) return;
-    const prompt = paragraphs(editor());
-    if (!prompt.trim()) return;
+    const text = prompt;
+    if (!text.trim()) return;
     clearEditor();
     const startedIn = current;
-    void streamSend(prompt).then(
+    void streamSend(text).then(
       (id) => {
         if (startedIn === null && current === null) {
           setTimeout(() => {

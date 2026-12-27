@@ -46,6 +46,10 @@ function setParagraphs(editor: HTMLElement, lines: string[]): void {
 
 afterEach(() => {
   Reflect.deleteProperty(document, 'execCommand');
+  if (document.defaultView) {
+    Reflect.deleteProperty(document.defaultView, 'DataTransfer');
+    Reflect.deleteProperty(document.defaultView, 'ClipboardEvent');
+  }
   document.body.replaceChildren();
 });
 
@@ -345,13 +349,50 @@ describe('Gemini redesign (27 Dec 2026)', () => {
     expect(sendEventComposer(adapter, press)).toBeNull();
   });
 
+  /** DataTransfer and ClipboardEvent, which jsdom does not have. */
+  class FakeDataTransfer {
+    private readonly items = new Map<string, string>();
+    setData(format: string, value: string): void {
+      this.items.set(format, value);
+    }
+    getData(format: string): string {
+      return this.items.get(format) ?? '';
+    }
+  }
+  class FakeClipboardEvent extends Event {
+    readonly clipboardData: FakeDataTransfer | null;
+    constructor(
+      type: string,
+      init: EventInit & { clipboardData?: FakeDataTransfer } = {},
+    ) {
+      super(type, init);
+      this.clipboardData = init.clipboardData ?? null;
+    }
+  }
+  const withClipboard = (): void => {
+    const view = document.defaultView;
+    if (!view) throw new Error('no window');
+    for (const [name, value] of [
+      ['DataTransfer', FakeDataTransfer],
+      ['ClipboardEvent', FakeClipboardEvent],
+    ] as const) {
+      Object.defineProperty(view, name, { configurable: true, value });
+    }
+  };
+
   /**
-   * A stand-in for Lexical: it applies beforeinput events to its own model
-   * (select-all replaced as a whole) and puts its text back after anything
-   * else changes the DOM, as the live editor does after execCommand.
+   * A stand-in for Lexical as live (27 Dec 2026): it applies beforeinput
+   * events and pastes to its own model (select-all replaced as a whole) and
+   * puts its text back after anything else changes the DOM, as after
+   * execCommand. The prompt Gemini sends follows pastes only: a dispatched
+   * beforeinput changes what is shown, not what is sent.
    */
-  function fakeLexical(editor: HTMLElement): { events: string[] } {
+  function fakeLexical(editor: HTMLElement): {
+    events: string[];
+    sent: () => string;
+  } {
     let model = ['Plan the rota for next week.', 'Keep it short.'];
+    let prompt = model.join('\n');
     let replaceAll = false;
     const events: string[] = [];
     const render = (): void => {
@@ -360,13 +401,16 @@ describe('Gemini redesign (27 Dec 2026)', () => {
     document.addEventListener('selectionchange', () => {
       replaceAll = true;
     });
-    editor.addEventListener('beforeinput', (event) => {
-      events.push(event.inputType);
-      event.preventDefault();
+    const take = (): void => {
       if (replaceAll) {
         model = [''];
         replaceAll = false;
       }
+    };
+    editor.addEventListener('beforeinput', (event) => {
+      events.push(event.inputType);
+      event.preventDefault();
+      take();
       const last = model.length - 1;
       if (event.inputType === 'insertText') {
         model[last] = `${model[last] ?? ''}${event.data ?? ''}`;
@@ -374,7 +418,23 @@ describe('Gemini redesign (27 Dec 2026)', () => {
         model.push('');
       } else if (event.inputType === 'deleteContentBackward') {
         model = [''];
+        prompt = '';
       }
+      render();
+    });
+    editor.addEventListener('paste', (event) => {
+      events.push('paste');
+      event.preventDefault();
+      take();
+      const transfer: unknown = Reflect.get(event, 'clipboardData');
+      const data =
+        transfer instanceof FakeDataTransfer
+          ? transfer.getData('text/plain')
+          : '';
+      const lines = data.split('\n');
+      model[model.length - 1] = `${model.at(-1) ?? ''}${lines[0] ?? ''}`;
+      model.push(...lines.slice(1));
+      prompt = model.join('\n');
       render();
     });
     Object.defineProperty(document, 'execCommand', {
@@ -385,28 +445,26 @@ describe('Gemini redesign (27 Dec 2026)', () => {
         return true;
       }),
     });
-    return { events };
+    return { events, sent: () => prompt };
   }
 
-  it('writes each line as a beforeinput event and checks the read-back', async () => {
+  it('writes the text as one paste, so the prompt Gemini sends is the one written', async () => {
+    withClipboard();
     load('composer-text-2026-12');
     const composer = main();
     const editor = composer.getEditor();
     if (!editor) throw new Error('no editor');
-    const { events } = fakeLexical(editor);
+    const { events, sent } = fakeLexical(editor);
     await composer.writePrompt('Masked\n\ntext');
     expect(composer.readPrompt()).toBe('Masked\n\ntext');
-    expect(events).toEqual([
-      'insertText',
-      'insertParagraph',
-      'insertParagraph',
-      'insertText',
-    ]);
+    expect(sent()).toBe('Masked\n\ntext');
+    expect(events).toEqual(['paste']);
     await composer.writePrompt('');
     expect(composer.readPrompt()).toBe('');
   });
 
-  it('fails the write when the editor does not take the events', async () => {
+  it('fails the write when the editor does not take the paste', async () => {
+    withClipboard();
     load('composer-text-2026-12');
     const composer = main();
     // No editor handler: the text stays as typed, so the read-back differs.
