@@ -853,6 +853,11 @@ export interface TransformOptions {
   readonly review?: boolean;
   /** Show it whenever a value would be masked ("Review every send"). */
   readonly reviewIfMasked?: boolean;
+  /**
+   * False when the panel never opens by itself (review mode off): possible
+   * values are then masked without asking.
+   */
+  readonly reviewPossible?: boolean;
 }
 
 /** One value a send masked, as the status mark's summary shows it. */
@@ -1209,7 +1214,8 @@ export function createPipeline(options: PipelineOptions): Pipeline {
       review !== undefined &&
       (request.review === true ||
         (request.reviewIfMasked === true && spans.length > 0) ||
-        extras.some((extra) => extra.status === 'possible'))
+        (request.reviewPossible !== false &&
+          extras.some((extra) => extra.status === 'possible')))
     ) {
       reviewed = true;
       interface Candidate {
@@ -1319,6 +1325,22 @@ export function createPipeline(options: PipelineOptions): Pipeline {
         for (const detection of extraSpans.get(key) ?? []) {
           spans.push({ detection, key });
         }
+      }
+      spans.sort((a, b) => a.detection.start - b.detection.start);
+    }
+
+    // Review off: possible values are masked as their reading says.
+    if (!reviewed && request.reviewPossible === false) {
+      for (const extra of extras) {
+        if (extra.status !== 'possible') continue;
+        if (!items.has(extra.key)) {
+          items.set(extra.key, extra.item);
+          others.set(
+            extra.key,
+            otherReadings(extra.detection, options.entityTypes()),
+          );
+        }
+        spans.push({ detection: extra.detection, key: extra.key });
       }
       spans.sort((a, b) => a.detection.start - b.detection.start);
     }

@@ -120,7 +120,8 @@ describe('watchSettings', () => {
     events.fire({ retentionDays: { newValue: 7 } });
     events.fire({ entityTypes: { newValue: { CARD: false } } }, 'sync');
     events.fire({ entityTypes: {} });
-    expect(seen).toEqual([true, true]);
+    // Every setting is followed (P10: the content script reads them all).
+    expect(seen).toEqual([true, true, true]);
     watcher.dispose();
     expect(events.count()).toBe(0);
   });

@@ -37,6 +37,8 @@ export type NetChannelMessage =
   | 'progress'
   /** The user paused PromptVeil for the site (settings), or resumed it. */
   | 'pause'
+  /** The user's email policy (FB-1), replacing the previous one. */
+  | 'policy'
   /**
    * The page wrote text to the clipboard (its Copy buttons): the isolated
    * side restores this chat's stand-ins and writes the clipboard itself
@@ -345,6 +347,31 @@ export function parseCopied(detail: unknown): NetCopied | null {
   return { id: record.id as number, done: record.done };
 }
 
+/**
+ * The email policy for tier 1 (FB-1): every email that is not a stand-in
+ * stops a write ('all'), only the user's listed emails do ('only', keyed
+ * hashes of their compact forms), or none ('off'). Set from extension
+ * settings only; the page cannot send it.
+ */
+export interface NetPolicy {
+  email: 'all' | 'only' | 'off';
+  only: string[];
+}
+
+export function parsePolicy(detail: unknown): NetPolicy | null {
+  const record = parseObject(detail);
+  if (record === null) return null;
+  const { email } = record;
+  const only = stringArray(record.only);
+  if (
+    (email !== 'all' && email !== 'only' && email !== 'off') ||
+    !only?.every((hash) => HASH_PATTERN.test(hash))
+  ) {
+    return null;
+  }
+  return { email, only };
+}
+
 export function parsePause(detail: unknown): NetPause | null {
   const record = parseObject(detail);
   if (record === null || typeof record.paused !== 'boolean') return null;
@@ -404,7 +431,13 @@ export type NetTransport = 'fetch' | 'xhr' | 'websocket' | 'beacon';
  * other first-party write ('write'), or a request that is not one ('other').
  */
 export type NetCategory =
-  'message' | 'writing-block' | 'background' | 'write' | 'other';
+  | 'message'
+  | 'writing-block'
+  | 'background'
+  | 'write'
+  /** A read (GET, HEAD) from the site's own hosts: URL checked silently. */
+  | 'read'
+  | 'other';
 
 /** Why a request body (or part of it) was not read (src/net/body.ts). */
 export type NetSkipReason =
@@ -585,6 +618,7 @@ const CATEGORIES: readonly string[] = [
   'message',
   'writing-block',
   'background',
+  'read',
   'write',
   'other',
 ];

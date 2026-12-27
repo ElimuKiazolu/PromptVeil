@@ -28,6 +28,7 @@ function setUp(withHandlers = true) {
       messenger: createMessenger(PROTOCOL, ext.background),
       vault,
       tabs: ext.tabs,
+      origin: 'chrome-extension://test-id/',
     });
   }
   const tab = ext.openTab('https://chatgpt.com/');

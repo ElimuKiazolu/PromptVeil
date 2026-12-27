@@ -70,6 +70,13 @@ export interface SiteAdapter {
    * stand-in address the site would send to (P9.2 warning).
    */
   readonly emailCards?: string;
+  /**
+   * The site's chat-rename fields (selectors), whose save goes through a
+   * masked rename (SiteNetRules.renames): only these are shown with the
+   * real title. Absent until a live capture names them, which keeps the
+   * rename box as the site fills it (P9.2 fix).
+   */
+  readonly renameInputs?: string;
 }
 
 /**

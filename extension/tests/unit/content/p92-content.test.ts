@@ -117,25 +117,31 @@ describe('copy restoration', () => {
 });
 
 describe('the rename box', () => {
-  it('shows the real title once when a site-filled field gets the focus', () => {
+  const restore = (text: string): string | null =>
+    text.includes(MAPPING.standIn)
+      ? text.replace(MAPPING.standIn, MAPPING.real)
+      : null;
+  const field = (attributes: Record<string, string>): HTMLInputElement => {
     const input = document.createElement('input');
+    for (const [name, value] of Object.entries(attributes)) {
+      input.setAttribute(name, value);
+    }
     input.value = 'Notes for kai.ross@example.net';
     document.body.append(input);
+    return input;
+  };
+  const adapterWith = (renameInputs?: string): SiteAdapter =>
+    ({
+      composerFor: () => null,
+      ...(renameInputs === undefined ? {} : { renameInputs }),
+    }) as unknown as SiteAdapter;
+
+  it('shows the real title once in a known rename field', () => {
+    const input = field({ 'data-rename': '' });
     const inputs: string[] = [];
     input.addEventListener('input', () => inputs.push(input.value));
     const controller = new AbortController();
-    const adapter = { composerFor: () => null } as unknown as SiteAdapter;
-    startRenameBox(
-      adapter,
-      (text) => {
-        const matcher = createRestoreMatcher([MAPPING]);
-        const found = matcher.find(text);
-        return found.length === 0
-          ? null
-          : text.replace(MAPPING.standIn, MAPPING.real);
-      },
-      controller.signal,
-    );
+    startRenameBox(adapterWith('[data-rename]'), restore, controller.signal);
     input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
     expect(input.value).toBe('Notes for robin_hale@example.com');
     expect(inputs).toEqual(['Notes for robin_hale@example.com']);
@@ -146,15 +152,21 @@ describe('the rename box', () => {
     controller.abort();
   });
 
-  it('never touches a composer field', () => {
-    const input = document.createElement('input');
-    input.value = 'kai.ross@example.net';
-    document.body.append(input);
+  it('never writes a real value into any other field (a search box)', () => {
+    const search = field({ type: 'search' });
     const controller = new AbortController();
-    const adapter = { composerFor: () => ({}) } as unknown as SiteAdapter;
-    startRenameBox(adapter, () => 'real', controller.signal);
+    startRenameBox(adapterWith('[data-rename]'), restore, controller.signal);
+    search.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    expect(search.value).toBe('Notes for kai.ross@example.net');
+    controller.abort();
+  });
+
+  it('writes nothing while the adapter names no rename field', () => {
+    const input = field({ 'data-rename': '' });
+    const controller = new AbortController();
+    startRenameBox(adapterWith(), restore, controller.signal);
     input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-    expect(input.value).toBe('kai.ross@example.net');
+    expect(input.value).toBe('Notes for kai.ross@example.net');
     controller.abort();
   });
 });

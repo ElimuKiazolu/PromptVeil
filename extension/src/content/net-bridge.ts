@@ -207,6 +207,13 @@ export interface NetBridge {
   /** The user paused PromptVeil for the site (settings), or resumed it. */
   setPaused(paused: boolean): void;
   /**
+   * The user's email policy for tier 1 (FB-1): 'only' with the compact
+   * forms of the listed emails.
+   */
+  setEmailPolicy(mode: 'all' | 'only' | 'off', only: readonly string[]): void;
+  /** Every mapping given to the net in this page (sync and learn). */
+  knownMappings(): readonly StandInMapping[];
+  /**
    * Answers the page's clipboard writes: resolves true when it wrote the
    * clipboard itself with this chat's real values.
    */
@@ -274,6 +281,8 @@ export function startNetBridge(doc: Document = document): NetBridge {
     devlog('net.draft', { count: hashes.size });
   };
   const allowed = new Set<string>();
+  /** Mappings given to the net (their real values stay in this world). */
+  const known = new Map<string, StandInMapping>();
   const dispatchAddition = (addition: NetAddition): void => {
     doc.dispatchEvent(
       new CustomEvent(netChannelEvent(key, 'add'), {
@@ -298,6 +307,7 @@ export function startNetBridge(doc: Document = document): NetBridge {
     for (const mapping of mappings) {
       if (synced.has(mapping.standIn)) continue;
       synced.add(mapping.standIn);
+      known.set(mapping.standIn, mapping);
       for (const form of formsOf(mapping)) {
         const formHash = hash(form);
         if (mapping.entity !== undefined) {
@@ -470,6 +480,18 @@ export function startNetBridge(doc: Document = document): NetBridge {
       });
       devlog('net.released', { count: forms.length });
     },
+    setEmailPolicy(mode, only) {
+      if (!ready) return;
+      doc.dispatchEvent(
+        new CustomEvent(netChannelEvent(key, 'policy'), {
+          detail: JSON.stringify({
+            email: mode,
+            only: [...new Set(only.map((form) => hash(form)))],
+          }),
+        }),
+      );
+    },
+    knownMappings: () => [...known.values()],
     setPaused(paused) {
       if (!ready) return;
       doc.dispatchEvent(

@@ -1,4 +1,4 @@
-import type { EntityType } from '../../shared/entities.ts';
+import type { EntitySubtype, EntityType } from '../../shared/entities.ts';
 import type { DateOrder } from '../dates/writing.ts';
 
 /**
@@ -44,6 +44,9 @@ export interface StandInMapping {
    * and for the case of a whole name restored in lower case or capitals.
    */
   readonly entity?: EntityType;
+  /** The value's format and normal form (the user's per-type policies). */
+  readonly subtype?: EntitySubtype | null;
+  readonly normalised?: string;
   /** For boundary 'joined': the name's parts on both sides and the joiner. */
   readonly joined?: JoinedName;
 }

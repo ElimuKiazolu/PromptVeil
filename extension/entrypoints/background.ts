@@ -7,12 +7,15 @@ import {
 } from '@/src/background/maintenance.ts';
 import { startNerService } from '@/src/background/ner-service.ts';
 import { registerPolicyHandlers } from '@/src/background/policy-host.ts';
+import { isExtensionPage } from '@/src/background/sites.ts';
+import { migrateSettings } from '@/src/shared/settings-store.ts';
 import { registerVaultHandlers } from '@/src/background/vault-host.ts';
 import { notifyTabs } from '@/src/background/tab-notices.ts';
 import { startBenchOffscreenHost } from '@/src/dev/bench/background.ts';
 import { VaultError } from '@/src/core/vault/errors.ts';
 import { createVaultService } from '@/src/core/vault/service.ts';
 import { devlog } from '@/src/shared/devlog.ts';
+import type { EntityType } from '@/src/shared/entities.ts';
 import { createMessenger, PROTOCOL } from '@/src/shared/messaging.ts';
 import type { NerErrorCode } from '@/src/shared/ner-protocol.ts';
 
@@ -55,7 +58,29 @@ export default defineBackground(() => {
   });
 
   // The user's per-value rules (Review panel; options page from P10).
-  registerPolicyHandlers({ messenger, vault, tabs: browser.tabs });
+  registerPolicyHandlers({
+    messenger,
+    vault,
+    tabs: browser.tabs,
+    origin: browser.runtime.getURL('/'),
+  });
+  // Delete-all from the options page (extension pages only).
+  messenger.handle('admin.deleteAll', async (_request, sender) => {
+    if (
+      !isExtensionPage(sender, browser.runtime.getURL('/'), ['/options.html'])
+    ) {
+      return { status: 'error' };
+    }
+    try {
+      const state = await deleteEverything(deps);
+      return state.status === 'ready' ? { status: 'ok' } : { status: 'error' };
+    } catch (error) {
+      reportFailure(error);
+      return { status: 'error' };
+    }
+  });
+  // Stored settings brought to the current version (P10).
+  migrateSettings(browser.storage.local).catch(reportFailure);
 
   // NER for the content scripts (offscreen document and model worker).
   // Development builds also serve their NER test page and can be told to
@@ -134,6 +159,26 @@ export default defineBackground(() => {
             await notifyTabs(browser.tabs, { name: 'policy.changed' });
           }
           return removed;
+        },
+        /**
+         * Adds a rule for every site (browser checks; the options page
+         * saves through policy.save) and tells the tabs.
+         */
+        addRule: async (rule: {
+          list: 'always_mask' | 'never_mask';
+          type: EntityType;
+          value: string;
+          normalised: string;
+        }) => {
+          const id = await vault.savePolicy({
+            ...rule,
+            subtype: null,
+            scope: 'everywhere',
+            profile: null,
+            standIn: null,
+          });
+          await notifyTabs(browser.tabs, { name: 'policy.changed' });
+          return id;
         },
         /** Fails every NER request with `code` until called with null. */
         nerFail: (code: NerErrorCode | null) => {

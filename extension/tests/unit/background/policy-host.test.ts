@@ -45,6 +45,7 @@ function setUp() {
     messenger: createMessenger(PROTOCOL, ext.background),
     vault,
     tabs: ext.tabs,
+    origin: 'chrome-extension://test-id/',
   });
   const open = (url: string) => {
     const tab = ext.openTab(url);

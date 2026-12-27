@@ -373,51 +373,79 @@ export const p92Checks: readonly Check[] = [
       }),
   },
   {
-    id: 'rename-box-real-title',
+    id: 'site-fields-keep-stand-ins',
     title:
-      'the rename box, filled by the site with the stand-in title, shows the real title when it opens; saving sends the stand-ins (masked rename)',
+      'fields the site filled with stand-ins (the rename box until its live selector is known, a search box) keep them on focus: no real value is written where the page may send it unmasked',
     phase: 'P9.2',
     run: (h) =>
       eachSite(h, async (tab, site) => {
-        const email = real(generated.email(`rename box ${site}`));
+        const email = real(generated.email(`fields ${site}`));
         const sent = await tab.send(`Write to ${email} today.`, {
           newChat: true,
         });
         const standIn = emailIn(sent.received);
         await tab.waitForText([email]);
-        // The site fills the field from its own state (the stand-in title).
         await tab.page.evaluate((title) => {
-          const input = document.getElementById('rename-input');
-          if (input instanceof HTMLInputElement) input.value = title;
+          const rename = document.getElementById('rename-input');
+          if (rename instanceof HTMLInputElement) rename.value = title;
+          const search = document.createElement('input');
+          search.type = 'search';
+          search.id = 'pv-search';
+          search.value = title;
+          document.body.append(search);
         }, `Notes for ${standIn}`);
-        await tab.page.focus('#rename-input');
-        const shown = await waitFor(
-          async () => {
-            const value = await tab.page.$eval('#rename-input', (el) =>
-              el instanceof HTMLInputElement ? el.value : '',
-            );
-            return value.includes(email) ? value : null;
-          },
-          5_000,
-          'the real title in the rename box',
+        for (const selector of ['#rename-input', '#pv-search']) {
+          await tab.page.focus(selector);
+          await sleep(300);
+          const value = await tab.page.$eval(selector, (el) =>
+            el instanceof HTMLInputElement ? el.value : '',
+          );
+          assert(
+            !carries(value, email),
+            `${selector} was given the real value`,
+          );
+          assert(value.includes(standIn), `${selector} lost the stand-in`);
+        }
+      }),
+  },
+  {
+    id: 'get-url-silent-check',
+    title:
+      'a read (GET) from the site’s own host whose URL carries a value typed in the composer (not sent) is blocked silently; a clean read passes',
+    phase: 'P9.2',
+    run: (h) =>
+      eachSite(h, async (tab, site) => {
+        const email = real(generated.email(`get url ${site}`));
+        const mark = h.logs.mark();
+        await tab.type(`Search for ${email} please`);
+        await h.logs.waitFor(/net\.draft count=[1-9]/, mark, 10_000);
+        const path =
+          tab.profile === CLAUDE
+            ? '/api/search'
+            : tab.profile === GEMINI
+              ? '/_/BardChatUi/search'
+              : '/backend-api/search';
+        const withValue = await tab.request({
+          transport: 'fetch',
+          method: 'GET',
+          url: `${path}?q=${encodeURIComponent(email)}`,
+          body: null,
+        });
+        assert(
+          withValue === 'blocked',
+          `the read with the value was ${withValue}`,
         );
-        assert(shown === `Notes for ${email}`, 'unexpected rename box text');
-        const before = h.site.requests.length;
-        await tab.page.click('#rename-save');
-        const renamed = await waitFor(
-          () =>
-            h.site.requests
-              .slice(before)
-              .find(
-                (r) =>
-                  r.method !== 'GET' &&
-                  (r.body.includes('title') || r.body.includes('"name"')),
-              ),
-          10_000,
-          'the rename request',
+        const clean = await tab.request({
+          transport: 'fetch',
+          method: 'GET',
+          url: `${path}?q=weekly%20plan`,
+          body: null,
+        });
+        assert(clean !== 'blocked', 'a clean read was blocked');
+        const shown = (await tab.notices()).filter(
+          (notice) => notice.title !== '(status)',
         );
-        assert(!carries(renamed.body, email), 'the rename sent the real value');
-        assert(renamed.body.includes(standIn), 'the rename lacks the stand-in');
+        assert(shown.length === 0, 'a notice was shown for a read');
       }),
   },
   {

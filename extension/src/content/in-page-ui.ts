@@ -73,6 +73,12 @@ export interface InPageUi {
   lastSend(entries: readonly MaskedEntry[]): void;
   /** The net stopped a request on this page. */
   requestBlocked(): void;
+  /** What the popup shows of this tab (types and stand-ins only). */
+  state(): {
+    lastSend: readonly MaskedEntry[] | null;
+    blockedRequests: number;
+    working: boolean;
+  };
 }
 
 /** A blocked send's reason code in the mark's terms. */
@@ -335,6 +341,11 @@ export function startInPageUi(options: InPageUiOptions): InPageUi {
     requestBlocked() {
       blockedRequests += 1;
     },
+    state: () => ({
+      lastSend: lastEntries,
+      blockedRequests,
+      working: !isStopped,
+    }),
     useRestored(restored, source) {
       if (restoredText !== null) return;
       restoredText = { restored, source };

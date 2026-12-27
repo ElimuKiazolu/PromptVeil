@@ -430,6 +430,36 @@ describe("the user's own decisions (P9)", () => {
   });
 });
 
+describe('the email policy on tier 1 (FB-1)', () => {
+  const texts = (value: string) => ({ all: [value], user: [value] });
+  const hashOf = (value: string): string => matcher.hash(compactForm(value));
+
+  it('stops no email when emails are off', () => {
+    const k: NetKnowledge = {
+      ...knowledge(),
+      emailPolicy: { mode: 'off', only: new Set() },
+    };
+    expect(decideRequest(texts('mail dana@example.com'), k, true)).toEqual({
+      block: false,
+    });
+  });
+
+  it('stops only the listed emails in "only"', () => {
+    const k: NetKnowledge = {
+      ...knowledge(),
+      emailPolicy: {
+        mode: 'only',
+        only: new Set([hashOf('dana@example.com')]),
+      },
+    };
+    expect(decideRequest(texts('mail kai@example.org'), k, true)).toEqual({
+      block: false,
+    });
+    const verdict = decideRequest(texts('mail dana@example.com'), k, true);
+    expect(verdict.block && verdict.tier).toBe(1);
+  });
+});
+
 describe('compactForms', () => {
   it('adds the unescaped form only when it differs', () => {
     expect(compactForms('07400 123456')).toEqual(['07400123456']);

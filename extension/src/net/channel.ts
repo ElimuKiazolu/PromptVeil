@@ -8,12 +8,14 @@ import {
   parseDraft,
   parseCopied,
   parsePause,
+  parsePolicy,
   parseProgress,
   parseVerdict,
   type NetAddition,
   type NetCategory,
   type NetDraft,
   type NetPause,
+  type NetPolicy,
   type NetReport,
 } from '@/src/shared/net-protocol.ts';
 import { originalFunction } from './wrappers.ts';
@@ -59,6 +61,8 @@ export interface MainChannelHandlers {
   onDraft(draft: NetDraft): void;
   /** The user paused PromptVeil for the site, or resumed it. */
   onPause?(pause: NetPause): void;
+  /** The user's email policy for tier 1. */
+  onPolicy?(policy: NetPolicy): void;
   /**
    * Development builds: the assisted live checks' audit set (replaces the
    * previous one); requests that carry it are reported, never blocked.
@@ -131,6 +135,12 @@ export function startMainChannel(
     if (pause) handlers.onPause?.(pause);
   };
 
+  const onPolicy = (event: Event): void => {
+    if (!(event instanceof CustomEventCtor)) return;
+    const policy = parsePolicy(event.detail);
+    if (policy) handlers.onPolicy?.(policy);
+  };
+
   const onAudit = (event: Event): void => {
     if (!(event instanceof CustomEventCtor)) return;
     const audit = parseDraft(event.detail);
@@ -167,6 +177,7 @@ export function startMainChannel(
     addListener.call(doc, netChannelEvent(offered, 'add'), onAdd);
     addListener.call(doc, netChannelEvent(offered, 'draft'), onDraft);
     addListener.call(doc, netChannelEvent(offered, 'pause'), onPause);
+    addListener.call(doc, netChannelEvent(offered, 'policy'), onPolicy);
     addListener.call(doc, netChannelEvent(offered, 'copied'), onCopied);
     if (import.meta.env.DEV) {
       addListener.call(doc, netChannelEvent(offered, 'audit'), onAudit);

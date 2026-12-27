@@ -1,12 +1,13 @@
 /**
  * The rename box shows the real title (P9.2). Sites fill a chat's rename
  * field from their own state, so it opens with the stand-in title; when
- * the user focuses a text field the site filled with this site's
- * stand-ins, it is set to the real title once, through the field's own
- * value setter and an input event, as typing would. Saving then goes
- * through the masked rename (stand-ins are sent); a rename the net cannot
- * mask is blocked as before. Composers, edit boxes and fields the user
- * typed into are never touched.
+ * the user focuses one of the adapter's known rename fields (whose save
+ * goes through a masked rename, so stand-ins are sent), it is set to the
+ * real title once, through the field's own value setter and an input
+ * event, as typing would. Only those fields: any other text field (a
+ * search box, an autosaved field) may send its contents in requests the
+ * net does not mask, so it is never given a real value. Without known
+ * rename fields (the adapter lists none yet) nothing is written.
  */
 import type { SiteAdapter } from '@/src/adapters/types.ts';
 import { devlog } from '@/src/shared/devlog.ts';
@@ -20,6 +21,8 @@ export function startRenameBox(
   signal: AbortSignal,
   doc: Document = document,
 ): void {
+  const renameInputs = adapter.renameInputs;
+  if (renameInputs === undefined) return;
   /** Fields already set (or typed into) during this focus. */
   const handled = new WeakSet<Element>();
   doc.addEventListener(
@@ -29,6 +32,7 @@ export function startRenameBox(
       if (
         !(field instanceof HTMLInputElement) ||
         !TEXT_TYPES.has(field.getAttribute('type') ?? '') ||
+        !field.matches(renameInputs) ||
         field.readOnly ||
         field.disabled ||
         handled.has(field) ||

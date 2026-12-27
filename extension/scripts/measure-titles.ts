@@ -42,7 +42,7 @@ import type { Yielder } from '../src/core/detect/schedule.ts';
 import { checkUserTexts } from '../src/core/net/write-check.ts';
 import { needsMasking } from '../src/core/pipeline.ts';
 import { DEFAULT_SETTINGS } from '../src/shared/settings.ts';
-import type { EntityType } from '../src/shared/entities.ts';
+import { ENTITY_TYPES, type EntityType } from '../src/shared/entities.ts';
 import { loadModel, seeded } from './ner-eval.ts';
 
 const at = (path: string): string =>
@@ -225,11 +225,8 @@ const batch: NerBatch = async (texts) => {
   return out;
 };
 const immediate: Yielder = { now: () => 0, yieldNow: () => Promise.resolve() };
-const types = new Set<EntityType>(
-  (
-    Object.entries(DEFAULT_SETTINGS.entityTypes) as [EntityType, boolean][]
-  ).flatMap(([type, on]) => (on ? [type] : [])),
-);
+// Every type on, as the defaults have it.
+const types = new Set<EntityType>(ENTITY_TYPES);
 const config: DetectionConfig = {
   homeRegions: ['GB'],
   preferredRegions: [],

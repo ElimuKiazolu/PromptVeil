@@ -3,6 +3,7 @@ import {
   alwaysValues,
   applyPolicies,
   isAlwaysMasked,
+  isLetThrough,
 } from '@/src/core/policy/apply.ts';
 import { PolicyIndex, type ValuePolicy } from '@/src/core/policy/types.ts';
 import type { Detection } from '@/src/shared/entities.ts';
@@ -123,5 +124,57 @@ describe('applyPolicies', () => {
         here: true,
       },
     ]);
+  });
+});
+
+describe('per-type policies (FB-1)', () => {
+  const email = (value: string): Detection =>
+    found({ type: 'EMAIL', value, status: 'confirmed', source: 'rule' });
+  const index = new PolicyIndex(
+    [
+      rule({
+        type: 'EMAIL',
+        value: 'a@example.com',
+        normalised: 'a@example.com',
+      }),
+      rule({
+        id: 'n',
+        type: 'EMAIL',
+        list: 'never_mask',
+        value: 'b@example.com',
+        normalised: 'b@example.com',
+      }),
+    ],
+    'chatgpt',
+  );
+  const both = [
+    email('a@example.com'),
+    email('b@example.com'),
+    email('c@example.com'),
+  ];
+  const kept = (mode: 'all' | 'only' | 'except' | 'off') =>
+    applyPolicies(both, index, lower, () => mode).detections.map(
+      (d) => d.value,
+    );
+
+  it('masks all but the never list in "all" and "except"', () => {
+    expect(kept('all')).toEqual(['a@example.com', 'c@example.com']);
+    expect(kept('except')).toEqual(['a@example.com', 'c@example.com']);
+  });
+
+  it('masks only the always list in "only"', () => {
+    expect(kept('only')).toEqual(['a@example.com']);
+  });
+
+  it('masks nothing of a type that is off, not even listed values', () => {
+    expect(kept('off')).toEqual([]);
+  });
+
+  it('tells the net the same values go out as written', () => {
+    expect(isLetThrough('EMAIL', 'c@example.com', 'only', index)).toBe(true);
+    expect(isLetThrough('EMAIL', 'a@example.com', 'only', index)).toBe(false);
+    expect(isLetThrough('EMAIL', 'a@example.com', 'off', index)).toBe(true);
+    expect(isLetThrough('EMAIL', 'b@example.com', 'all', index)).toBe(true);
+    expect(isLetThrough('EMAIL', 'c@example.com', 'all', index)).toBe(false);
   });
 });

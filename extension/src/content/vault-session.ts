@@ -549,6 +549,8 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
         boundary: boundaryFor(type, standIn),
         netForms: netForms(type, real, normalised),
         entity: type,
+        subtype: kind.subtype,
+        normalised,
         variants: variantsFor(type, standIn, normalised, parts),
       },
     });

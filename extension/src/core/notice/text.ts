@@ -37,6 +37,7 @@ export function noticeSurfaceFor(category: NetCategory): NoticeSurface | null {
     case 'message':
       return 'message';
     case 'background':
+    case 'read':
       return null;
     case 'write':
     case 'other':

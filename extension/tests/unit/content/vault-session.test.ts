@@ -200,6 +200,9 @@ describe('vault session', () => {
         netForms: ['danawhitfieldexamplecom'],
         // Names the type in notices about stopped requests.
         entity: 'EMAIL',
+        // The user's per-type policies read these (P10).
+        subtype: null,
+        normalised: DANA.normalised,
       },
     ]);
     expect(after.log).toEqual(['net 1', 'source 1']);
@@ -658,6 +661,8 @@ describe('vault session in the page', () => {
     release: () => undefined,
     setPaused: () => undefined,
     setCopier: () => undefined,
+    setEmailPolicy: () => undefined,
+    knownMappings: () => [],
     sync: (mappings) => {
       synced.push(mappings.length);
     },

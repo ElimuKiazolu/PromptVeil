@@ -212,6 +212,8 @@ describe('a Send before detection is ready', () => {
     release: () => undefined,
     setPaused: () => undefined,
     setCopier: () => undefined,
+    setEmailPolicy: () => undefined,
+    knownMappings: () => [],
   };
 
   function start(load: () => Promise<unknown>) {

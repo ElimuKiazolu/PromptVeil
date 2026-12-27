@@ -74,8 +74,9 @@ import {
   alwaysValues,
   applyPolicies,
   isAlwaysMasked,
+  isLetThrough,
 } from '@/src/core/policy/apply.ts';
-import { policyKey, type PolicyIndex } from '@/src/core/policy/types.ts';
+import { policyKey } from '@/src/core/policy/types.ts';
 import { reasonFor } from '@/src/core/review/types.ts';
 import { promptKey } from '@/src/core/net/prompt-field.ts';
 import { SITE_NAMES } from '@/src/core/notice/text.ts';
@@ -83,8 +84,14 @@ import type { StandInProblem } from '@/src/core/surrogate/own.ts';
 import { createPolicyClient } from './policies.ts';
 import { startCopyRestore } from './copy-restore.ts';
 import { startRenameBox } from './rename-box.ts';
+import {
+  isPopupQuestion,
+  type PopupState,
+} from '@/src/shared/popup-protocol.ts';
 import { startInPageUi } from './in-page-ui.ts';
-import { isPausedFor } from './settings.ts';
+import { isPausedFor, pauseEndsFor } from './settings.ts';
+import { policyModeOf } from '@/src/shared/settings-store.ts';
+import type { TypePolicyMode } from '@/src/shared/settings.ts';
 import { assistHooks } from './assist-hooks.ts';
 import { installAssist } from './assist.ts';
 
@@ -274,8 +281,11 @@ export function startSite(
       ],
       await analyse(runtime),
     );
-    const applied = applyPolicies(found, rules, (value) =>
-      runtime.normalise(value),
+    const applied = applyPolicies(
+      found,
+      rules,
+      (value) => runtime.normalise(value),
+      modeOf,
     );
     return withoutIssued(
       text,
@@ -303,6 +313,7 @@ export function startSite(
     messenger,
     beforePublish: (mappings) => {
       net.sync(mappings);
+      refreshProtection();
       // Names each chat decides for itself: message requests leave them to
       // the message check, which knows the conversation (every other
       // request still checks them). Single-word names: carry-over masks
@@ -700,14 +711,26 @@ export function startSite(
   startWriteNotices({
     adapter,
     net,
-    createLayer: (onDismiss) =>
-      createNoticeLayer({
+    createLayer: (onDismiss) => {
+      const layer = createNoticeLayer({
         onDismiss,
         pageAnchor: () => {
           const editor = adapter.getMainComposer()?.getEditor() ?? null;
           return editor?.closest('form') ?? editor;
         },
-      }),
+      });
+      // Notices switched off in settings: writes are still stopped, quietly.
+      return {
+        ...layer,
+        show: (key, content, placement, announce, tone) => {
+          if (current.notices) {
+            layer.show(key, content, placement, announce, tone);
+          } else {
+            layer.hide(key);
+          }
+        },
+      };
+    },
     scanCard: async (text) =>
       (await checkUserTexts([text], await writeCheck('write'))).items,
     scanTyped: async (text) =>
@@ -739,6 +762,9 @@ export function startSite(
     }
     net.setDraft([...forms]);
   };
+  /** Each value's type policy (FB-1), from the settings in force. */
+  const modeOf = (found: Detection): TypePolicyMode =>
+    policyModeOf(current.all, found.type, found.subtype);
   /** The tab's in-page layer (status mark, Review panel). */
   const ui = startInPageUi({
     adapter,
@@ -786,12 +812,13 @@ export function startSite(
     pauseTimer = null;
     const paused = isPausedFor(from, site, Date.now());
     // A pause with an end: checked again when it ends.
-    if (paused && from.pausedUntil !== null && from.enabled) {
+    const ends = paused ? pauseEndsFor(from, site, Date.now()) : null;
+    if (ends !== null) {
       pauseTimer = setTimeout(
         () => {
           applyPause(current);
         },
-        Math.min(from.pausedUntil - Date.now() + 50, 2 ** 31 - 1),
+        Math.min(ends - Date.now() + 50, 2 ** 31 - 1),
       );
     }
     if (paused === pausedNow) return;
@@ -808,24 +835,71 @@ export function startSite(
   net.onReady(() => {
     if (pausedNow) net.setPaused(true);
   });
-  // The user's never-mask values: the net lets them through everywhere.
-  const allowRules = (index: PolicyIndex): void => {
-    net.allow(
+  /**
+   * What the net lets through, from the user's rules and per-type policies
+   * (FB-1), replacing the last set: never-mask values, and values masked in
+   * this page whose type is off or not on its 'only' list; and the email
+   * policy for tier 1. Recomputed whenever the rules, the settings or the
+   * page's mappings change, so the net and the pipeline never disagree.
+   */
+  const refreshProtection = (): void => {
+    const index = policies.current();
+    if (index === null || !net.isReady()) return;
+    const forms = index
+      .never()
+      .flatMap((rule) => [
+        compactForm(rule.value),
+        ...netForms(rule.type, rule.value, rule.normalised),
+      ]);
+    for (const mapping of net.knownMappings()) {
+      if (mapping.entity === undefined || mapping.normalised === undefined) {
+        continue;
+      }
+      const mode = policyModeOf(
+        current.all,
+        mapping.entity,
+        mapping.subtype ?? null,
+      );
+      if (isLetThrough(mapping.entity, mapping.normalised, mode, index)) {
+        forms.push(
+          compactForm(mapping.real),
+          ...netForms(mapping.entity, mapping.real, mapping.normalised),
+        );
+      }
+    }
+    net.allow(forms);
+    const emailMode = policyModeOf(current.all, 'EMAIL', null);
+    net.setEmailPolicy(
+      emailMode === 'off' ? 'off' : emailMode === 'only' ? 'only' : 'all',
       index
-        .never()
-        .flatMap((rule) => [
-          compactForm(rule.value),
-          ...netForms(rule.type, rule.value, rule.normalised),
-        ]),
+        .always()
+        .filter((rule) => rule.type === 'EMAIL')
+        .map((rule) => compactForm(rule.value)),
     );
   };
-  policies.subscribe(allowRules);
-  net.onReady(() => {
-    const index = policies.current();
-    if (index !== null) allowRules(index);
-  });
+  policies.subscribe(refreshProtection);
+  settings.subscribe(refreshProtection);
+  net.onReady(refreshProtection);
   net.onReport((report) => {
     if (report.event === 'net.blocked') ui.requestBlocked();
+  });
+  // The popup asks this tab how it is doing (the extension's pages only).
+  browser.runtime.onMessage.addListener((message, sender, respond) => {
+    if (sender.id !== browser.runtime.id || sender.tab !== undefined) {
+      return undefined;
+    }
+    if (!isPopupQuestion(message)) return undefined;
+    const state = ui.state();
+    const answer: PopupState = {
+      site,
+      paused: pausedNow,
+      working: state.working && net.isReady(),
+      lastSend: state.lastSend === null ? null : [...state.lastSend],
+      protectedValues: carry.values().length,
+      blockedRequests: state.blockedRequests,
+    };
+    respond(answer);
+    return undefined;
   });
   startInstance({
     adapter,
@@ -834,6 +908,8 @@ export function startSite(
       pipeline.transform(text, {
         ...request,
         reviewIfMasked: current.reviewEverySend,
+        // Review off: possible values are masked without asking.
+        reviewPossible: !current.reviewOff,
       }),
     isPaused: () => pausedNow,
     onStatus: (status) => {
@@ -879,8 +955,11 @@ export function startSite(
         const ruled = (
           rules === null
             ? ruledFound
-            : applyPolicies(ruledFound, rules, (value) =>
-                runtime.normalise(value),
+            : applyPolicies(
+                ruledFound,
+                rules,
+                (value) => runtime.normalise(value),
+                modeOf,
               ).detections
         ).filter((found) =>
           needsMasking(found, current.entityTypes, (value) =>
@@ -948,6 +1027,10 @@ export function startSite(
   // neither the page's start nor the first Send pays for them.
   whenIdle(() => {
     if (ctx.signal.aborted) return;
+    // Start-up behaviour 'on-open': the model loads as the chat opens.
+    void settings.ready().then((loaded) => {
+      if (loaded.startup === 'on-open') ner.warm();
+    });
     detection.start();
     detection
       .ready()

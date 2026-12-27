@@ -3,11 +3,34 @@
  * writing and migrating them belongs to the settings store.
  */
 import type { CountryCode } from './country.ts';
-import type { EntityType } from './entities.ts';
+import type { EntityType, NationalIdSubtype } from './entities.ts';
 
 export type SiteId = 'chatgpt' | 'gemini' | 'claude';
 
-export type Mode = 'review' | 'auto';
+/**
+ * When the Review panel opens by itself: 'auto' for "possible" values
+ * only, 'review' before every send with a masked value, 'off' never
+ * (possible values are then masked without asking).
+ */
+export type Mode = 'auto' | 'review' | 'off';
+
+/**
+ * FB-1 per-type policy: mask every value (default), only the values on the
+ * user's always-mask list, every value except those on the never-mask
+ * list, or none (nothing masked, blocked or noticed for the type).
+ */
+export type TypePolicyMode = 'all' | 'only' | 'except' | 'off';
+
+/** A built-in type, or a country's national ID format. */
+export type PolicyTarget =
+  | Exclude<
+      EntityType,
+      'NATIONAL_ID' | 'DATE' | 'PASSPORT' | 'POSTCODE' | 'CUSTOM'
+    >
+  | `NATIONAL_ID:${NationalIdSubtype}`;
+
+/** When the name model loads: first composer focus, or when a chat opens. */
+export type StartupBehaviour = 'on-focus' | 'on-open';
 
 export interface Settings {
   /** Global switch. */
@@ -15,10 +38,15 @@ export interface Settings {
   /** Epoch ms; null when not paused. */
   pausedUntil: number | null;
   sites: Record<SiteId, { enabled: boolean }>;
+  /** Epoch ms until which a site is paused (popup "pause for N minutes"). */
+  sitePausedUntil: Partial<Record<SiteId, number>>;
   mode: Mode;
-  entityTypes: Record<EntityType, boolean>;
+  /** Per-type policy; a type without an entry masks everything. */
+  typePolicies: Partial<Record<PolicyTarget, TypePolicyMode>>;
   /** Set at onboarding; decide stand-in formats and which regions are tried first. */
   homeRegions: readonly CountryCode[];
+  /** The region a phone number without +country is read in first; null: the home regions. */
+  phoneRegion: CountryCode | null;
   /** Country ID pack on/off. A country without an entry is on (every pack runs by default). */
   idPacks: Partial<Record<CountryCode, boolean>>;
   /** NER confidence below which an item is only shown as "possible". */
@@ -37,6 +65,9 @@ export interface Settings {
   /** Days before unused conversation mappings are deleted; 0 keeps them forever. */
   retentionDays: number;
   restoreTooltips: boolean;
+  /** In-page notices for stopped writes (blocking happens either way). */
+  notices: boolean;
+  startup: StartupBehaviour;
   onboardingDone: boolean;
 }
 
@@ -53,28 +84,13 @@ export const DEFAULT_SETTINGS = {
     gemini: { enabled: true },
     claude: { enabled: true },
   },
+  sitePausedUntil: {},
   // 'review' opens the Review panel before every send with masked values;
   // off by default (owner, P9.2).
   mode: 'auto',
-  entityTypes: {
-    PERSON: true,
-    ORG: true,
-    ADDRESS: true,
-    EMAIL: true,
-    PHONE: true,
-    CARD: true,
-    BANK: true,
-    NATIONAL_ID: true,
-    SECRET: true,
-    IP: true,
-    CRYPTO: true,
-    DOB: true,
-    DATE: true,
-    PASSPORT: true,
-    POSTCODE: true,
-    CUSTOM: true,
-  },
+  typePolicies: {},
   homeRegions: [],
+  phoneRegion: null,
   idPacks: {
     US: true,
     GB: true,
@@ -96,5 +112,7 @@ export const DEFAULT_SETTINGS = {
   riskMeter: { enabled: true, confirmOnHigh: true },
   retentionDays: 30,
   restoreTooltips: true,
+  notices: true,
+  startup: 'on-focus',
   onboardingDone: false,
 } as const satisfies Settings;

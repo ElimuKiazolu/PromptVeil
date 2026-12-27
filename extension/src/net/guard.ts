@@ -125,6 +125,11 @@ export function installNetGuard(
   const releases = new Map<string, { forms: Set<string>; until: number }>();
   /** The user paused PromptVeil for the site (settings). */
   let paused = false;
+  /** The user's email policy for tier 1 (FB-1). */
+  const emailPolicy: { mode: 'all' | 'only' | 'off'; only: Set<string> } = {
+    mode: 'all',
+    only: new Set(),
+  };
   /**
    * Forms of the values in the tab's drafts (typed, not masked or sent),
    * replaced as a whole on each update; background writes only.
@@ -159,6 +164,7 @@ export function installNetGuard(
     formHashes,
     messageExempt,
     exempt,
+    emailPolicy,
     draft,
     get matcher() {
       return matcher;
@@ -197,6 +203,10 @@ export function installNetGuard(
     },
     onPause(update) {
       paused = update.paused;
+    },
+    onPolicy(update) {
+      emailPolicy.mode = update.email;
+      emailPolicy.only = new Set(update.only);
     },
     onDraft(update) {
       draft.rollingByLength.clear();
@@ -520,6 +530,17 @@ export function installNetGuard(
       if (rename !== null && write !== null) {
         return renameWrite(request, write, transport, rename);
       }
+      // The site's own reads (GET, HEAD: a search, suggestions as the user
+      // types) carry text in their URL: checked against the masked values
+      // and the drafts' values (tier 2, silent), never the full check.
+      if (
+        write === null &&
+        request.url !== null &&
+        (request.method === 'GET' || request.method === 'HEAD') &&
+        rules.isFirstPartyWrite(request.url, 'POST')
+      ) {
+        category = 'read';
+      }
       const verdict = decideRequest(
         {
           all: texts.all,
@@ -527,7 +548,7 @@ export function installNetGuard(
         },
         knowledge,
         category === 'message',
-        category === 'background',
+        category === 'background' || category === 'read',
         category === 'message' && write !== null
           ? releasedIn(write.user)
           : undefined,

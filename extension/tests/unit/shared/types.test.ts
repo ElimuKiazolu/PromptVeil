@@ -102,12 +102,9 @@ describe('DEFAULT_SETTINGS', () => {
       gemini: { enabled: true },
       claude: { enabled: true },
     });
-    expect(Object.keys(DEFAULT_SETTINGS.entityTypes).sort()).toEqual(
-      [...ENTITY_TYPES].sort(),
-    );
-    expect(Object.values(DEFAULT_SETTINGS.entityTypes).every(Boolean)).toBe(
-      true,
-    );
+    // Every type masks everything by default (no policy entry).
+    expect(DEFAULT_SETTINGS.typePolicies).toEqual({});
+    expect(ENTITY_TYPES.length).toBeGreaterThan(0);
   });
 
   it('turns on the pack of every P0 national ID country', () => {

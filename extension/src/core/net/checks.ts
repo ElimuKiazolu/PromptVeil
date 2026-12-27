@@ -126,6 +126,14 @@ export interface NetKnowledge {
    */
   readonly exempt: ReadonlySet<string>;
   /**
+   * The user's email policy (FB-1) for tier 1: 'all' (default), 'only' the
+   * emails whose compact-form hash is listed, or 'off'.
+   */
+  readonly emailPolicy?: {
+    readonly mode: 'all' | 'only' | 'off';
+    readonly only: ReadonlySet<string>;
+  };
+  /**
    * Forms of the values detected in the tab's drafts (typed, not masked or
    * sent yet; see NetDraft), checked on the site's background writes only.
    */
@@ -158,17 +166,18 @@ function tier1Emails(
 ): Set<string> {
   const found = new Set<string>();
   const { matcher } = knowledge;
+  const policy = knowledge.emailPolicy;
+  if (policy?.mode === 'off') return found;
   for (const text of messageTexts) {
     for (const span of detectEmails(text)) {
       const email = normaliseValue('email', span.value);
       if (knowledge.standIns.has(email) || knowledge.isStandIn(email)) {
         continue;
       }
-      if (
-        allowed.size > 0 &&
-        matcher !== null &&
-        allowed.has(matcher.hash(compactForm(email)))
-      ) {
+      const hash = matcher === null ? null : matcher.hash(compactForm(email));
+      if (hash !== null && allowed.has(hash)) continue;
+      // 'only': just the listed emails stop a write (no key yet: all).
+      if (policy?.mode === 'only' && hash !== null && !policy.only.has(hash)) {
         continue;
       }
       found.add(email);

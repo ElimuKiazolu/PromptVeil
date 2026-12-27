@@ -10,6 +10,7 @@
  */
 import type { CarriedValue } from '../detect/carried.ts';
 import type { Detection } from '../../shared/entities.ts';
+import type { TypePolicyMode } from '../../shared/settings.ts';
 import type { PolicyIndex, ValuePolicy } from './types.ts';
 
 export interface AppliedPolicies {
@@ -25,23 +26,56 @@ function confirmed(detection: Detection): Detection {
   return out;
 }
 
+/**
+ * The user's rules applied to detections. `modeOf` gives each value's
+ * type policy (FB-1): 'off' drops every value of the type (also those on
+ * the always list), 'only' keeps only values on the always-mask list,
+ * 'all' and 'except' keep everything but the never-mask list. Dropped
+ * values are as if not found: not masked, not blocked, no notice.
+ */
 export function applyPolicies(
   detections: readonly Detection[],
   index: PolicyIndex,
   normalise: (detection: Detection) => string,
+  modeOf: (detection: Detection) => TypePolicyMode = () => 'all',
 ): AppliedPolicies {
-  if (index.size === 0) return { detections: [...detections], released: 0 };
   const out: Detection[] = [];
   let released = 0;
   for (const detection of detections) {
-    const policy = index.find(detection.type, normalise(detection));
-    if (policy?.list === 'never_mask') {
+    const mode = modeOf(detection);
+    if (mode === 'off') {
+      released += 1;
+      continue;
+    }
+    const policy =
+      index.size === 0
+        ? undefined
+        : index.find(detection.type, normalise(detection));
+    if (
+      policy?.list === 'never_mask' ||
+      (mode === 'only' && policy?.list !== 'always_mask')
+    ) {
       released += 1;
       continue;
     }
     out.push(policy?.list === 'always_mask' ? confirmed(detection) : detection);
   }
   return { detections: out, released };
+}
+
+/**
+ * True when the policies let a value go out as written: its type is off,
+ * it is not on the list of an 'only' type, or it is on the never list.
+ */
+export function isLetThrough(
+  type: Detection['type'],
+  normalised: string,
+  mode: TypePolicyMode,
+  index: PolicyIndex,
+): boolean {
+  if (mode === 'off') return true;
+  const list = index.find(type, normalised)?.list;
+  return list === 'never_mask' || (mode === 'only' && list !== 'always_mask');
 }
 
 /**
