@@ -1,0 +1,100 @@
+/**
+ * The service worker's handlers for the user's per-value rules (see
+ * src/shared/policy-protocol.ts). The site always comes from the sender: a
+ * tab reads and writes rules for every site and for its own site only, and
+ * other tabs are told that the rules changed (no values).
+ */
+import { VaultError } from '@/src/core/vault/errors.ts';
+import type { VaultService } from '@/src/core/vault/service.ts';
+import { devlog } from '@/src/shared/devlog.ts';
+import type { Messenger, Protocol } from '@/src/shared/messaging.ts';
+import type { VaultFailure } from '@/src/shared/vault-protocol.ts';
+import { MAX_POLICIES } from '@/src/shared/policy-protocol.ts';
+import { senderSite } from './sites.ts';
+import { notifyTabs, type TabsLike } from './tab-notices.ts';
+
+export interface PolicyHostDeps {
+  messenger: Messenger<Protocol>;
+  vault: VaultService;
+  tabs: TabsLike;
+}
+
+const FORBIDDEN: VaultFailure = { status: 'error', code: 'forbidden' };
+
+function failure(error: unknown): VaultFailure {
+  if (!(error instanceof VaultError)) throw error;
+  devlog('vault.failed', { error, vault: error.code });
+  return error.code === 'keys-lost'
+    ? { status: 'keys-lost' }
+    : { status: 'error', code: error.code };
+}
+
+export function registerPolicyHandlers({
+  messenger,
+  vault,
+  tabs,
+}: PolicyHostDeps): () => void {
+  const changed = (tabId: number | undefined): void => {
+    void notifyTabs(tabs, { name: 'policy.changed' }, tabId);
+  };
+  const removals = [
+    messenger.handle('policy.list', async (_request, sender) => {
+      const site = senderSite(sender);
+      if (site === null) return FORBIDDEN;
+      try {
+        const loaded = await vault.listPolicies();
+        if (loaded.failed > 0) {
+          devlog('vault.load-failed', { count: loaded.failed });
+        }
+        const policies = loaded.policies
+          .filter(
+            (policy) => policy.scope === 'everywhere' || policy.scope === site,
+          )
+          .slice(0, MAX_POLICIES);
+        return { status: 'ok', policies, failed: loaded.failed };
+      } catch (error) {
+        return failure(error);
+      }
+    }),
+    messenger.handle('policy.save', async (request, sender) => {
+      const site = senderSite(sender);
+      if (
+        site === null ||
+        (request.scope !== 'everywhere' && request.scope !== site)
+      ) {
+        return FORBIDDEN;
+      }
+      try {
+        const id = await vault.savePolicy({ ...request, profile: null });
+        devlog('policy.saved');
+        changed(sender.tab?.id);
+        return { status: 'ok', id };
+      } catch (error) {
+        return failure(error);
+      }
+    }),
+    messenger.handle('policy.remove', async (request, sender) => {
+      const site = senderSite(sender);
+      if (site === null) return FORBIDDEN;
+      try {
+        const own = (await vault.listPolicies()).policies.find(
+          (policy) => policy.id === request.id,
+        );
+        if (
+          own === undefined ||
+          (own.scope !== 'everywhere' && own.scope !== site)
+        ) {
+          return { status: 'ok', removed: false };
+        }
+        const removed = await vault.removePolicy(request.id);
+        if (removed) changed(sender.tab?.id);
+        return { status: 'ok', removed };
+      } catch (error) {
+        return failure(error);
+      }
+    }),
+  ];
+  return () => {
+    for (const remove of removals) remove();
+  };
+}

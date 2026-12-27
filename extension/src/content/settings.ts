@@ -9,7 +9,7 @@ import { MASKABLE_TYPES } from '@/src/core/pipeline.ts';
 import { isCountryCode, type CountryCode } from '@/src/shared/country.ts';
 import { devlog } from '@/src/shared/devlog.ts';
 import type { EntityType } from '@/src/shared/entities.ts';
-import { DEFAULT_SETTINGS } from '@/src/shared/settings.ts';
+import { DEFAULT_SETTINGS, type SiteId } from '@/src/shared/settings.ts';
 
 export interface PipelineSettings {
   /** Types masked: switched on in settings and with a stand-in generator. */
@@ -25,6 +25,28 @@ export interface PipelineSettings {
   readonly nerThreshold: number;
   /** Well-known public names stay unmasked. */
   readonly keepPublicNames: boolean;
+  /** The global switch (settings.enabled). */
+  readonly enabled: boolean;
+  /** Epoch ms until which PromptVeil is paused everywhere; null if not. */
+  readonly pausedUntil: number | null;
+  /** Sites switched off in settings. */
+  readonly sitesOff: ReadonlySet<SiteId>;
+}
+
+/**
+ * True when the user switched PromptVeil off, paused it, or switched this
+ * site off: sends go out as typed and the request net stands down.
+ */
+export function isPausedFor(
+  settings: PipelineSettings,
+  site: SiteId,
+  now: number,
+): boolean {
+  return (
+    !settings.enabled ||
+    (settings.pausedUntil !== null && settings.pausedUntil > now) ||
+    settings.sitesOff.has(site)
+  );
 }
 
 const KEYS = [
@@ -35,6 +57,9 @@ const KEYS = [
   'maskPrivateIps',
   'nerThreshold',
   'keepPublicNames',
+  'enabled',
+  'pausedUntil',
+  'sites',
 ] as const;
 
 export interface SettingsStorageLike {
@@ -76,6 +101,19 @@ function idPacks(value: unknown): Partial<Record<CountryCode, boolean>> {
   return out;
 }
 
+const SITE_IDS: readonly SiteId[] = ['chatgpt', 'claude', 'gemini'];
+
+/** Only an explicit `enabled: false` switches a site off. */
+function sitesOff(value: unknown): Set<SiteId> {
+  if (!isRecord(value)) return new Set();
+  return new Set(
+    SITE_IDS.filter((site) => {
+      const entry = value[site];
+      return isRecord(entry) && entry.enabled === false;
+    }),
+  );
+}
+
 function homeRegions(value: unknown): CountryCode[] {
   if (!Array.isArray(value)) return [];
   return value.filter(
@@ -110,6 +148,15 @@ export function parsePipelineSettings(
       typeof stored.keepPublicNames === 'boolean'
         ? stored.keepPublicNames
         : DEFAULT_SETTINGS.keepPublicNames,
+    // Only an explicit false switches PromptVeil off (a failed or missing
+    // read keeps it on).
+    enabled: stored.enabled !== false,
+    pausedUntil:
+      typeof stored.pausedUntil === 'number' &&
+      Number.isFinite(stored.pausedUntil)
+        ? stored.pausedUntil
+        : null,
+    sitesOff: sitesOff(stored.sites),
   };
 }
 

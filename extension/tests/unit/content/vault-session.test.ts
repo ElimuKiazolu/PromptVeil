@@ -654,6 +654,9 @@ describe('vault session in the page', () => {
     isCurrentForm: () => true,
     setAudit: () => [],
     hashForm: (form: string) => form,
+    allow: () => undefined,
+    release: () => undefined,
+    setPaused: () => undefined,
     sync: (mappings) => {
       synced.push(mappings.length);
     },

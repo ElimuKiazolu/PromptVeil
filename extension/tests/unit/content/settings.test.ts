@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PIPELINE_SETTINGS,
   effectiveHomeRegions,
+  isPausedFor,
   parsePipelineSettings,
   watchSettings,
   type SettingsChangesLike,
@@ -147,5 +148,40 @@ describe('watchSettings', () => {
       changes().api,
     );
     expect(await watcher.ready()).toBe(DEFAULT_PIPELINE_SETTINGS);
+  });
+});
+
+describe('the pause (P9)', () => {
+  it('pauses a site switched off, everything when disabled, until a time', () => {
+    const base = parsePipelineSettings({});
+    expect(isPausedFor(base, 'claude', 1_000)).toBe(false);
+    expect(
+      isPausedFor(
+        parsePipelineSettings({ sites: { claude: { enabled: false } } }),
+        'claude',
+        1_000,
+      ),
+    ).toBe(true);
+    expect(
+      isPausedFor(
+        parsePipelineSettings({ sites: { claude: { enabled: false } } }),
+        'chatgpt',
+        1_000,
+      ),
+    ).toBe(false);
+    expect(
+      isPausedFor(parsePipelineSettings({ enabled: false }), 'gemini', 1_000),
+    ).toBe(true);
+    const until = parsePipelineSettings({ pausedUntil: 5_000 });
+    expect(isPausedFor(until, 'gemini', 1_000)).toBe(true);
+    expect(isPausedFor(until, 'gemini', 6_000)).toBe(false);
+    // Malformed values keep PromptVeil on.
+    expect(
+      isPausedFor(
+        parsePipelineSettings({ enabled: 'no', sites: 'x', pausedUntil: 'y' }),
+        'chatgpt',
+        1_000,
+      ),
+    ).toBe(false);
   });
 });

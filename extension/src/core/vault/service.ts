@@ -40,6 +40,13 @@ import {
   type PrepareResult,
 } from './mask.ts';
 import { migrateConversation, type MigrationOutcome } from './migrate.ts';
+import {
+  listPolicies,
+  removePolicy,
+  savePolicy,
+  type LoadedPolicies,
+} from './policies.ts';
+import type { NewValuePolicy } from '../policy/types.ts';
 import { backfillSiteStandIns } from './site-backfill.ts';
 import type { Migration } from './schema.ts';
 import type { ConversationRecord } from './types.ts';
@@ -85,6 +92,12 @@ export interface VaultService {
   ): Promise<CommitResult>;
   /** Moves a pending chat to the ID the site assigned (see migrate.ts). */
   migrate(from: string, to: string): Promise<MigrationOutcome>;
+  /** The user's per-value rules, decrypted (see policies.ts). */
+  listPolicies(): Promise<LoadedPolicies>;
+  /** Stores a rule (replacing one for the same value and scope); its id. */
+  savePolicy(input: NewValuePolicy): Promise<string>;
+  /** Deletes a rule; true when it existed. */
+  removePolicy(id: string): Promise<boolean>;
   /** Auto-delete (see cleanup.ts); works without keys. */
   deleteExpired(options: CleanupOptions): Promise<CleanupResult>;
   /**
@@ -208,6 +221,9 @@ export function createVaultService(deps: VaultDeps): VaultService {
     commitMask: async (conversationId, entries, reused) =>
       commitMask(await context(), conversationId, entries, reused),
     migrate: async (from, to) => migrateConversation(await context(), from, to),
+    listPolicies: async () => listPolicies(await context()),
+    savePolicy: async (input) => savePolicy(await context(), input),
+    removePolicy: async (id) => removePolicy(await context(), id),
     deleteExpired: async (options) =>
       deleteExpired(await database(), now(), options),
     deleteDatabase: async () => {

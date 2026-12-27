@@ -80,6 +80,14 @@ for (const pack of COUNTRY_PACKS) {
   }
 }
 
+/**
+ * True when an ID passes its pack's issuance rules too: it could belong to
+ * a real person (a chosen stand-in like that is questioned, FB-3).
+ */
+export function isIssuableId(subtype: EntitySubtype, value: string): boolean {
+  return SPECS.get(subtype)?.isValid(value) ?? false;
+}
+
 /** No word lists: for types that need none. */
 export const NO_WORDS: StandInEnvironment = {
   words: fixedWordLists(undefined, []),

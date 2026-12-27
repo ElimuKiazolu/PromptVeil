@@ -1,5 +1,6 @@
 import { devlog } from '@/src/shared/devlog.ts';
 import { noticeEnvelope } from '@/src/shared/messaging.ts';
+import type { PolicyNotice } from '@/src/shared/policy-protocol.ts';
 import type { VaultNotice } from '@/src/shared/vault-protocol.ts';
 import { VAULT_SITE_TABS } from './sites.ts';
 
@@ -17,7 +18,7 @@ export interface TabsLike {
  */
 export async function notifyTabs(
   tabs: TabsLike,
-  notice: VaultNotice,
+  notice: VaultNotice | PolicyNotice,
   exceptTabId?: number,
 ): Promise<void> {
   let targets: { id?: number }[];

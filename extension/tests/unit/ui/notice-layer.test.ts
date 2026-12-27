@@ -23,9 +23,7 @@ function setUp() {
   });
   layers.push(layer);
   const host = () =>
-    document.documentElement.querySelector<HTMLElement>(
-      '[data-promptveil-notices]',
-    );
+    document.documentElement.querySelector<HTMLElement>('[data-promptveil-ui]');
   const root = () => {
     const shadow = host()?.shadowRoot;
     if (!shadow) throw new Error('no layer');
@@ -38,7 +36,12 @@ function setUp() {
 beforeEach(() => {
   vi.stubGlobal(
     'matchMedia',
-    vi.fn((query: string) => ({ matches: false, media: query })),
+    vi.fn((query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
   );
 });
 
@@ -57,7 +60,7 @@ describe('notice layer', () => {
     layer.show('b', CONTENT, { kind: 'page' }, false, 'warning');
     expect(host()?.parentElement).toBe(document.documentElement);
     expect(
-      document.documentElement.querySelectorAll('[data-promptveil-notices]'),
+      document.documentElement.querySelectorAll('[data-promptveil-ui]'),
     ).toHaveLength(1);
     layer.hide('a');
     expect(host()).not.toBeNull();

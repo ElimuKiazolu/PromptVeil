@@ -6,6 +6,7 @@ import {
   type MaintenanceDeps,
 } from '@/src/background/maintenance.ts';
 import { startNerService } from '@/src/background/ner-service.ts';
+import { registerPolicyHandlers } from '@/src/background/policy-host.ts';
 import { registerVaultHandlers } from '@/src/background/vault-host.ts';
 import { startBenchOffscreenHost } from '@/src/dev/bench/background.ts';
 import { VaultError } from '@/src/core/vault/errors.ts';
@@ -51,6 +52,9 @@ export default defineBackground(() => {
       ? { hold: () => vaultHeld?.promise ?? Promise.resolve() }
       : {}),
   });
+
+  // The user's per-value rules (Review panel; options page from P10).
+  registerPolicyHandlers({ messenger, vault, tabs: browser.tabs });
 
   // NER for the content scripts (offscreen document and model worker).
   // Development builds also serve their NER test page and can be told to

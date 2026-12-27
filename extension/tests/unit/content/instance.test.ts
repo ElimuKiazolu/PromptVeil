@@ -33,6 +33,9 @@ const readyNet: NetBridge = {
   isCurrentForm: () => true,
   setAudit: () => [],
   hashForm: (form: string) => form,
+  allow: () => undefined,
+  release: () => undefined,
+  setPaused: () => undefined,
 };
 
 describe('startInstance', () => {
@@ -242,6 +245,9 @@ describe('startInstance', () => {
       isCurrentForm: () => true,
       setAudit: () => [],
       hashForm: (form: string) => form,
+      allow: () => undefined,
+      release: () => undefined,
+      setPaused: () => undefined,
     };
     const instance = start(undefined, pendingNet);
 
@@ -402,6 +408,9 @@ describe('startInstance with a vault session', () => {
       isCurrentForm: () => true,
       setAudit: () => [],
       hashForm: (form: string) => form,
+      allow: () => undefined,
+      release: () => undefined,
+      setPaused: () => undefined,
     };
     const source = {
       version: 1,

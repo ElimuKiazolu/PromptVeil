@@ -70,6 +70,19 @@ import { devlog } from '@/src/shared/devlog.ts';
 import { isExtensionContextValid } from '@/src/shared/extension-context.ts';
 import { createMessenger, PROTOCOL } from '@/src/shared/messaging.ts';
 import { createNoticeLayer } from '@/src/ui/notice/layer.ts';
+import {
+  alwaysValues,
+  applyPolicies,
+  isAlwaysMasked,
+} from '@/src/core/policy/apply.ts';
+import { policyKey, type PolicyIndex } from '@/src/core/policy/types.ts';
+import { reasonFor } from '@/src/core/review/types.ts';
+import { promptKey } from '@/src/core/net/prompt-field.ts';
+import { SITE_NAMES } from '@/src/core/notice/text.ts';
+import type { StandInProblem } from '@/src/core/surrogate/own.ts';
+import { createPolicyClient } from './policies.ts';
+import { startInPageUi } from './in-page-ui.ts';
+import { isPausedFor } from './settings.ts';
 import { assistHooks } from './assist-hooks.ts';
 import { installAssist } from './assist.ts';
 
@@ -189,6 +202,13 @@ export function startSite(
   // Development builds: the assisted live checks (dev panel live-check).
   if (import.meta.env.DEV) installAssist(adapter.id, net);
   const ner = createNerClient(messenger, () => performance.now());
+  // The user's per-value rules (Review panel; options page later).
+  const policies = createPolicyClient({
+    site: adapter.id,
+    messenger,
+    runtime: browser.runtime,
+  });
+  void policies.ready().catch(() => undefined);
   const detection = createLazyDetection({
     // The module is set up with the stored settings, so it waits for them.
     load: async () => {
@@ -228,6 +248,8 @@ export function startSite(
     analyse: (runtime: DetectionRuntime) => Promise<Detection[]>,
   ): Promise<Detection[]> => {
     const runtime = await detection.ready();
+    // The user's rules: a list that cannot be read blocks (fail closed).
+    const rules = await policies.ready();
     // Values of the chat shown now keep their old guard (P8.6); values
     // from the page's other chats get the ordinary-word guard and cues.
     const here = new Set(
@@ -237,20 +259,43 @@ export function startSite(
     );
     const found = await runtime.carried(
       text,
-      carry.values().map((value) => ({
-        ...value,
-        here: here.has(
-          `${value.type}\u0000${value.key ?? carriedKey(value.real)}`,
-        ),
-      })),
+      [
+        ...carry.values().map((value) => ({
+          ...value,
+          here: here.has(
+            `${value.type}\u0000${value.key ?? carriedKey(value.real)}`,
+          ),
+        })),
+        // Always-mask values wherever they appear (also where the model
+        // misses them).
+        ...alwaysValues(rules),
+      ],
       await analyse(runtime),
+    );
+    const applied = applyPolicies(found, rules, (value) =>
+      runtime.normalise(value),
     );
     return withoutIssued(
       text,
-      found,
+      applied.detections,
       session.issued().map((value) => value.standIn),
     );
   };
+  /**
+   * Values the user let go as written in a prompt (the Review panel), by
+   * the prompt's key: the message check of exactly that text lets them
+   * through, as the net does (src/net/guard.ts).
+   */
+  const releases = new Map<string, { keys: Set<string>; until: number }>();
+  const RELEASE_MS = 120_000;
+  const releasedFor = (text: string): Set<string> | null => {
+    const now = performance.now();
+    for (const [key, entry] of releases) {
+      if (entry.until < now) releases.delete(key);
+    }
+    return releases.get(promptKey(text))?.keys ?? null;
+  };
+  const site = adapter.id;
   const session = createVaultSession({
     adapter,
     messenger,
@@ -367,6 +412,39 @@ export function startSite(
     entityTypes: () => current.entityTypes,
     checkpoint: () => createCheckpoint(yielder, { signal: ctx.signal }),
     clock: () => performance.now(),
+    // The user's own stand-ins (FB-3), from their always-mask rules.
+    ownStandIn: (item) =>
+      policies.current()?.find(item.type, item.normalised)?.standIn ??
+      undefined,
+    review: (request) => ui.review(request),
+    preview: (items, issue) => session.preview(items, issue),
+    released: (sent, items) => {
+      releases.set(promptKey(sent), {
+        keys: new Set(
+          items.map((item) => policyKey(item.type, item.normalised)),
+        ),
+        until: performance.now() + RELEASE_MS,
+      });
+      net.release(
+        sent,
+        items.flatMap((item) => [
+          compactForm(item.value),
+          ...netForms(item.type, item.value, item.normalised),
+        ]),
+      );
+    },
+    reasonOf: (found) => {
+      const rules = policies.current();
+      const runtime = detection.current();
+      if (
+        rules !== null &&
+        runtime !== null &&
+        isAlwaysMasked(found, rules, (value) => runtime.normalise(value))
+      ) {
+        return 'your-list';
+      }
+      return reasonFor(found.source);
+    },
     report: ({
       timings,
       masked,
@@ -381,8 +459,13 @@ export function startSite(
       kept,
       carried,
       dictionary,
+      released,
     }) => {
       devlog('pipeline.timing', { count: masked, timings });
+      ui.masked(masked);
+      if ((released ?? 0) > 0) {
+        devlog('pipeline.released', { count: released });
+      }
       // Well-known public names left as written (counts only).
       if (kept > 0) devlog('pipeline.kept', { count: kept });
       // Spans masked as values from an earlier chat, and from name lists.
@@ -431,7 +514,19 @@ export function startSite(
     // Waits for the module like a send does; a load failure rejects.
     const runtime = await detection.ready();
     return {
-      scan: (text) => detectWithCarry(text, () => runtime.scan(text, urgency)),
+      scan: async (text) => {
+        const found = await detectWithCarry(text, () =>
+          runtime.scan(text, urgency),
+        );
+        // A prompt the user sent with values as written (Review panel).
+        const released = releasedFor(text);
+        return released === null
+          ? found
+          : found.filter(
+              (value) =>
+                !released.has(policyKey(value.type, runtime.normalise(value))),
+            );
+      },
       needsMasking: (found) =>
         needsMasking(
           found,
@@ -510,6 +605,9 @@ export function startSite(
     }
     const masker = createPipeline({
       ...pipelineOptions,
+      // A rename masks what it must; no panel, nothing sent as written.
+      review: undefined,
+      released: undefined,
       mask: async (items, issue) => {
         const standIns = await session.maskIn(conversationId, items, issue);
         issuedHere.push(...standIns.map((s) => s.value));
@@ -632,9 +730,104 @@ export function startSite(
     }
     net.setDraft([...forms]);
   };
+  /** The tab's in-page layer (status mark, Review panel). */
+  const ui = startInPageUi({
+    adapter,
+    site,
+    siteName: SITE_NAMES[site],
+    signal: ctx.signal,
+    urlOf: (path) => browser.runtime.getURL(path as '/'),
+    save: async (rules) => {
+      for (const rule of rules) await policies.save(rule);
+    },
+    check: (row, standIn) => {
+      const runtime = detection.current();
+      if (runtime === null) return { errors: ['invalid-format'], warnings: [] };
+      const result = runtime.checkOwnStandIn(row.item, standIn);
+      const taken = new Set<string>();
+      for (const value of session.issued()) {
+        if (compactForm(value.real) !== compactForm(row.item.value)) {
+          taken.add(compactForm(value.real));
+          taken.add(compactForm(value.standIn));
+        }
+      }
+      for (const rule of policies.current()?.all() ?? []) {
+        if (
+          rule.type === row.item.type &&
+          rule.normalised === row.item.normalised
+        ) {
+          continue;
+        }
+        taken.add(compactForm(rule.value));
+        if (rule.standIn !== null) taken.add(compactForm(rule.standIn));
+      }
+      const errors: StandInProblem[] = [...result.errors];
+      if (taken.has(compactForm(standIn)) && !errors.includes('collides')) {
+        errors.push('collides');
+      }
+      return { errors, warnings: result.warnings };
+    },
+  });
+  /** True while the user paused PromptVeil for this site. */
+  let pausedNow = false;
+  let pauseTimer: ReturnType<typeof setTimeout> | null = null;
+  const applyPause = (from: PipelineSettings): void => {
+    if (pauseTimer !== null) clearTimeout(pauseTimer);
+    pauseTimer = null;
+    const paused = isPausedFor(from, site, Date.now());
+    // A pause with an end: checked again when it ends.
+    if (paused && from.pausedUntil !== null && from.enabled) {
+      pauseTimer = setTimeout(
+        () => {
+          applyPause(current);
+        },
+        Math.min(from.pausedUntil - Date.now() + 50, 2 ** 31 - 1),
+      );
+    }
+    if (paused === pausedNow) return;
+    pausedNow = paused;
+    net.setPaused(paused);
+    ui.paused(paused);
+  };
+  void settings.ready().then((loaded) => {
+    applyPause(loaded);
+  });
+  settings.subscribe((next) => {
+    applyPause(next);
+  });
+  net.onReady(() => {
+    if (pausedNow) net.setPaused(true);
+  });
+  // The user's never-mask values: the net lets them through everywhere.
+  const allowRules = (index: PolicyIndex): void => {
+    net.allow(
+      index
+        .never()
+        .flatMap((rule) => [
+          compactForm(rule.value),
+          ...netForms(rule.type, rule.value, rule.normalised),
+        ]),
+    );
+  };
+  policies.subscribe(allowRules);
+  net.onReady(() => {
+    const index = policies.current();
+    if (index !== null) allowRules(index);
+  });
   startInstance({
     adapter,
     transform: pipeline.transform,
+    isPaused: () => pausedNow,
+    onStatus: (status) => {
+      ui.status(status);
+    },
+    onInterceptor: (interceptor) => {
+      ui.useInterceptor(interceptor);
+    },
+    onStopped: () => {
+      ui.stopped();
+      policies.dispose();
+    },
     source: session.source,
     session: vaultLifecycle(session, browser.runtime),
     // Stand-ins of the site's other chats (the AI's memory), restore only.
@@ -658,7 +851,15 @@ export function startSite(
         // Rule findings (emails, phones, IDs, …) reach the net at once; the
         // model's (names, organisations, addresses) when its batch answers,
         // with the full analysis below replacing this set.
-        const ruled = (await runtime.rules(text)).filter((found) =>
+        const rules = policies.current();
+        const ruledFound = await runtime.rules(text);
+        const ruled = (
+          rules === null
+            ? ruledFound
+            : applyPolicies(ruledFound, rules, (value) =>
+                runtime.normalise(value),
+              ).detections
+        ).filter((found) =>
           needsMasking(found, current.entityTypes, (value) =>
             session.isIssued(value),
           ),

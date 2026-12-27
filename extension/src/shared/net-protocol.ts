@@ -10,8 +10,11 @@
  * After the handshake every message uses event names that contain the key,
  * which the page can neither listen to nor forge.
  *
- * Operations are additive only: nothing can turn the net off or remove what
- * it blocks.
+ * Operations are additive only: nothing can remove what it blocks. The
+ * user's own decisions, made in extension UI and sent over the keyed
+ * channel, are the exceptions: values they never mask (kept for the page's
+ * life), values they let go as written in one prompt (that prompt only),
+ * and a pause of the site in settings.
  *
  * First-party writes sent with fetch are also verified by the isolated side:
  * the net sends the user's text ('verify') and waits for a verdict
@@ -32,6 +35,8 @@ export type NetChannelMessage =
   | 'verify'
   | 'verdict'
   | 'progress'
+  /** The user paused PromptVeil for the site (settings), or resumed it. */
+  | 'pause'
   /** Development builds: the assisted live checks' audit set. */
   | 'audit';
 
@@ -82,6 +87,31 @@ export interface NetAddition {
    * a message request's prompt field identifies itself. Only ever grows.
    */
   prompts: string[];
+  /**
+   * Keyed form hashes of the user's never-mask values (their rule, set in
+   * extension UI): no check stops a request for them. Only ever grows.
+   */
+  exempt: string[];
+  /**
+   * Values the user let go as written in one prompt (the Review panel's
+   * "send as written"): their keyed form hashes, honoured only on a message
+   * request whose prompt field is that text (keyed prompt hash), for
+   * RELEASE_MS.
+   */
+  releases: NetRelease[];
+}
+
+export interface NetRelease {
+  prompt: string;
+  forms: string[];
+}
+
+/** How long a release holds for its prompt (a resend of it included). */
+export const RELEASE_MS = 120_000;
+
+/** The user's pause of the site (settings), on or off. */
+export interface NetPause {
+  paused: boolean;
 }
 
 /**
@@ -204,7 +234,35 @@ export function parseAddition(detail: unknown): NetAddition | null {
   if (!prompts?.every((hash) => HASH_PATTERN.test(hash))) {
     return null;
   }
-  return { forms, standIns, messageExempt: exempt, prompts };
+  const never = record.exempt === undefined ? [] : stringArray(record.exempt);
+  if (!never?.every((hash) => HASH_PATTERN.test(hash))) return null;
+  const releases: NetRelease[] = [];
+  if (record.releases !== undefined) {
+    if (!Array.isArray(record.releases) || record.releases.length > 100) {
+      return null;
+    }
+    for (const entry of record.releases as unknown[]) {
+      if (typeof entry !== 'object' || entry === null) return null;
+      const release = entry as Record<string, unknown>;
+      const hashes = stringArray(release.forms);
+      if (
+        typeof release.prompt !== 'string' ||
+        !HASH_PATTERN.test(release.prompt) ||
+        !hashes?.every((hash) => HASH_PATTERN.test(hash))
+      ) {
+        return null;
+      }
+      releases.push({ prompt: release.prompt, forms: hashes });
+    }
+  }
+  return {
+    forms,
+    standIns,
+    messageExempt: exempt,
+    prompts,
+    exempt: never,
+    releases,
+  };
 }
 
 export function parseVerifyRequest(detail: unknown): NetVerifyRequest | null {
@@ -221,6 +279,12 @@ export function parseVerifyRequest(detail: unknown): NetVerifyRequest | null {
   if (rename === undefined) return { id: record.id as number, texts, category };
   if (typeof rename !== 'string' || !RENAME_ID.test(rename)) return null;
   return { id: record.id as number, texts, category, rename };
+}
+
+export function parsePause(detail: unknown): NetPause | null {
+  const record = parseObject(detail);
+  if (record === null || typeof record.paused !== 'boolean') return null;
+  return { paused: record.paused };
 }
 
 export function parseDraft(detail: unknown): NetDraft | null {

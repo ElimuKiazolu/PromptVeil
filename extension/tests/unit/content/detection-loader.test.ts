@@ -28,12 +28,13 @@ function fakeRuntime(): DetectionRuntime {
     configure: vi.fn(),
     carried: (_text, _values, detections) => Promise.resolve([...detections]),
     publicValues: (values) => Promise.resolve(values.map(() => false)),
+    checkOwnStandIn: () => ({ errors: [], warnings: [] }),
   };
 }
 
 function fakeModule(runtime: DetectionRuntime): DetectionModuleApi {
   return {
-    DETECTION_API_VERSION: 13,
+    DETECTION_API_VERSION: 14,
     createDetection: () => runtime,
   };
 }
@@ -207,6 +208,9 @@ describe('a Send before detection is ready', () => {
     isCurrentForm: () => true,
     setAudit: () => [],
     hashForm: (form: string) => form,
+    allow: () => undefined,
+    release: () => undefined,
+    setPaused: () => undefined,
   };
 
   function start(load: () => Promise<unknown>) {

@@ -9,13 +9,14 @@ import { createFormHasher, normaliseValue } from '@/src/core/net/hash.ts';
 import { promptKey } from '@/src/core/net/prompt-field.ts';
 import { createRollingHash, rollingBase } from '@/src/core/net/rolling.ts';
 import { isSpikeStandIn } from '@/src/core/spike-standin.ts';
-import type {
-  NetBlockCause,
-  NetCategory,
-  NetForm,
-  NetTransport,
-  NetWriteCheck,
-  NetWriteResult,
+import {
+  RELEASE_MS,
+  type NetBlockCause,
+  type NetCategory,
+  type NetForm,
+  type NetTransport,
+  type NetWriteCheck,
+  type NetWriteResult,
 } from '@/src/shared/net-protocol.ts';
 import { captureCodecs, type BodyContent, type CodecGlobals } from './body.ts';
 import { startMainChannel } from './channel.ts';
@@ -114,6 +115,15 @@ export function installNetGuard(
   const rollingByLength = new Map<number, Set<number>>();
   const formHashes = new Set<string>();
   const messageExempt = new Set<string>();
+  /** The user's never-mask values (keyed forms); only grows. */
+  const exempt = new Set<string>();
+  /**
+   * Values the user let go as written in one prompt: by the prompt's keyed
+   * hash, with the time they stop counting.
+   */
+  const releases = new Map<string, { forms: Set<string>; until: number }>();
+  /** The user paused PromptVeil for the site (settings). */
+  let paused = false;
   /**
    * Forms of the values in the tab's drafts (typed, not masked or sent),
    * replaced as a whole on each update; background writes only.
@@ -147,6 +157,7 @@ export function installNetGuard(
     rollingByLength,
     formHashes,
     messageExempt,
+    exempt,
     draft,
     get matcher() {
       return matcher;
@@ -168,6 +179,11 @@ export function installNetGuard(
         standIns.add(normaliseValue('email', s));
       }
       for (const hash of addition.messageExempt) messageExempt.add(hash);
+      for (const hash of addition.exempt) exempt.add(hash);
+      const until = now.call(win.performance) + RELEASE_MS;
+      for (const release of addition.releases) {
+        releases.set(release.prompt, { forms: new Set(release.forms), until });
+      }
       for (const hash of addition.prompts) {
         promptHashes.add(hash);
         latestPromptHash = hash;
@@ -176,6 +192,9 @@ export function installNetGuard(
       if (import.meta.env.DEV) {
         channel.report({ event: 'net.added', count: formHashes.size });
       }
+    },
+    onPause(update) {
+      paused = update.paused;
     },
     onDraft(update) {
       draft.rollingByLength.clear();
@@ -398,10 +417,33 @@ export function installNetGuard(
   const probe = import.meta.env.DEV ? createNetProbe() : undefined;
   let watch: RedefineWatch | null = null;
 
+  /**
+   * The forms the user let go as written in a message request's prompt:
+   * only for a prompt string that is that very text.
+   */
+  const releasedIn = (prompts: readonly string[]): ReadonlySet<string> => {
+    const out = new Set<string>();
+    if (releases.size === 0 || matcher === null) return out;
+    const at = now.call(win.performance);
+    for (const [hash, release] of releases) {
+      if (release.until < at) releases.delete(hash);
+    }
+    for (const text of prompts) {
+      const release = releases.get(matcher.hash(promptKey(text)));
+      if (release !== undefined) {
+        for (const form of release.forms) out.add(form);
+      }
+    }
+    return out;
+  };
+
   const decide = (
     request: DescribedRequest,
     transport: NetTransport,
   ): AllowAnswer | Promise<AllowAnswer> => {
+    // The user paused PromptVeil for this site (settings): nothing is
+    // checked until they resume.
+    if (paused) return true;
     let category: NetCategory = 'other';
     try {
       const texts = requestTexts(request, rules, promptKnowledge());
@@ -481,6 +523,9 @@ export function installNetGuard(
         knowledge,
         category === 'message',
         category === 'background',
+        category === 'message' && write !== null
+          ? releasedIn(write.user)
+          : undefined,
       );
       if (verdict.block) {
         if (write !== null)

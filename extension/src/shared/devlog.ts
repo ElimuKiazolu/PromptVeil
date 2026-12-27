@@ -110,7 +110,27 @@ export type DevEvent =
   | 'discover.request'
   | 'pipeline.carried'
   | 'pipeline.dictionary'
-  | 'public-names.failed';
+  | 'public-names.failed'
+  /** The user's per-value rules (P9). */
+  | 'policy.saved'
+  | 'policy.loaded'
+  | 'policy.failed'
+  /** The Review panel: shown, sent from, cancelled (counts only). */
+  | 'review.shown'
+  | 'review.sent'
+  | 'review.cancelled'
+  /** Values sent as written by the user's choice (counts only). */
+  | 'pipeline.released'
+  /** Detections changed by the user's rules (counts only). */
+  | 'pipeline.policy'
+  | 'send.cancelled'
+  | 'send.paused'
+  | 'net.released'
+  | 'net.exempt'
+  | 'net.paused'
+  /** The in-page layer: its font, and the status mark's state. */
+  | 'ui.font'
+  | 'ui.mark';
 
 export type DevReason =
   | 'on'
@@ -146,7 +166,17 @@ export type DevReason =
   | 'no-match'
   /** A stopped write carried only what was typed in a main composer. */
   | 'draft'
+  /** The user closed the Review panel without sending. */
+  | 'cancelled'
+  /** PromptVeil is paused for the site (settings). */
+  | 'paused'
+  /** The user's rules could not be read or saved. */
+  | 'policy-failed'
   | NerErrorCode;
+
+/** The in-page status mark's states (ui.mark). */
+export type MarkStateName =
+  'protecting' | 'checking' | 'masked' | 'blocked' | 'paused' | 'error';
 
 const PREFIX = '[PromptVeil]';
 
@@ -220,6 +250,8 @@ export interface DevDetails {
   leak?: { type: string; boundary: string; why: string; at: string };
   /** Stand-ins of other chats left alone: several real values matched. */
   ambiguous?: number;
+  /** The status mark's state (ui.mark). */
+  state?: MarkStateName;
 }
 
 const TIMING_PHASES: readonly TimingPhase[] = [
@@ -276,6 +308,7 @@ export function devlog(event: DevEvent, details: DevDetails = {}): void {
       `at=${l.at}`,
     );
   }
+  if (details.state !== undefined) parts.push(`state=${details.state}`);
   if (details.ms !== undefined) parts.push(`ms=${ms(details.ms)}`);
   if (details.block !== undefined) parts.push(`block=${String(details.block)}`);
   if (details.timings !== undefined) {

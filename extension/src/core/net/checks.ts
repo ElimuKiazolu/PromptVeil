@@ -7,6 +7,8 @@ import { MAX_BLOCKED_FORMS } from '../../shared/net-protocol.ts';
 
 export type NetTier = 1 | 2;
 
+const EMPTY: ReadonlySet<string> = new Set<string>();
+
 /**
  * A blocked request says what it carried, for the notice (never values):
  * tier 1 the number of emails that are not stand-ins and the keyed hashes
@@ -119,6 +121,11 @@ export interface NetKnowledge {
   /** Form hashes not checked on message requests (see NetAddition). */
   readonly messageExempt: ReadonlySet<string>;
   /**
+   * Form hashes of the user's never-mask values (see NetAddition.exempt):
+   * no check stops a request for them.
+   */
+  readonly exempt: ReadonlySet<string>;
+  /**
    * Forms of the values detected in the tab's drafts (typed, not masked or
    * sent yet; see NetDraft), checked on the site's background writes only.
    */
@@ -134,24 +141,38 @@ export interface NetKnowledge {
 export function violatesTier1(
   messageTexts: readonly string[],
   knowledge: NetKnowledge,
+  allowed: ReadonlySet<string> = EMPTY,
 ): boolean {
-  return tier1Emails(messageTexts, knowledge, true).size > 0;
+  return tier1Emails(messageTexts, knowledge, true, allowed).size > 0;
 }
 
-/** Distinct emails in the texts that are not stand-ins (normalised). */
+/**
+ * Distinct emails in the texts that are not stand-ins (normalised), nor
+ * let through by the user (`allowed`: keyed hashes of compact forms).
+ */
 function tier1Emails(
   messageTexts: readonly string[],
   knowledge: NetKnowledge,
   firstOnly: boolean,
+  allowed: ReadonlySet<string>,
 ): Set<string> {
   const found = new Set<string>();
+  const { matcher } = knowledge;
   for (const text of messageTexts) {
     for (const span of detectEmails(text)) {
       const email = normaliseValue('email', span.value);
-      if (!knowledge.standIns.has(email) && !knowledge.isStandIn(email)) {
-        found.add(email);
-        if (firstOnly) return found;
+      if (knowledge.standIns.has(email) || knowledge.isStandIn(email)) {
+        continue;
       }
+      if (
+        allowed.size > 0 &&
+        matcher !== null &&
+        allowed.has(matcher.hash(compactForm(email)))
+      ) {
+        continue;
+      }
+      found.add(email);
+      if (firstOnly) return found;
     }
   }
   return found;
@@ -193,8 +214,6 @@ export function violatesTier2(
   }
   return false;
 }
-
-const EMPTY: ReadonlySet<string> = new Set<string>();
 
 /** The form sets a request is checked against, empty ones left out. */
 function formSets(knowledge: NetKnowledge, background: boolean): FormSet[] {
@@ -300,9 +319,18 @@ export function decideRequest(
    * get no full check.
    */
   background = false,
+  /**
+   * Form hashes the user let go as written in this request's prompt (the
+   * Review panel's "send as written"), on top of the never-mask values.
+   */
+  released: ReadonlySet<string> = EMPTY,
 ): NetVerdict {
-  if (texts.user && violatesTier1(texts.user, knowledge)) {
-    const emails = tier1Emails(texts.user, knowledge, false);
+  const allowed =
+    released.size === 0
+      ? knowledge.exempt
+      : new Set([...knowledge.exempt, ...released]);
+  if (texts.user && violatesTier1(texts.user, knowledge, allowed)) {
+    const emails = tier1Emails(texts.user, knowledge, false, allowed);
     const { matcher } = knowledge;
     const forms = new Set<string>();
     for (const email of emails) {
@@ -311,7 +339,12 @@ export function decideRequest(
     }
     return { block: true, tier: 1, emails: emails.size, forms: [...forms] };
   }
-  const ignore = message ? knowledge.messageExempt : EMPTY;
+  const ignore =
+    message && knowledge.messageExempt.size > 0
+      ? allowed.size === 0
+        ? knowledge.messageExempt
+        : new Set([...knowledge.messageExempt, ...allowed])
+      : allowed;
   if (violatesTier2(texts.all, knowledge, ignore, background)) {
     return {
       block: true,

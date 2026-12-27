@@ -68,11 +68,12 @@ import type {
   StandInEnvironment,
   StandInRequest,
 } from '../surrogate/types.ts';
+import { checkOwnStandIn, type StandInCheck } from '../surrogate/own.ts';
 import { localeForRegion, type LocaleId } from '../surrogate/words/locales.ts';
 import { createWordStore, type WordLoader } from '../surrogate/words/store.ts';
 
 /** Changes whenever the module's exports change shape. */
-export const DETECTION_API_VERSION = 13;
+export const DETECTION_API_VERSION = 14;
 
 export interface DetectionConfig {
   readonly homeRegions: readonly CountryCode[];
@@ -224,6 +225,17 @@ export interface DetectionRuntime {
     seed: Uint8Array,
     attempt: number,
   ): StandIn | null;
+  /**
+   * Whether a stand-in the user chose for a value is safe to use (FB-3,
+   * surrogate/own.ts); collisions with values in use are the caller's.
+   */
+  checkOwnStandIn(
+    request: Pick<
+      StandInRequest,
+      'type' | 'subtype' | 'country' | 'value' | 'normalised'
+    >,
+    standIn: string,
+  ): StandInCheck;
 }
 
 /**
@@ -624,6 +636,7 @@ export function createDetection(
     },
     standIn: (request, seed, attempt) =>
       generateStandIn(request, seed, attempt, env()),
+    checkOwnStandIn: (request, standIn) => checkOwnStandIn(request, standIn),
     configure: (next) => {
       current = next;
       rulesOnly = rulesFor(next);

@@ -166,6 +166,18 @@ export default defineConfig({
         if (!dest.startsWith('models/')) continue;
         if (!dest.startsWith(`models/${NER_MODEL_ID}/`)) files.splice(i, 1);
       }
+      // The in-page layer's typeface (src/ui/layer/font.ts), 400 and 500.
+      for (const weight of ['400', '500']) {
+        files.push({
+          absoluteSrc: fileURLToPath(
+            new URL(
+              `node_modules/@fontsource/instrument-sans/files/instrument-sans-latin-${weight}-normal.woff2`,
+              import.meta.url,
+            ),
+          ),
+          relativeDest: `fonts/instrument-sans-${weight}.woff2`,
+        });
+      }
       for (const name of NER_ORT_FILES) {
         files.push({
           absoluteSrc: fileURLToPath(
@@ -267,7 +279,12 @@ export default defineConfig({
     // extension.
     web_accessible_resources: [
       {
-        resources: [DETECTION_MODULE, 'data/*.json', 'lists/*.json'],
+        resources: [
+          DETECTION_MODULE,
+          'data/*.json',
+          'lists/*.json',
+          'fonts/*.woff2',
+        ],
         matches: [
           'https://chatgpt.com/*',
           'https://claude.ai/*',

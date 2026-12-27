@@ -138,6 +138,12 @@ function labelOf(item: NoticeItem): Label {
   return TYPE_LABELS[type];
 }
 
+/** A type's label for one value, sentence case ("UK NI number", "Email"). */
+export function typeLabel(item: NoticeItem): string {
+  const [one] = labelOf(item);
+  return one.charAt(0).toUpperCase() + one.slice(1);
+}
+
 /** "1 email", "1 email and 2 phone numbers", "a, b and c". */
 export function itemList(items: readonly NoticeItem[]): string {
   const parts = items

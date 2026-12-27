@@ -191,6 +191,19 @@ export interface NetBridge {
   valueOfForm(hash: string): FormOwner | null;
   /** The keyed hash of a compact form, as the net computes it. */
   hashForm(form: string): string;
+  /**
+   * The user's never-mask values (their rule): the net lets these forms
+   * through on every request, for the page's life.
+   */
+  allow(forms: readonly string[]): void;
+  /**
+   * Values the user let go as written in `text` (the Review panel): the net
+   * lets these forms through only on a message request whose prompt is
+   * exactly that text. Call before the send.
+   */
+  release(text: string, forms: readonly string[]): void;
+  /** The user paused PromptVeil for the site (settings), or resumed it. */
+  setPaused(paused: boolean): void;
 }
 
 function formsOf(mapping: StandInMapping): readonly string[] {
@@ -248,6 +261,14 @@ export function startNetBridge(doc: Document = document): NetBridge {
     );
     devlog('net.draft', { count: hashes.size });
   };
+  const allowed = new Set<string>();
+  const dispatchAddition = (addition: NetAddition): void => {
+    doc.dispatchEvent(
+      new CustomEvent(netChannelEvent(key, 'add'), {
+        detail: JSON.stringify(addition),
+      }),
+    );
+  };
   const verdictListeners: VerdictListener[] = [];
   const reportListeners: ((report: NetReport) => void)[] = [];
 
@@ -258,6 +279,8 @@ export function startNetBridge(doc: Document = document): NetBridge {
       standIns: [],
       messageExempt: [],
       prompts: [],
+      exempt: [],
+      releases: [],
     };
     for (const mapping of mappings) {
       if (synced.has(mapping.standIn)) continue;
@@ -326,6 +349,8 @@ export function startNetBridge(doc: Document = document): NetBridge {
         standIns: [],
         messageExempt: hashes,
         prompts: [],
+        exempt: [],
+        releases: [],
       };
       doc.dispatchEvent(
         new CustomEvent(netChannelEvent(key, 'add'), {
@@ -343,6 +368,8 @@ export function startNetBridge(doc: Document = document): NetBridge {
         standIns: [],
         messageExempt: [],
         prompts: [promptHash],
+        exempt: [],
+        releases: [],
       };
       doc.dispatchEvent(
         new CustomEvent(netChannelEvent(key, 'add'), {
@@ -388,6 +415,49 @@ export function startNetBridge(doc: Document = document): NetBridge {
     },
     valueOfForm: (formHash) => ownerByHash.get(formHash) ?? null,
     hashForm: (form) => hash(form),
+    allow(forms) {
+      if (!ready) return;
+      const hashes = forms
+        .map((form) => hash(form))
+        .filter((formHash) => !allowed.has(formHash));
+      if (hashes.length === 0) return;
+      for (const formHash of hashes) allowed.add(formHash);
+      dispatchAddition({
+        forms: [],
+        standIns: [],
+        messageExempt: [],
+        prompts: [],
+        exempt: hashes,
+        releases: [],
+      });
+      devlog('net.exempt', { count: allowed.size });
+    },
+    release(text, forms) {
+      if (!ready || forms.length === 0) return;
+      dispatchAddition({
+        forms: [],
+        standIns: [],
+        messageExempt: [],
+        prompts: [],
+        exempt: [],
+        releases: [
+          {
+            prompt: hash(promptKey(text)),
+            forms: [...new Set(forms.map((form) => hash(form)))],
+          },
+        ],
+      });
+      devlog('net.released', { count: forms.length });
+    },
+    setPaused(paused) {
+      if (!ready) return;
+      doc.dispatchEvent(
+        new CustomEvent(netChannelEvent(key, 'pause'), {
+          detail: JSON.stringify({ paused }),
+        }),
+      );
+      devlog('net.paused', { reason: paused ? 'on' : 'off' });
+    },
   };
 
   const tell = (category: NetCategory, result: VerifierResult | null): void => {

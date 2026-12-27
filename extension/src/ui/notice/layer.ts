@@ -1,7 +1,7 @@
 /**
- * The in-page notice layer: one host element on the document root (never
- * inside the site's own DOM tree, which its framework manages), a closed
- * shadow root, plain DOM, and CSS written against the brand tokens.
+ * The in-page notices: a part of the tab's one layer (src/ui/layer/host.ts:
+ * one host element on the document root, one closed shadow root), plain
+ * DOM, and CSS written against the brand tokens.
  *
  * Notices are placed next to what they are about: under a card editor
  * (above it when there is no room, hidden while it is off screen), or above
@@ -13,6 +13,7 @@
  */
 import type { NoticeContent, NoticeTone } from '@/src/core/notice/text.ts';
 import { tokenProperties } from '../tokens.ts';
+import { uiHost } from '../layer/host.ts';
 
 export type NoticePlacement =
   | { readonly kind: 'card'; readonly anchor: HTMLElement }
@@ -46,9 +47,6 @@ const PAGE_MAX_WIDTH = 720;
 const EDGE = 16;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-const FONT_STACK =
-  "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
-
 /** Styles of the layer; colours only through the brand tokens. */
 export function noticeCss(): string {
   return `
@@ -61,7 +59,7 @@ export function noticeCss(): string {
   --notice-error: var(--color-brick);
   --notice-border: color-mix(in srgb, var(--color-spruce) 12%, transparent);
   --notice-focus: var(--color-spruce);
-  font-family: ${FONT_STACK};
+  font-family: var(--pv-font);
   font-size: 14px;
   line-height: 1.45;
 }
@@ -155,24 +153,17 @@ export function createNoticeLayer(options: NoticeLayerOptions): NoticeLayer {
   const doc = options.doc ?? document;
   const win = doc.defaultView;
   const shown = new Map<string, Shown>();
-  let host: HTMLElement | null = null;
+  const host = uiHost({
+    doc,
+    ...(options.shadowMode === undefined
+      ? {}
+      : { shadowMode: options.shadowMode }),
+  });
   let layer: HTMLElement | null = null;
   let announcer: HTMLElement | null = null;
   let frame: number | null = null;
-  let themeObserver: MutationObserver | null = null;
   let resizeObserver: ResizeObserver | null = null;
   let serial = 0;
-
-  const isDark = (): boolean => {
-    const root = doc.documentElement.classList;
-    if (root.contains('dark')) return true;
-    if (root.contains('light')) return false;
-    return win?.matchMedia('(prefers-color-scheme: dark)').matches ?? false;
-  };
-
-  const applyTheme = (): void => {
-    layer?.setAttribute('data-theme', isDark() ? 'dark' : 'light');
-  };
 
   const place = (notice: Shown, pageTop: number): number => {
     const { el, placement } = notice;
@@ -242,37 +233,14 @@ export function createNoticeLayer(options: NoticeLayerOptions): NoticeLayer {
   const listenerOptions = { capture: true, passive: true } as const;
 
   const ensureHost = (): HTMLElement => {
-    if (layer !== null) return layer;
-    host = doc.createElement('div');
-    host.setAttribute('data-promptveil-notices', '');
-    for (const [name, value] of [
-      ['position', 'fixed'],
-      ['inset', '0'],
-      ['pointer-events', 'none'],
-      ['z-index', '2147483647'],
-      ['display', 'block'],
-    ] as const) {
-      host.style.setProperty(name, value, 'important');
-    }
-    const root = host.attachShadow({ mode: options.shadowMode ?? 'closed' });
-    const style = doc.createElement('style');
-    style.textContent = noticeCss();
-    layer = doc.createElement('div');
-    layer.className = 'layer';
+    if (layer?.isConnected === true) return layer;
+    layer = host.part('notices', noticeCss());
     announcer = doc.createElement('div');
     announcer.className = 'sr-only';
     announcer.setAttribute('role', 'status');
     announcer.setAttribute('aria-live', 'polite');
     announcer.setAttribute('aria-atomic', 'true');
     layer.append(announcer);
-    root.append(style, layer);
-    doc.documentElement.append(host);
-    applyTheme();
-    themeObserver = new MutationObserver(applyTheme);
-    themeObserver.observe(doc.documentElement, {
-      attributes: true,
-      attributeFilter: ['class'],
-    });
     win?.addEventListener('scroll', scheduleLayout, listenerOptions);
     win?.addEventListener('resize', scheduleLayout, listenerOptions);
     if (typeof ResizeObserver === 'function') {
@@ -282,17 +250,14 @@ export function createNoticeLayer(options: NoticeLayerOptions): NoticeLayer {
   };
 
   const removeHost = (): void => {
-    themeObserver?.disconnect();
     resizeObserver?.disconnect();
     win?.removeEventListener('scroll', scheduleLayout, listenerOptions);
     win?.removeEventListener('resize', scheduleLayout, listenerOptions);
     if (frame !== null) win?.cancelAnimationFrame(frame);
     frame = null;
-    host?.remove();
-    host = null;
+    host.remove('notices');
     layer = null;
     announcer = null;
-    themeObserver = null;
     resizeObserver = null;
   };
 

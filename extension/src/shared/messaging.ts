@@ -22,6 +22,7 @@
  */
 import { devlog } from './devlog.ts';
 import { NER_PROTOCOL, type NerProtocol } from './ner-protocol.ts';
+import { POLICY_PROTOCOL, type PolicyProtocol } from './policy-protocol.ts';
 import { VAULT_PROTOCOL, type VaultProtocol } from './vault-protocol.ts';
 
 /** A shape check for data that arrived from another context. */
@@ -45,11 +46,12 @@ export type ProtocolSpec<P extends ProtocolShape<P>> = {
 };
 
 /** The extension's messages. Entries are added as features need them. */
-export type Protocol = VaultProtocol & NerProtocol;
+export type Protocol = VaultProtocol & NerProtocol & PolicyProtocol;
 
 export const PROTOCOL: ProtocolSpec<Protocol> = {
   ...VAULT_PROTOCOL,
   ...NER_PROTOCOL,
+  ...POLICY_PROTOCOL,
 };
 
 export type MessagingError =

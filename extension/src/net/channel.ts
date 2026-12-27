@@ -6,11 +6,13 @@ import {
   netChannelEvent,
   parseAddition,
   parseDraft,
+  parsePause,
   parseProgress,
   parseVerdict,
   type NetAddition,
   type NetCategory,
   type NetDraft,
+  type NetPause,
   type NetReport,
 } from '@/src/shared/net-protocol.ts';
 import { originalFunction } from './wrappers.ts';
@@ -48,6 +50,8 @@ export interface MainChannelHandlers {
   onAdd(addition: NetAddition): void;
   /** The values in the tab's drafts now (replaces the previous set). */
   onDraft(draft: NetDraft): void;
+  /** The user paused PromptVeil for the site, or resumed it. */
+  onPause?(pause: NetPause): void;
   /**
    * Development builds: the assisted live checks' audit set (replaces the
    * previous one); requests that carry it are reported, never blocked.
@@ -72,9 +76,11 @@ interface Waiting {
  *
  * Only one key is ever accepted, and only during the handshake window.
  * Additions can only grow the block lists; there is no way to remove an
- * entry or switch the net off. The one set that is replaced is the draft
- * set (values typed but not sent), which only background writes are
- * checked against; replacing it never touches the masked values.
+ * entry. The one set that is replaced is the draft set (values typed but
+ * not sent), which only background writes are checked against; replacing
+ * it never touches the masked values. The user's pause of the site
+ * (settings, extension UI) switches the checks off and on again; the page
+ * cannot send it, since it does not know the key.
  */
 export function startMainChannel(
   doc: Document,
@@ -100,6 +106,12 @@ export function startMainChannel(
     if (!(event instanceof CustomEventCtor)) return;
     const draft = parseDraft(event.detail);
     if (draft) handlers.onDraft(draft);
+  };
+
+  const onPause = (event: Event): void => {
+    if (!(event instanceof CustomEventCtor)) return;
+    const pause = parsePause(event.detail);
+    if (pause) handlers.onPause?.(pause);
   };
 
   const onAudit = (event: Event): void => {
@@ -137,6 +149,7 @@ export function startMainChannel(
     removeListener.call(doc, NET_KEY_OFFER, onOffer);
     addListener.call(doc, netChannelEvent(offered, 'add'), onAdd);
     addListener.call(doc, netChannelEvent(offered, 'draft'), onDraft);
+    addListener.call(doc, netChannelEvent(offered, 'pause'), onPause);
     if (import.meta.env.DEV) {
       addListener.call(doc, netChannelEvent(offered, 'audit'), onAudit);
     }

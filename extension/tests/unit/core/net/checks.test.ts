@@ -12,6 +12,7 @@ import {
   type NetKnowledge,
 } from '@/src/core/net/checks.ts';
 import { normaliseReal } from '@/src/core/detect/normal-form.ts';
+import { compactForm } from '@/src/core/net/compact.ts';
 import { netForms } from '@/src/core/net/forms.ts';
 import { createFormHasher } from '@/src/core/net/hash.ts';
 import { createRollingHash, rollingBase } from '@/src/core/net/rolling.ts';
@@ -64,6 +65,7 @@ function knowledge(
     rollingByLength,
     formHashes,
     messageExempt: new Set<string>(),
+    exempt: new Set<string>(),
     draft: { rollingByLength: new Map(), formHashes: new Set<string>() },
     matcher,
   };
@@ -386,6 +388,45 @@ describe('names decided per chat (P7.4)', () => {
       true,
     );
     expect(verdict.block && verdict.tier).toBe(2);
+  });
+});
+
+describe("the user's own decisions (P9)", () => {
+  const email = 'dana@example.com';
+  const hashOf = (value: string): string => matcher.hash(compactForm(value));
+  const texts = { all: [`Write to ${email}.`], user: [`Write to ${email}.`] };
+
+  it('lets a never-mask value through tier 1 and tier 2 on every request', () => {
+    const k = knowledge([email]);
+    expect(decideRequest(texts, k, true).block).toBe(true);
+    const allowed: NetKnowledge = {
+      ...k,
+      exempt: new Set([hashOf(email), ...k.formHashes]),
+    };
+    expect(decideRequest(texts, allowed, true)).toEqual({ block: false });
+    expect(decideRequest(texts, allowed, false)).toEqual({ block: false });
+  });
+
+  it('lets a released value through only where it is released', () => {
+    const k = knowledge([email]);
+    const released = new Set([hashOf(email), ...k.formHashes]);
+    expect(decideRequest(texts, k, true, false, released)).toEqual({
+      block: false,
+    });
+    // Without the release, the same request is blocked (tier 1 first).
+    const verdict = decideRequest(texts, k, true);
+    expect(verdict.block && verdict.tier).toBe(1);
+  });
+
+  it('still blocks other values next to an allowed one', () => {
+    const other = 'kai@example.org';
+    const k = knowledge([email, other]);
+    const verdict = decideRequest(
+      { all: [`${email} and ${other}`], user: [`${email} and ${other}`] },
+      { ...k, exempt: new Set([hashOf(email)]) },
+      true,
+    );
+    expect(verdict.block).toBe(true);
   });
 });
 

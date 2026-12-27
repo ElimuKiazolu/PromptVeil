@@ -145,6 +145,15 @@ export interface VaultSession {
    */
   peek(items: readonly MaskItem[]): Promise<void>;
   /**
+   * Runs `issue` like mask, with every commit answered in memory: the
+   * stand-ins a send would store (the Review panel's preview), nothing
+   * stored or remembered.
+   */
+  preview(
+    items: readonly MaskItem[],
+    issue: (vault: IssueVault) => Promise<IssuedStandIn[]>,
+  ): Promise<IssuedStandIn[]>;
+  /**
    * True for a stand-in of the current conversation (a date-of-birth
    * stand-in in any written format).
    */
@@ -948,6 +957,34 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
     });
   };
 
+  const preview = (
+    items: readonly MaskItem[],
+    issue: (vault: IssueVault) => Promise<IssuedStandIn[]>,
+  ): Promise<IssuedStandIn[]> => {
+    checkConversation();
+    const target = conversation;
+    const masking = generation;
+    return serial(async () => {
+      if (disposed || target === null) return fail('disposed');
+      if (masking !== generation) return fail('prompt-changed');
+      const real = vaultFor(target, masking);
+      const standIns = await issue({
+        prepare: (list) => real.prepare(list),
+        // Nothing is stored: each entry is taken as it would be inserted.
+        commit: (entries) =>
+          Promise.resolve({
+            values: entries.map((entry) => ({
+              kind: 'inserted' as const,
+              standIn: entry.standIn,
+            })),
+            missing: 0,
+          }),
+      });
+      if (standIns.length !== items.length) return fail('count-mismatch');
+      return standIns;
+    });
+  };
+
   const maskIn = (
     conversationId: string,
     items: readonly MaskItem[],
@@ -1055,6 +1092,7 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
     checkConversation,
     mask,
     peek,
+    preview,
     isIssued: (value) =>
       byStandIn.has(value.toLowerCase()) || isIssuedDate(value),
     issued: () => [...byStandIn.values()],

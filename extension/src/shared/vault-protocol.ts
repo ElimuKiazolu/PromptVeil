@@ -254,6 +254,11 @@ function isFailure(value: Fields): boolean {
   );
 }
 
+/** A vault failure reply, for protocols that answer with one. */
+export function isVaultFailure(value: unknown): value is VaultFailure {
+  return isObject(value) && isFailure(value);
+}
+
 export function isMaskItem(value: unknown): value is MaskItem {
   return (
     isObject(value) &&

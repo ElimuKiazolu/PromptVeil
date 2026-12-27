@@ -56,6 +56,15 @@ import { isSpikeStandIn } from './spike-standin.ts';
 import { emailDomain, emailMatchesPerson } from './names/email-links.ts';
 import { nameParts } from './names/parts.ts';
 import { publicNameKey } from './detect/public-names.ts';
+import {
+  defaultAction,
+  reasonFor,
+  ReviewCancelled,
+  type ReviewHook,
+  type ReviewItem,
+  type ReviewReason,
+  type ReviewStatus,
+} from './review/types.ts';
 import type {
   PersonLink,
   StandIn,
@@ -260,6 +269,12 @@ export interface PipelineReport {
   partsSkipped?: number;
   /** Site stand-ins that did not fit here (another one was generated). */
   siteFallbacks?: number;
+  /** Values the user chose to send as written (Review panel). */
+  released?: number;
+  /** New values given the user's own stand-in (FB-3). */
+  own?: number;
+  /** True when the Review panel was shown for this send. */
+  reviewed?: boolean;
 }
 
 /**
@@ -408,6 +423,8 @@ interface Pending {
   site: SiteStandInOffer | null;
   /** True while the entry being committed is the site's stand-in. */
   fromSite: boolean;
+  /** True when that offer is the user's own stand-in (FB-3). */
+  own: boolean;
 }
 
 /** How the values of one send relate to each other. */
@@ -443,13 +460,24 @@ export interface IssueOptions {
   /** Receives the time spent in each step (added up over rounds). */
   timings?: Pick<PipelineTimings, 'prepare' | 'generate' | 'commit'>;
   /** Counts stand-ins committed that were borrowed (card fallbacks). */
-  counts?: { fallbacks: number; siteReused?: number; siteFallbacks?: number };
+  counts?: {
+    fallbacks: number;
+    siteReused?: number;
+    siteFallbacks?: number;
+    own?: number;
+  };
   /**
    * The normal form of a stand-in under its value's rules (the detection
    * module's), for a site's stand-in offered by the vault; without it the
    * offer is not used (P8.4).
    */
   normalise?: (item: MaskItem, standIn: string) => string;
+  /**
+   * The user's own stand-in for a value new to the conversation (FB-3),
+   * tried before the site's (it passes the same checks, else a stand-in is
+   * generated as usual).
+   */
+  own?: (item: MaskItem) => string | undefined;
 }
 
 /**
@@ -489,6 +517,7 @@ export async function issueStandIns(
       relations.issued(item, value.standIn);
     } else {
       const stage = relations.stageOf(item);
+      const own = options.own?.(item);
       stages.set(stage, [
         ...(stages.get(stage) ?? []),
         {
@@ -497,8 +526,16 @@ export async function issueStandIns(
           index,
           item,
           attempt: 0,
-          site: value.site ?? null,
+          site:
+            own === undefined
+              ? (value.site ?? null)
+              : {
+                  standIn: own,
+                  variants: item.type === 'PERSON' ? nameParts(own) : [],
+                  locale: null,
+                },
           fromSite: false,
+          own: own !== undefined,
         },
       ]);
     }
@@ -542,6 +579,8 @@ export async function issueStandIns(
         const offer = entry.site;
         entry.site = null;
         entry.fromSite = false;
+        const ownOffer = entry.own;
+        entry.own = false;
         if (offer !== null && options.normalise !== undefined) {
           const standIn: StandIn = {
             value: offer.standIn,
@@ -558,6 +597,7 @@ export async function issueStandIns(
             relations.chosen(entry.item, standIn);
             borrowed.push(false);
             entry.fromSite = true;
+            entry.own = ownOffer;
             entries.push({
               item: entry.item,
               standIn: standIn.value,
@@ -630,7 +670,12 @@ export async function issueStandIns(
         } else {
           if (result.kind === 'inserted' && entry.fromSite) {
             if (options.counts !== undefined) {
-              options.counts.siteReused = (options.counts.siteReused ?? 0) + 1;
+              if (entry.own) {
+                options.counts.own = (options.counts.own ?? 0) + 1;
+              } else {
+                options.counts.siteReused =
+                  (options.counts.siteReused ?? 0) + 1;
+              }
             }
           }
           if (result.kind === 'inserted' && borrowed[position] === true) {
@@ -768,6 +813,42 @@ export interface PipelineOptions {
    * rewritten text.
    */
   rewritten?: (original: string, rewrites: readonly Rewrite[]) => void;
+  /**
+   * The user's own stand-in for a value (FB-3, their always-mask rule),
+   * offered for values new to the conversation.
+   */
+  ownStandIn?: (item: MaskItem) => string | undefined;
+  /**
+   * The Review panel (P9). Shown before masking when the send asks for it
+   * (the status mark, a shortcut) or when the prompt holds "possible"
+   * values, which then need the user's choice; without it, possible values
+   * are left as written and counted, as before.
+   */
+  review?: ReviewHook;
+  /**
+   * Masking without storing anything, for the panel's preview: `issue` runs
+   * against the conversation's vault with commits answered in memory, so
+   * the stand-ins shown are the ones a send stores (unless another tab
+   * takes one meanwhile).
+   */
+  preview?: (
+    items: readonly MaskItem[],
+    issue: (vault: IssueVault) => Promise<IssuedStandIn[]>,
+  ) => Promise<readonly IssuedStandIn[]>;
+  /**
+   * Told, before the masked prompt is returned, which values the user let
+   * go as written in it (the request net lets exactly those through in
+   * exactly that text).
+   */
+  released?: (sent: string, items: readonly MaskItem[]) => void;
+  /** Why a detection is in the panel's list (default: its source). */
+  reasonOf?: (detection: Detection) => ReviewReason;
+}
+
+/** What a send asks of the pipeline. */
+export interface TransformOptions {
+  /** Show the Review panel even without possible values. */
+  readonly review?: boolean;
 }
 
 /** [start, end) of the original prompt was replaced by `text`. */
@@ -778,8 +859,12 @@ export interface Rewrite {
 }
 
 export interface Pipeline {
-  /** Replaces each confirmed value of a masked type with its stand-in. */
-  transform: (text: string) => Promise<string>;
+  /**
+   * Replaces each confirmed value of a masked type with its stand-in, and
+   * what the user chose to mask in the Review panel. Rejects with
+   * ReviewCancelled when the user closed the panel.
+   */
+  transform: (text: string, options?: TransformOptions) => Promise<string>;
   /**
    * The work a Send of this draft would do before storing anything: detect
    * (cached by the analyzer) and look the values up (peek). `found` gets
@@ -998,20 +1083,67 @@ export function createPipeline(options: PipelineOptions): Pipeline {
     await options.peek?.(values);
   };
 
-  const transform = async (text: string): Promise<string> => {
+  /**
+   * The values the Review panel lists besides those masked by default:
+   * "possible" values and kept public names of the masked types (not
+   * stand-ins, not overlapping a span already masked).
+   */
+  const reviewExtras = async (
+    detections: readonly Detection[],
+    masked: readonly { detection: Detection }[],
+  ) => {
+    const types = options.entityTypes();
+    const out: {
+      detection: Detection;
+      key: string;
+      item: MaskItem;
+      status: ReviewStatus;
+    }[] = [];
+    for (const detection of detections) {
+      if (!types.has(detection.type)) continue;
+      const status: ReviewStatus | null =
+        detection.status === 'possible'
+          ? 'possible'
+          : detection.kept !== undefined
+            ? 'kept'
+            : null;
+      if (status === null) continue;
+      if (isIssued(detection.value) || isSpikeStandIn(detection.value)) {
+        continue;
+      }
+      if (
+        masked.some(
+          (span) =>
+            span.detection.start < detection.end &&
+            detection.start < span.detection.end,
+        )
+      ) {
+        continue;
+      }
+      const item: MaskItem = {
+        type: detection.type,
+        subtype: detection.subtype,
+        country: detection.country,
+        value: detection.value,
+        normalised: await normalise(detection),
+      };
+      out.push({ detection, key: itemKey(item), item, status });
+    }
+    return out;
+  };
+
+  const transform = async (
+    text: string,
+    request: TransformOptions = {},
+  ): Promise<string> => {
     const started = clock();
     const detections = await detect(text);
     const rules = clock() - started;
-    const {
-      spans,
-      items,
-      others,
-      possible,
-      ambiguousDates,
-      kept,
-      carried,
-      dictionary,
-    } = await collect(detections);
+    const collected = await collect(detections);
+    const { items, others, possible, ambiguousDates, kept, carried } =
+      collected;
+    let { spans } = collected;
+    const { dictionary } = collected;
     const timings: PipelineTimings = {
       rules,
       prepare: 0,
@@ -1019,53 +1151,201 @@ export function createPipeline(options: PipelineOptions): Pipeline {
       commit: 0,
       total: 0,
     };
-    if (spans.length === 0) {
+    const issued = options.issued?.() ?? [];
+    const counts = { fallbacks: 0, siteReused: 0, siteFallbacks: 0, own: 0 };
+    /** The user's own stand-ins chosen in the panel for this send. */
+    const chosenStandIns = new Map<string, string>();
+    const released: MaskItem[] = [];
+    let reviewed = false;
+
+    /** Issues stand-ins for `list` through `run` (the vault, or a preview). */
+    const issueAll = async (
+      list: readonly MaskItem[],
+      run: (
+        items: readonly MaskItem[],
+        issue: (vault: IssueVault) => Promise<IssuedStandIn[]>,
+      ) => Promise<readonly IssuedStandIn[]>,
+      at: number,
+    ): Promise<readonly IssuedStandIn[]> => {
+      const engine = await options.engine();
+      const view = promptView(text, detections, list, issued);
+      return run(list, (vault) =>
+        issueStandIns(list, vault, {
+          standIn: engine.standIn,
+          load: (requests) => engine.load(requests),
+          relations: issueRelations(list, issued, view),
+          // A stand-in this conversation already uses is skipped here, so
+          // it costs no commit round trip (the vault checks it again).
+          fits: (item, standIn) =>
+            !isIssued(standIn.value) && fitsPrompt(view, item.type, standIn),
+          now: at,
+          checkpoint: options.checkpoint?.(),
+          clock,
+          timings,
+          counts,
+          own: (item) =>
+            chosenStandIns.get(itemKey(item)) ?? options.ownStandIn?.(item),
+          ...(engine.normalise === undefined
+            ? {}
+            : { normalise: engine.normalise }),
+        }),
+      );
+    };
+
+    const review = options.review;
+    const extras =
+      review === undefined ? [] : await reviewExtras(detections, spans);
+    if (
+      review !== undefined &&
+      (request.review === true ||
+        extras.some((extra) => extra.status === 'possible'))
+    ) {
+      reviewed = true;
+      interface Candidate {
+        item: MaskItem;
+        status: ReviewStatus;
+        detection: Detection;
+        count: number;
+      }
+      const candidates = new Map<string, Candidate>();
+      for (const { detection, key } of spans) {
+        const known = candidates.get(key);
+        const item = items.get(key);
+        if (known !== undefined) known.count += 1;
+        else if (item !== undefined) {
+          candidates.set(key, {
+            item,
+            status: 'confirmed',
+            detection,
+            count: 1,
+          });
+        }
+      }
+      const extraSpans = new Map<string, Detection[]>();
+      for (const extra of extras) {
+        extraSpans.set(extra.key, [
+          ...(extraSpans.get(extra.key) ?? []),
+          extra.detection,
+        ]);
+        const known = candidates.get(extra.key);
+        if (known !== undefined) known.count += 1;
+        else {
+          candidates.set(extra.key, {
+            item: extra.item,
+            status: extra.status,
+            detection: extra.detection,
+            count: 1,
+          });
+        }
+      }
+      const list = [...candidates.entries()];
+      let shown: readonly IssuedStandIn[] = [];
+      if (list.length > 0) {
+        const preview = options.preview;
+        if (preview === undefined) throw new RangeError('no preview');
+        shown = await issueAll(
+          list.map(([, candidate]) => candidate.item),
+          preview,
+          now(),
+        );
+      }
+      const reviewItems: ReviewItem[] = list.map(([key, candidate], index) => {
+        const standIn = shown[index]?.value ?? '';
+        return {
+          key,
+          item: candidate.item,
+          status: candidate.status,
+          reason: (options.reasonOf ?? ((found) => reasonFor(found.source)))(
+            candidate.detection,
+          ),
+          ...(candidate.detection.kept === undefined
+            ? {}
+            : { kept: candidate.detection.kept }),
+          standIn,
+          existing: standIn !== '' && isIssued(standIn),
+          count: candidate.count,
+        };
+      });
+      const reviewSpans = [
+        ...spans.map(({ detection, key }) => ({
+          start: detection.start,
+          end: detection.end,
+          key,
+        })),
+        ...extras.map(({ detection, key }) => ({
+          start: detection.start,
+          end: detection.end,
+          key,
+        })),
+      ].sort((a, b) => a.start - b.start);
+      const answer = await review({
+        text,
+        items: reviewItems,
+        spans: reviewSpans,
+        requested: request.review === true,
+      });
+      if (answer === null) throw new ReviewCancelled();
+      for (const [key, candidate] of list) {
+        const choice = answer.choices.get(key) ?? {
+          action: defaultAction(candidate.status),
+        };
+        if (choice.action === 'release') {
+          released.push(candidate.item);
+          items.delete(key);
+          spans = spans.filter((span) => span.key !== key);
+          continue;
+        }
+        if (choice.standIn !== undefined) {
+          chosenStandIns.set(key, choice.standIn);
+        }
+        if (!items.has(key)) {
+          items.set(key, candidate.item);
+          others.set(
+            key,
+            otherReadings(candidate.detection, options.entityTypes()),
+          );
+        }
+        for (const detection of extraSpans.get(key) ?? []) {
+          spans.push({ detection, key });
+        }
+      }
+      spans.sort((a, b) => a.detection.start - b.detection.start);
+    }
+
+    const finish = (sent: string, masked: number): string => {
+      if (released.length > 0) options.released?.(sent, released);
       timings.total = clock() - started;
       options.report?.({
         timings,
-        masked: 0,
+        masked,
         possible,
         ambiguousDates,
-        cardFallbacks: 0,
-        nextReadings: 0,
+        cardFallbacks: counts.fallbacks,
+        nextReadings,
         kept,
         carried,
         dictionary,
+        siteReused: counts.siteReused,
+        siteFallbacks: counts.siteFallbacks,
+        siteParts: spans.filter((span) => span.detection.source === 'site')
+          .length,
         partsSkipped,
+        released: released.length,
+        own: counts.own,
+        reviewed,
       });
-      return text;
-    }
-
-    const issued = options.issued?.() ?? [];
-    const engine = await options.engine();
-    const masked = now();
-    const counts = { fallbacks: 0, siteReused: 0, siteFallbacks: 0 };
+      return sent;
+    };
     let nextReadings = 0;
+    if (spans.length === 0) return finish(text, 0);
+
+    const masked = now();
     let unique = [...items.entries()];
     let standIns: readonly IssuedStandIn[];
     for (;;) {
       const uniqueItems = unique.map(([, item]) => item);
-      const view = promptView(text, detections, uniqueItems, issued);
       try {
-        standIns = await options.mask(uniqueItems, (vault) =>
-          issueStandIns(uniqueItems, vault, {
-            standIn: engine.standIn,
-            load: (requests) => engine.load(requests),
-            relations: issueRelations(uniqueItems, issued, view),
-            // A stand-in this conversation already uses is skipped here, so
-            // it costs no commit round trip (the vault checks it again).
-            fits: (item, standIn) =>
-              !isIssued(standIn.value) && fitsPrompt(view, item.type, standIn),
-            now: masked,
-            checkpoint: options.checkpoint?.(),
-            clock,
-            timings,
-            counts,
-            ...(engine.normalise === undefined
-              ? {}
-              : { normalise: engine.normalise }),
-          }),
-        );
+        standIns = await issueAll(uniqueItems, options.mask, masked);
         break;
       } catch (error) {
         if (!(error instanceof NoStandInError)) throw error;
@@ -1117,24 +1397,7 @@ export function createPipeline(options: PipelineOptions): Pipeline {
       cursor = detection.end;
     }
     options.rewritten?.(text, rewrites);
-    timings.total = clock() - started;
-    options.report?.({
-      timings,
-      masked: unique.length,
-      possible,
-      ambiguousDates,
-      cardFallbacks: counts.fallbacks,
-      nextReadings,
-      kept,
-      carried,
-      dictionary,
-      siteReused: counts.siteReused,
-      siteFallbacks: counts.siteFallbacks,
-      siteParts: spans.filter((span) => span.detection.source === 'site')
-        .length,
-      partsSkipped,
-    });
-    return out + text.slice(cursor);
+    return finish(out + text.slice(cursor), unique.length);
   };
 
   return { transform, prepare };

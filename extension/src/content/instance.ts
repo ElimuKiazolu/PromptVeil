@@ -5,7 +5,12 @@ import type {
   StandInSource,
 } from '@/src/core/restore/index.ts';
 import { startDraftPrepass } from './draft-prepass.ts';
-import { installInterceptor, type PromptTransform } from './interceptor.ts';
+import {
+  installInterceptor,
+  type Interceptor,
+  type PromptTransform,
+  type SendStatus,
+} from './interceptor.ts';
 import type { NetBridge } from './net-bridge.ts';
 import { startRestorer } from './restorer.ts';
 import { startTitleRestorer, type TitleRestorer } from './title-restorer.ts';
@@ -64,6 +69,14 @@ export interface InstanceOptions {
     ) => Promise<(StandInMapping | 'ambiguous' | null)[]>;
     ready?: (restorer: TitleRestorer) => void;
   };
+  /** True while the user paused PromptVeil for this site. */
+  isPaused?: () => boolean;
+  /** Each send's progress (the status mark). */
+  onStatus?: (status: SendStatus) => void;
+  /** Receives the interceptor (Review panel sends). */
+  onInterceptor?: (interceptor: Interceptor) => void;
+  /** The instance stopped (orphaned after an extension reload, replaced). */
+  onStopped?: (reason: 'orphaned' | 'superseded') => void;
   target?: Window;
   heartbeatMs?: number;
 }
@@ -91,6 +104,10 @@ export function startInstance({
   session,
   onReplySettled,
   titles,
+  isPaused,
+  onStatus,
+  onInterceptor,
+  onStopped,
   target = window,
   heartbeatMs = DEFAULT_HEARTBEAT_MS,
 }: InstanceOptions): void {
@@ -111,14 +128,15 @@ export function startInstance({
     session?.dispose();
     devlog(reason === 'orphaned' ? 'instance.orphaned' : 'instance.superseded');
     installSendGuard(adapter, target);
+    onStopped?.(reason);
   };
 
-  installInterceptor({
+  const interceptor = installInterceptor({
     adapter,
     // The net learns every new mapping before the masked text is written
     // back, so no request can carry a masked value it does not know.
-    transform: async (text) => {
-      const masked = await transform(text);
+    transform: async (text, request) => {
+      const masked = await transform(text, request);
       net.sync(source.mappings());
       return masked;
     },
@@ -134,8 +152,11 @@ export function startInstance({
       // Development builds: the assisted live checks hear what was sent.
       if (import.meta.env.DEV) assistHooks.sent?.(text);
     },
+    ...(isPaused === undefined ? {} : { isPaused }),
+    ...(onStatus === undefined ? {} : { onStatus }),
     target,
   });
+  onInterceptor?.(interceptor);
 
   if (draft !== undefined) {
     startDraftPrepass({
