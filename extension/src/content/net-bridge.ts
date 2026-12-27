@@ -117,6 +117,8 @@ function reportDetails(report: NetReport): DevDetails {
     case 'net.checked':
     case 'net.failed':
       return { category: report.category, transport: report.transport };
+    case 'net.audit':
+      return { transport: report.transport, count: report.forms.length };
   }
 }
 
@@ -164,6 +166,13 @@ export interface NetBridge {
    * this page.
    */
   isCurrentForm(hash: string): boolean;
+  /**
+   * Development builds, assisted live checks: gives the net the run's
+   * audit set (net forms of its fictional values), replacing the previous
+   * one; the net reports requests that go out carrying them (net.audit),
+   * never blocking. Returns each form's keyed hash, in order.
+   */
+  setAudit(forms: readonly string[]): string[];
   /**
    * Answers the net's verify requests for the user's text in first-party
    * writes sent with fetch. Until a verifier is set, every such request is
@@ -351,6 +360,22 @@ export function startNetBridge(doc: Document = document): NetBridge {
       sendDraft();
     },
     isCurrentForm: (formHash) => currentHashes.has(formHash),
+    setAudit(forms) {
+      if (!import.meta.env.DEV || !ready) return [];
+      const audit: NetDraft = {
+        forms: forms.map((form) => ({
+          length: form.length,
+          roll: rolling.of(form),
+          hash: hash(form),
+        })),
+      };
+      doc.dispatchEvent(
+        new CustomEvent(netChannelEvent(key, 'audit'), {
+          detail: JSON.stringify(audit),
+        }),
+      );
+      return audit.forms.map((form) => form.hash);
+    },
     setVerifier(next) {
       verifier = next;
     },

@@ -198,30 +198,44 @@ export const siteNameChecks: readonly Check[] = [
       }),
   },
   {
-    id: 'carry-plain-word-guard',
+    id: 'carry-cue-remind',
     title:
-      'claude.ai: after another chat masked a person named Hope, "Remind Hope about the invoice" (the model finds no name there) goes out unchanged: carry-over keeps its plain-word guard',
-    phase: 'P8.5',
+      'claude.ai: after another chat masked a person named Hope, "Remind Hope about the invoice" masks Hope in another chat of the page and in another tab: "remind" is a person cue (P8.6), so carry-over and the site\'s name record take the common word',
+    phase: 'P8.6',
     run: (h) =>
       withTabs(async (track) => {
-        // Not registered as a real value: the second chat sends the word as
-        // written by design, which the audit would count.
+        // Not registered as a real value: an ordinary word on its own.
         const hope = 'Hope';
+        const masked = (text: string): boolean =>
+          !/(?<![\p{L}\p{N}])Hope(?![\p{L}\p{N}])/u.test(text);
         const tab = track(await h.openTab(undefined, CLAUDE));
         // The model reads this "Hope" as a person (0.93 offline).
         const first = await tab.send(`Ask ${hope} about it, please.`, {
           newChat: true,
         });
-        assertNoReal(first.received, [hope], 'the first chat');
-        const mark = h.logs.mark();
+        assert(masked(first.received), 'Hope went out in the first chat');
         const prompt = 'Remind Hope about the invoice';
-        const second = await tab.send(prompt, { newChat: true });
-        const carried = h.logs.matching(/ pipeline\.carried /, mark, 'page');
+        const mark = h.logs.mark();
+        const same = await tab.send(prompt, { newChat: true });
         assert(
-          second.received === prompt,
-          `the plain word was masked (${carried.length.toString()} carried lines)`,
+          masked(same.received) && same.received.startsWith('Remind '),
+          'Hope went out in another chat of the page',
         );
-        return undefined;
+        const other = track(await h.openTab(undefined, CLAUDE));
+        const elsewhere = await other.send(prompt);
+        assert(
+          masked(elsewhere.received) &&
+            elsewhere.received.startsWith('Remind '),
+          'Hope went out in another tab',
+        );
+        const path = h.logs
+          .matching(
+            / pipeline\.(?:site-parts|site-reused|carried) /,
+            mark,
+            'page',
+          )
+          .map((line) => line.text.replace(/^.* pipeline\./u, ''));
+        return `masked by ${path.join(', ') || 'the model'}`;
       }),
   },
   {
@@ -231,7 +245,7 @@ export const siteNameChecks: readonly Check[] = [
     phase: 'P8.6',
     run: (h) =>
       withTabs(async (track) => {
-        // Not registered as a real value (see carry-plain-word-guard).
+        // Not registered as a real value (see carry-cue-remind).
         const name = 'Mark';
         const first = track(await h.openTab(undefined, CLAUDE));
         const sent = await first.send(`Ask ${name} about it, please.`, {

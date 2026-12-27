@@ -1,7 +1,8 @@
 /**
  * A person cue right next to a single word (owner, P8.6): one of call, ask,
- * tell, email, message, meet, thank, cc directly before it ("Call Mark
- * tomorrow", "cc: Mark"), or a possessive 's directly after it ("Mark's
+ * tell, email, message, meet, thank, cc, remind, ping, text, invite,
+ * introduce, congratulate directly before it ("Call Mark tomorrow", "cc:
+ * Mark", "Remind Hope"), or a possessive 's directly after it ("Mark's
  * notes"). With such a cue a name part from another chat that is also an
  * ordinary or common word is used as a name; without one the plain-word
  * guard keeps it as written ("Mark the date", "Remind Hope about it").
@@ -16,6 +17,12 @@ const CUES = new Set([
   'meet',
   'thank',
   'cc',
+  'remind',
+  'ping',
+  'text',
+  'invite',
+  'introduce',
+  'congratulate',
 ]);
 
 const GAP = /[ \t\u00a0]/u;

@@ -70,6 +70,8 @@ import { devlog } from '@/src/shared/devlog.ts';
 import { isExtensionContextValid } from '@/src/shared/extension-context.ts';
 import { createMessenger, PROTOCOL } from '@/src/shared/messaging.ts';
 import { createNoticeLayer } from '@/src/ui/notice/layer.ts';
+import { assistHooks } from './assist-hooks.ts';
+import { installAssist } from './assist.ts';
 
 /** Longest wait for an idle period before loading detection anyway. */
 const IDLE_TIMEOUT_MS = 2000;
@@ -184,6 +186,8 @@ export function startSite(
   // One messenger for the vault and NER requests (both to the service
   // worker, which checks that they come from this site's tab).
   const messenger = createMessenger(PROTOCOL, browser.runtime);
+  // Development builds: the assisted live checks (dev panel live-check).
+  if (import.meta.env.DEV) installAssist(adapter.id, net);
   const ner = createNerClient(messenger, () => performance.now());
   const detection = createLazyDetection({
     // The module is set up with the stored settings, so it waits for them.
@@ -551,6 +555,7 @@ export function startSite(
         hashes: await hashesOf(first.values),
       };
     }
+    if (import.meta.env.DEV) assistHooks.renamed?.(masked);
     return {
       block: false,
       possible: second.possible,

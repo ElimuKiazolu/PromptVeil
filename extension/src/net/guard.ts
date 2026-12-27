@@ -1,6 +1,7 @@
 import type { SiteNetRules } from '@/src/adapters/types.ts';
 import {
   decideRequest,
+  formsIn,
   type FormMatcher,
   type NetKnowledge,
 } from '@/src/core/net/checks.ts';
@@ -121,6 +122,14 @@ export function installNetGuard(
     rollingByLength: Map<number, Set<number>>;
     formHashes: Set<string>;
   } = { rollingByLength: new Map(), formHashes: new Set() };
+  /**
+   * Development builds: the assisted live checks' audit set (the run's
+   * fictional values), replaced as a whole; observed, never blocking.
+   */
+  const audit: {
+    rollingByLength: Map<number, Set<number>>;
+    formHashes: Set<string>;
+  } = { rollingByLength: new Map(), formHashes: new Set() };
   /** Keyed hashes of texts the tab sent (prompt-field.ts). */
   const promptHashes = new Set<string>();
   /** The hash of the text the tab sent last. */
@@ -175,6 +184,17 @@ export function installNetGuard(
         addForm(draft.rollingByLength, draft.formHashes, form);
       }
     },
+    ...(import.meta.env.DEV
+      ? {
+          onAudit(update: { forms: readonly NetForm[] }) {
+            audit.rollingByLength.clear();
+            audit.formHashes.clear();
+            for (const form of update.forms) {
+              addForm(audit.rollingByLength, audit.formHashes, form);
+            }
+          },
+        }
+      : {}),
     setTimer(handler, ms) {
       Reflect.apply(setTimer, win, [handler, ms]);
     },
@@ -330,126 +350,181 @@ export function installNetGuard(
     return body === null ? true : { body };
   };
 
+  /**
+   * Development builds, assisted live checks: reports a request that goes
+   * out carrying a form of the audit set, as it is sent (a rename with its
+   * rewritten body); blocked requests send nothing. Observation only: the
+   * answer is returned unchanged.
+   */
+  const audited = (
+    request: DescribedRequest,
+    transport: NetTransport,
+    answer: AllowAnswer,
+  ): AllowAnswer => {
+    if (answer === false || audit.formHashes.size === 0 || matcher === null) {
+      return answer;
+    }
+    const sent: DescribedRequest =
+      answer === true
+        ? request
+        : { ...request, body: { ...request.body, texts: [answer.body] } };
+    // A request the audit cannot read is reported with no forms, so the
+    // assisted run can say what it could not check.
+    let forms: string[] | null;
+    try {
+      forms = formsIn(
+        requestTexts(sent, rules, promptKnowledge()).all,
+        audit,
+        matcher,
+      );
+    } catch {
+      forms = null;
+    }
+    if ((forms === null || forms.length > 0) && request.url !== null) {
+      channel.report({
+        event: 'net.audit',
+        forms: forms ?? [],
+        transport,
+        method: request.method,
+        host: request.url.hostname,
+        path: loggedPath(request.url),
+      });
+    }
+    return answer;
+  };
+
   // Development builds: the diagnostic that reports guarded properties the
   // page changed (absent from production).
   const probe = import.meta.env.DEV ? createNetProbe() : undefined;
   let watch: RedefineWatch | null = null;
 
+  const decide = (
+    request: DescribedRequest,
+    transport: NetTransport,
+  ): AllowAnswer | Promise<AllowAnswer> => {
+    let category: NetCategory = 'other';
+    try {
+      const texts = requestTexts(request, rules, promptKnowledge());
+      const { write } = texts;
+      category = write?.surface ?? 'other';
+      const promptField = write?.promptField ?? null;
+      if (promptField !== null) {
+        // Only the text sent last teaches the path: an earlier one may
+        // be in the history the request carries.
+        if (promptField.latest !== null) {
+          learnedPromptPath = promptField.latest;
+        }
+        if (import.meta.env.DEV) {
+          channel.report({
+            event: 'net.prompt-field',
+            path: promptField.path,
+            by: promptField.by,
+          });
+        }
+      }
+      const { skipped } = request.body;
+      if (skipped !== null) {
+        channel.report({
+          event: 'net.skipped-binary',
+          category,
+          transport,
+          reason: skipped,
+        });
+      }
+      // Fetch can wait for the full check; so can an asynchronous XHR to
+      // a message endpoint (its send is held). A synchronous one cannot,
+      // and is blocked.
+      const xhrMessage = transport === 'xhr' && category === 'message';
+      const checked: NetWriteCheck =
+        write === null || write.skipped
+          ? 'skipped'
+          : transport === 'fetch' ||
+              (xhrMessage && request.synchronous !== true)
+            ? 'full'
+            : 'sync';
+      if (
+        write !== null &&
+        !write.skipped &&
+        xhrMessage &&
+        request.synchronous === true
+      ) {
+        logWrite(request, write, transport, checked, 'block');
+        return blocked(1, category, transport, 'unreadable');
+      }
+      // Text that looks URL-encoded but does not decode: the server may
+      // read what the net cannot. Binary bodies are not text and pass
+      // as before (skip=binary).
+      if (write?.unreadable === true) {
+        logWrite(request, write, transport, checked, 'block');
+        return blocked(1, category, transport, 'unreadable');
+      }
+      if (write !== null && !write.skipped && skipped !== null) {
+        if (UNREADABLE.has(skipped)) {
+          logWrite(request, write, transport, checked, 'block');
+          return blocked(1, category, transport, 'unreadable');
+        }
+      }
+      // A chat rename pinned by the site's rules (fetch, which can wait):
+      // masked instead of blocked (P8.4). Any other shape goes on below.
+      const rename =
+        transport === 'fetch' && write !== null && !write.skipped
+          ? renameRequest(request, rules)
+          : null;
+      if (rename !== null && write !== null) {
+        return renameWrite(request, write, transport, rename);
+      }
+      const verdict = decideRequest(
+        {
+          all: texts.all,
+          user: write === null || write.skipped ? null : write.user,
+        },
+        knowledge,
+        category === 'message',
+        category === 'background',
+      );
+      if (verdict.block) {
+        if (write !== null)
+          logWrite(request, write, transport, checked, 'block');
+        return verdict.tier === 1
+          ? blocked(1, category, transport, 'email', {
+              emails: verdict.emails,
+              forms: verdict.forms,
+            })
+          : blocked(2, category, transport, 'masked', {
+              forms: verdict.forms,
+            });
+      }
+      if (write === null) return true;
+      if (import.meta.env.DEV && category === 'message') {
+        channel.report({ event: 'net.checked', category, transport });
+        watch?.onRequest();
+      }
+      // Only fetch and held XHR messages wait; the rest keep the checks
+      // above.
+      if (checked === 'full' && write.full.length > 0) {
+        return verify(request, write, transport);
+      }
+      logWrite(request, write, transport, checked, 'pass');
+      return true;
+    } catch {
+      // A request the net cannot inspect does not go out; the failure is
+      // reported, never ignored.
+      channel.report({ event: 'net.failed', category, transport });
+      return false;
+    }
+  };
+
   const properties = wrapNetwork(
     win,
     codecs,
-    (request: DescribedRequest, transport) => {
-      let category: NetCategory = 'other';
-      try {
-        const texts = requestTexts(request, rules, promptKnowledge());
-        const { write } = texts;
-        category = write?.surface ?? 'other';
-        const promptField = write?.promptField ?? null;
-        if (promptField !== null) {
-          // Only the text sent last teaches the path: an earlier one may
-          // be in the history the request carries.
-          if (promptField.latest !== null) {
-            learnedPromptPath = promptField.latest;
-          }
-          if (import.meta.env.DEV) {
-            channel.report({
-              event: 'net.prompt-field',
-              path: promptField.path,
-              by: promptField.by,
-            });
-          }
+    import.meta.env.DEV
+      ? (request: DescribedRequest, transport: NetTransport) => {
+          const answer = decide(request, transport);
+          return answer instanceof Promise
+            ? answer.then((settled) => audited(request, transport, settled))
+            : audited(request, transport, answer);
         }
-        const { skipped } = request.body;
-        if (skipped !== null) {
-          channel.report({
-            event: 'net.skipped-binary',
-            category,
-            transport,
-            reason: skipped,
-          });
-        }
-        // Fetch can wait for the full check; so can an asynchronous XHR to
-        // a message endpoint (its send is held). A synchronous one cannot,
-        // and is blocked.
-        const xhrMessage = transport === 'xhr' && category === 'message';
-        const checked: NetWriteCheck =
-          write === null || write.skipped
-            ? 'skipped'
-            : transport === 'fetch' ||
-                (xhrMessage && request.synchronous !== true)
-              ? 'full'
-              : 'sync';
-        if (
-          write !== null &&
-          !write.skipped &&
-          xhrMessage &&
-          request.synchronous === true
-        ) {
-          logWrite(request, write, transport, checked, 'block');
-          return blocked(1, category, transport, 'unreadable');
-        }
-        // Text that looks URL-encoded but does not decode: the server may
-        // read what the net cannot. Binary bodies are not text and pass
-        // as before (skip=binary).
-        if (write?.unreadable === true) {
-          logWrite(request, write, transport, checked, 'block');
-          return blocked(1, category, transport, 'unreadable');
-        }
-        if (write !== null && !write.skipped && skipped !== null) {
-          if (UNREADABLE.has(skipped)) {
-            logWrite(request, write, transport, checked, 'block');
-            return blocked(1, category, transport, 'unreadable');
-          }
-        }
-        // A chat rename pinned by the site's rules (fetch, which can wait):
-        // masked instead of blocked (P8.4). Any other shape goes on below.
-        const rename =
-          transport === 'fetch' && write !== null && !write.skipped
-            ? renameRequest(request, rules)
-            : null;
-        if (rename !== null && write !== null) {
-          return renameWrite(request, write, transport, rename);
-        }
-        const verdict = decideRequest(
-          {
-            all: texts.all,
-            user: write === null || write.skipped ? null : write.user,
-          },
-          knowledge,
-          category === 'message',
-          category === 'background',
-        );
-        if (verdict.block) {
-          if (write !== null)
-            logWrite(request, write, transport, checked, 'block');
-          return verdict.tier === 1
-            ? blocked(1, category, transport, 'email', {
-                emails: verdict.emails,
-                forms: verdict.forms,
-              })
-            : blocked(2, category, transport, 'masked', {
-                forms: verdict.forms,
-              });
-        }
-        if (write === null) return true;
-        if (import.meta.env.DEV && category === 'message') {
-          channel.report({ event: 'net.checked', category, transport });
-          watch?.onRequest();
-        }
-        // Only fetch and held XHR messages wait; the rest keep the checks
-        // above.
-        if (checked === 'full' && write.full.length > 0) {
-          return verify(request, write, transport);
-        }
-        logWrite(request, write, transport, checked, 'pass');
-        return true;
-      } catch {
-        // A request the net cannot inspect does not go out; the failure is
-        // reported, never ignored.
-        channel.report({ event: 'net.failed', category, transport });
-        return false;
-      }
-    },
+      : decide,
     probe,
   );
   if (import.meta.env.DEV && probe !== undefined) {

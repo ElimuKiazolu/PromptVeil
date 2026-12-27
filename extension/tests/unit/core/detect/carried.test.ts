@@ -74,6 +74,7 @@ describe('findCarried', () => {
     expect(spans('Mark the date.', v)).toEqual([]);
     expect(spans('Call the Mark team', v)).toEqual([]);
     expect(spans('Recall Mark', v)).toEqual([]);
+    expect(spans('Reminder Mark', v)).toEqual([]);
     // Still only as written, and only for persons.
     expect(spans('Call mark tomorrow', v)).toEqual([]);
     expect(spans('Call Harvest', [value('ORG', 'Harvest')])).toEqual([]);
@@ -103,7 +104,10 @@ describe('findCarried', () => {
     expect(find('Ask Hope about it', value('PERSON', 'Hope'))).toEqual([
       'Hope',
     ]);
-    expect(find('Remind Hope about it', value('PERSON', 'Hope'))).toEqual([]);
+    expect(find('Remind Hope about it', value('PERSON', 'Hope'))).toEqual([
+      'Hope',
+    ]);
+    expect(find('Hope you are well', value('PERSON', 'Hope'))).toEqual([]);
   });
 
   it('matches unspaced scripts anywhere', () => {

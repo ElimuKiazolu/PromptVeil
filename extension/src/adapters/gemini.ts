@@ -2,6 +2,7 @@ import type { DecodedField } from '@/src/core/net/form-body.ts';
 import {
   cardText,
   elementOf,
+  lexicalComposer,
   outermost,
   outermostMatches,
   proseMirrorComposer,
@@ -353,11 +354,18 @@ export function createGeminiAdapter(doc: Document = document): GeminiAdapter {
    * button are looked up inside it on every call, so a root the page
    * removed reports its editor missing (the send fails closed).
    */
+  /** (2026-12-27) the form holding a Lexical composer, if `form` is one. */
+  const isLexicalRoot = (form: Element | null): form is HTMLFormElement =>
+    form instanceof HTMLFormElement &&
+    form.querySelector(SELECTORS.composerEditor) !== null;
+
   const rootComposers = new WeakMap<Element, Composer>();
   const composerOfRoot = (root: Element): Composer => {
     let composer = rootComposers.get(root);
     if (composer === undefined) {
-      composer = proseMirrorComposer(doc, {
+      // (2026-12-27) Lexical; (6 Dec) Quill, written like ProseMirror.
+      const make = isLexicalRoot(root) ? lexicalComposer : proseMirrorComposer;
+      composer = make(doc, {
         kind: 'main',
         resolveEditor: () =>
           root.isConnected ? queryFirst(root, SELECTORS.editor) : null,
@@ -369,11 +377,6 @@ export function createGeminiAdapter(doc: Document = document): GeminiAdapter {
     }
     return composer;
   };
-
-  /** (2026-12-27) the form holding a Lexical composer, if `form` is one. */
-  const isLexicalRoot = (form: Element | null): form is HTMLFormElement =>
-    form instanceof HTMLFormElement &&
-    form.querySelector(SELECTORS.composerEditor) !== null;
 
   /**
    * The composer root an element is in: the form holding the Lexical

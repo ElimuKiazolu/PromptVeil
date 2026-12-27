@@ -136,13 +136,61 @@ export class SiteDriver {
     );
   }
 
+  /**
+   * A new chat. claude.ai (owner, P8.6: fewer page loads, so fewer
+   * Cloudflare checks) uses the page's own New chat link, staying in the
+   * page; elsewhere, or when the link is not there, the new-chat page loads.
+   */
   async newChat(): Promise<void> {
-    await this.page.goto(SITE_URLS[this.site], {
-      waitUntil: 'domcontentloaded',
-      timeout: 60_000,
-    });
+    if (this.site === 'claude' && (await this.inPage('a[href="/new"]'))) {
+      await waitFor(
+        this.page,
+        () => new URL(this.page.url()).pathname === '/new',
+        15_000,
+        'the new chat',
+      );
+    } else {
+      await this.page.goto(SITE_URLS[this.site], {
+        waitUntil: 'domcontentloaded',
+        timeout: 60_000,
+      });
+    }
     await this.editor();
     await sleep(1_000);
+  }
+
+  /**
+   * Opens an existing chat: on claude.ai through its sidebar link (no page
+   * load) when shown, else by loading its URL.
+   */
+  async openChat(url: string): Promise<void> {
+    const path = new URL(url).pathname;
+    if (this.site === 'claude' && (await this.inPage(`a[href="${path}"]`))) {
+      await waitFor(
+        this.page,
+        () => new URL(this.page.url()).pathname === path,
+        15_000,
+        'the chat',
+      );
+    } else {
+      await this.page.goto(url, {
+        waitUntil: 'domcontentloaded',
+        timeout: 60_000,
+      });
+    }
+    await sleep(3_000);
+  }
+
+  /** Clicks the first visible match of `selector`; false when none. */
+  private async inPage(selector: string): Promise<boolean> {
+    for (const handle of await this.page.$$(selector)) {
+      const box = await handle.boundingBox();
+      if (box !== null && box.width > 0 && box.height > 0) {
+        await handle.click();
+        return true;
+      }
+    }
+    return false;
   }
 
   conversationId(): string | null {

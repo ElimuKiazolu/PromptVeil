@@ -22,6 +22,7 @@
  * The audit always runs last. Exit code 0 only when every check passed.
  */
 import { writeFileSync } from 'node:fs';
+import { assistedChecks } from './checks/assisted.ts';
 import { auditCheck } from './checks/audit.ts';
 import type { Check } from './checks/common.ts';
 import { carryChecks } from './checks/carry.ts';
@@ -57,6 +58,7 @@ const CHECKS: readonly Check[] = [
   ...dictionaryChecks,
   ...claudeChecks,
   ...siteNameChecks,
+  ...assistedChecks,
   ...titleChecks,
   ...geminiChecks,
   ...compatChecks,

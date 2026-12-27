@@ -256,6 +256,28 @@ function scanCompact(
   return false;
 }
 
+/**
+ * The keyed hashes of the forms of `set` the texts carry (at most
+ * MAX_BLOCKED_FORMS): the assisted live checks' leak audit, which observes
+ * and never blocks (development builds).
+ */
+export function formsIn(
+  texts: readonly string[],
+  set: FormSet,
+  matcher: FormMatcher,
+): string[] {
+  const found = new Set<string>();
+  if (set.formHashes.size === 0) return [];
+  for (const text of texts) {
+    for (const compact of compactForms(text)) {
+      if (scanCompact(compact, [set], matcher, found, EMPTY)) {
+        return [...found];
+      }
+    }
+  }
+  return [...found];
+}
+
 export interface CheckedTexts {
   /** All text the request carries: URL parts, body text and JSON strings. */
   readonly all: readonly string[];

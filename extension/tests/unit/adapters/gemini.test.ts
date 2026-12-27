@@ -345,20 +345,74 @@ describe('Gemini redesign (27 Dec 2026)', () => {
     expect(sendEventComposer(adapter, press)).toBeNull();
   });
 
-  it('writes through the editing command and checks the read-back', async () => {
+  /**
+   * A stand-in for Lexical: it applies beforeinput events to its own model
+   * (select-all replaced as a whole) and puts its text back after anything
+   * else changes the DOM, as the live editor does after execCommand.
+   */
+  function fakeLexical(editor: HTMLElement): { events: string[] } {
+    let model = ['Plan the rota for next week.', 'Keep it short.'];
+    let replaceAll = false;
+    const events: string[] = [];
+    const render = (): void => {
+      setParagraphs(editor, model);
+    };
+    document.addEventListener('selectionchange', () => {
+      replaceAll = true;
+    });
+    editor.addEventListener('beforeinput', (event) => {
+      events.push(event.inputType);
+      event.preventDefault();
+      if (replaceAll) {
+        model = [''];
+        replaceAll = false;
+      }
+      const last = model.length - 1;
+      if (event.inputType === 'insertText') {
+        model[last] = `${model[last] ?? ''}${event.data ?? ''}`;
+      } else if (event.inputType === 'insertParagraph') {
+        model.push('');
+      } else if (event.inputType === 'deleteContentBackward') {
+        model = [''];
+      }
+      render();
+    });
+    Object.defineProperty(document, 'execCommand', {
+      configurable: true,
+      value: vi.fn(() => {
+        events.push('execCommand');
+        render();
+        return true;
+      }),
+    });
+    return { events };
+  }
+
+  it('writes each line as a beforeinput event and checks the read-back', async () => {
     load('composer-text-2026-12');
     const composer = main();
     const editor = composer.getEditor();
     if (!editor) throw new Error('no editor');
-    Object.defineProperty(document, 'execCommand', {
-      configurable: true,
-      value: vi.fn((_command: string, _ui?: boolean, value?: string) => {
-        setParagraphs(editor, (value ?? '').split('\n'));
-        return true;
-      }),
-    });
-    await composer.writePrompt('Masked\ntext');
-    expect(composer.readPrompt()).toBe('Masked\ntext');
+    const { events } = fakeLexical(editor);
+    await composer.writePrompt('Masked\n\ntext');
+    expect(composer.readPrompt()).toBe('Masked\n\ntext');
+    expect(events).toEqual([
+      'insertText',
+      'insertParagraph',
+      'insertParagraph',
+      'insertText',
+    ]);
+    await composer.writePrompt('');
+    expect(composer.readPrompt()).toBe('');
+  });
+
+  it('fails the write when the editor does not take the events', async () => {
+    load('composer-text-2026-12');
+    const composer = main();
+    // No editor handler: the text stays as typed, so the read-back differs.
+    await expect(composer.writePrompt('Masked')).rejects.toThrow(
+      new AdapterError('write-mismatch'),
+    );
   });
 
   it('turns Enter in the editor and a click on Send into sends', () => {

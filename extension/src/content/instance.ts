@@ -11,6 +11,7 @@ import { startRestorer } from './restorer.ts';
 import { startTitleRestorer, type TitleRestorer } from './title-restorer.ts';
 import { installSendGuard } from './send-guard.ts';
 import { INSTANCE_STARTED_EVENT } from './send-events.ts';
+import { assistHooks } from './assist-hooks.ts';
 
 /** Background analysis of drafts (see src/core/draft/analyzer.ts). */
 export interface DraftHooks {
@@ -130,6 +131,8 @@ export function startInstance({
     // The message request's prompt field identifies itself by this text.
     beforeSend: (text) => {
       net.expectPrompt(text);
+      // Development builds: the assisted live checks hear what was sent.
+      if (import.meta.env.DEV) assistHooks.sent?.(text);
     },
     target,
   });

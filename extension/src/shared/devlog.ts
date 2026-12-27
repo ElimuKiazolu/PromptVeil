@@ -59,6 +59,8 @@ export type DevEvent =
   | 'net.write'
   | 'net.redefined'
   | 'net.prompt-field'
+  /** Development builds: an audited request carried a run value. */
+  | 'net.audit'
   | 'message.rejected'
   | 'message.failed'
   | 'prepass.failed'
@@ -303,8 +305,22 @@ export function devlog(event: DevEvent, details: DevDetails = {}): void {
     const p = details.promptField;
     parts.push(`path=${p.path}`, `by=${p.by}`);
   }
+  const line = parts.join(' ');
   // Info level is visible with DevTools' default console levels.
-  console.info(parts.join(' '));
+  console.info(line);
+  tap?.(line);
+}
+
+/** Receives every dev-log line too (assisted live checks); null: none. */
+let tap: ((line: string) => void) | null = null;
+
+/**
+ * Development builds: also hands every dev-log line (fixed codes, never
+ * values) to `listener`, for the assisted live checks; null stops it.
+ */
+export function setDevlogTap(listener: ((line: string) => void) | null): void {
+  if (!import.meta.env.DEV) return;
+  tap = listener;
 }
 
 function errorName(error: unknown): string {

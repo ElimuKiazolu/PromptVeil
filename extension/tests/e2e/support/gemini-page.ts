@@ -275,10 +275,144 @@ export function geminiPageMain(): void {
   };
   const paragraphs = (el: HTMLElement): string =>
     Array.from(el.querySelectorAll('p'), (p) => p.textContent).join('\n');
+
+  /**
+   * The composer as Lexical keeps it (live, 27 Dec 2026): its own model of
+   * paragraphs, changed only by beforeinput events it handles itself
+   * (typed or dispatched), and rendered back over anything else that
+   * changed the DOM (execCommand('insertText') reverts, as live).
+   */
+  let model: string[] = [''];
+  interface Point {
+    readonly line: number;
+    readonly offset: number;
+  }
+  const renderComposer = (caret: Point | null): void => {
+    const el = editor();
+    el.replaceChildren(
+      ...model.map((line) => {
+        const p = document.createElement('p');
+        if (line === '') p.append(document.createElement('br'));
+        else p.textContent = line;
+        return p;
+      }),
+    );
+    if (caret === null || document.activeElement !== el) return;
+    const p = el.children[caret.line];
+    const text = p?.firstChild;
+    const range = document.createRange();
+    if (text instanceof Text) range.setStart(text, caret.offset);
+    else if (p) range.setStart(p, 0);
+    else return;
+    range.collapse(true);
+    const selection = getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  };
+  /** Where a DOM position is in the model. */
+  const pointOf = (node: Node | null, offset: number): Point => {
+    const el = editor();
+    if (node === el) {
+      return offset >= el.children.length
+        ? {
+            line: model.length - 1,
+            offset: (model[model.length - 1] ?? '').length,
+          }
+        : { line: offset, offset: 0 };
+    }
+    const p =
+      node?.nodeType === Node.ELEMENT_NODE && (node as Element).tagName === 'P'
+        ? (node as Element)
+        : (node?.parentElement?.closest('p') ?? null);
+    const line = p ? Array.prototype.indexOf.call(el.children, p) : -1;
+    if (line < 0) {
+      return {
+        line: model.length - 1,
+        offset: (model[model.length - 1] ?? '').length,
+      };
+    }
+    const within = node instanceof Text ? offset : 0;
+    return { line, offset: Math.min(within, (model[line] ?? '').length) };
+  };
+  const before = (a: Point, b: Point): boolean =>
+    a.line < b.line || (a.line === b.line && a.offset <= b.offset);
+  /** Removes [start, end) from the model; the caret is at start. */
+  const cut = (start: Point, end: Point): Point => {
+    const head = (model[start.line] ?? '').slice(0, start.offset);
+    const tail = (model[end.line] ?? '').slice(end.offset);
+    model.splice(start.line, end.line - start.line + 1, head + tail);
+    return start;
+  };
   const clearEditor = (): void => {
-    const p = document.createElement('p');
-    p.append(document.createElement('br'));
-    editor().replaceChildren(p);
+    model = [''];
+    renderComposer(null);
+  };
+  const lexicalEditor = (): void => {
+    const el = editor();
+    let handled = false;
+    el.addEventListener('beforeinput', (event) => {
+      const selection = getSelection();
+      if (!selection || selection.rangeCount === 0) return;
+      const range = selection.getRangeAt(0);
+      let start = pointOf(range.startContainer, range.startOffset);
+      let end = pointOf(range.endContainer, range.endOffset);
+      if (!before(start, end)) [start, end] = [end, start];
+      const collapsed = start.line === end.line && start.offset === end.offset;
+      let caret: Point;
+      switch (event.inputType) {
+        case 'insertText': {
+          caret = cut(start, end);
+          const data = event.data ?? '';
+          const line = model[caret.line] ?? '';
+          model[caret.line] =
+            line.slice(0, caret.offset) + data + line.slice(caret.offset);
+          caret = { line: caret.line, offset: caret.offset + data.length };
+          break;
+        }
+        case 'insertParagraph':
+        case 'insertLineBreak': {
+          caret = cut(start, end);
+          const line = model[caret.line] ?? '';
+          model.splice(
+            caret.line,
+            1,
+            line.slice(0, caret.offset),
+            line.slice(caret.offset),
+          );
+          caret = { line: caret.line + 1, offset: 0 };
+          break;
+        }
+        case 'deleteContentBackward': {
+          if (!collapsed) caret = cut(start, end);
+          else if (start.offset > 0) {
+            caret = cut({ line: start.line, offset: start.offset - 1 }, start);
+          } else if (start.line > 0) {
+            const prev = model[start.line - 1] ?? '';
+            caret = cut({ line: start.line - 1, offset: prev.length }, start);
+          } else caret = start;
+          break;
+        }
+        default:
+          return;
+      }
+      event.preventDefault();
+      handled = true;
+      renderComposer(caret);
+      // Lexical's edits end in an input event, as typing does live.
+      el.dispatchEvent(
+        new InputEvent('input', {
+          inputType: event.inputType,
+          data: event.data,
+          bubbles: true,
+        }),
+      );
+    });
+    el.addEventListener('input', () => {
+      // A DOM change Lexical did not make (no beforeinput it handled, as
+      // with execCommand): its own text is put back.
+      if (!handled) renderComposer(null);
+      handled = false;
+    });
   };
 
   const startEdit = (container: Element, index: number): void => {
@@ -540,6 +674,7 @@ export function geminiPageMain(): void {
     api.pageshows.push(event.persisted);
   });
   setInterval(() => void sync(), 1000);
+  lexicalEditor();
   clearEditor();
   showStop(false);
   show();

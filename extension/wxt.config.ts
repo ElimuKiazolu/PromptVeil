@@ -28,6 +28,8 @@ const BENCH_ENTRYPOINTS = new Set(['bench', 'offscreen-bench']);
  */
 const DEV_ENTRYPOINTS = new Set([
   'ner-test',
+  // Assisted live checks (P8.6): the panel page.
+  'live-check',
   'gemini-discover',
   'gemini-discover-net',
 ]);
@@ -93,6 +95,18 @@ function wasmFiles(dir: string): string[] {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) found.push(...wasmFiles(path));
     else if (entry.name.endsWith('.wasm')) found.push(path);
+  }
+  return found;
+}
+
+/** The JavaScript files under a folder (recursive), models left out. */
+function scriptFiles(dir: string): string[] {
+  const found: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name !== 'models') found.push(...scriptFiles(path));
+    } else if (/\.m?js$/.test(entry.name)) found.push(path);
   }
   return found;
 }
@@ -212,6 +226,19 @@ export default defineConfig({
         if (leaked.length > 0) {
           throw new Error(
             `production build lists development entrypoints: ${leaked.join(', ')}`,
+          );
+        }
+        // The assisted live checks (P8.6) never ship: no panel page, and no
+        // assist code in the content scripts.
+        if (existsSync(join(outDir, 'live-check.html'))) {
+          throw new Error('production build contains live-check.html');
+        }
+        const assisted = scriptFiles(outDir).filter((file) =>
+          /promptveilAssist|promptveil-assist/.test(readFileSync(file, 'utf8')),
+        );
+        if (assisted.length > 0) {
+          throw new Error(
+            `production build contains the assisted live checks: ${assisted.join(', ')}`,
           );
         }
         // Not on Gemini until it passes live (owner, P8.3 fix).

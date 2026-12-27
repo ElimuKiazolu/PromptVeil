@@ -25,7 +25,15 @@ export const NET_MAIN_HELLO = 'promptveil:net-main-hello';
 export const NET_KEY_OFFER = 'promptveil:net-key-offer';
 
 export type NetChannelMessage =
-  'ready' | 'add' | 'draft' | 'report' | 'verify' | 'verdict' | 'progress';
+  | 'ready'
+  | 'add'
+  | 'draft'
+  | 'report'
+  | 'verify'
+  | 'verdict'
+  | 'progress'
+  /** Development builds: the assisted live checks' audit set. */
+  | 'audit';
 
 export function netChannelEvent(
   key: string,
@@ -424,7 +432,25 @@ export type NetReport =
   | { event: 'net.added'; count: number }
   /** A write verified by the isolated side: added time, outcome. */
   | { event: 'net.verified'; ms: number; block: boolean }
-  | NetWriteReport;
+  | NetWriteReport
+  /**
+   * Development builds, assisted live checks: a request that went out
+   * carrying a form of the run's audit set (keyed hashes, the host and
+   * the logged path only; never content). Observation only.
+   */
+  | NetAuditReport;
+
+/** See NetReport: an audited request that carried an audit form. */
+export interface NetAuditReport {
+  event: 'net.audit';
+  forms: string[];
+  transport: NetTransport;
+  method: string;
+  host: string;
+  path: string;
+}
+
+const LOGGED_HOST = /^[a-z0-9.-]{1,253}$/;
 
 const TRANSPORTS: readonly string[] = ['fetch', 'xhr', 'websocket', 'beacon'];
 const CATEGORIES: readonly string[] = [
@@ -555,6 +581,30 @@ export function parseReport(detail: unknown): NetReport | null {
       typeof by === 'string' &&
       PROMPT_FIELD_BY.includes(by)
       ? { event: 'net.prompt-field', path, by: by as NetPromptFieldBy }
+      : null;
+  }
+  if (import.meta.env.DEV && r.event === 'net.audit') {
+    const forms = stringArray(r.forms);
+    const { transport, method, host, path } = r;
+    return forms !== null &&
+      forms.length <= MAX_ITEMS &&
+      forms.every((form) => HASH_PATTERN.test(form)) &&
+      typeof transport === 'string' &&
+      TRANSPORTS.includes(transport) &&
+      typeof method === 'string' &&
+      LOGGED_METHOD.test(method) &&
+      typeof host === 'string' &&
+      LOGGED_HOST.test(host) &&
+      typeof path === 'string' &&
+      LOGGED_PATH.test(path)
+      ? {
+          event: 'net.audit',
+          forms,
+          transport: transport as NetTransport,
+          method,
+          host,
+          path,
+        }
       : null;
   }
   if (r.event === 'net.added') {

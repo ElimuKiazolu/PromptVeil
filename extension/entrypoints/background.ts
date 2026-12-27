@@ -146,6 +146,24 @@ export default defineBackground(() => {
           );
           return `${sent.filter((r) => r.status === 'fulfilled').length.toString()} of ${tabs.length.toString()} Gemini tabs`;
         },
+        /**
+         * Assisted live checks for a site that challenges automation:
+         * opens the panel (live-check.html) for 'claude' or 'chatgpt'.
+         */
+        liveCheck: async (site: string) => {
+          if (site !== 'claude' && site !== 'chatgpt') {
+            return "liveCheck('claude') or liveCheck('chatgpt')";
+          }
+          // Resolved against the root: production builds have no such page,
+          // so it is not in the typed list of pages.
+          await browser.tabs.create({
+            url: new URL(
+              `live-check.html?site=${site}`,
+              browser.runtime.getURL('/'),
+            ).href,
+          });
+          return `assisted live checks for ${site}: panel opened`;
+        },
         cleanUp: () =>
           runCleanup(deps).then((result) => ({
             conversations: result.conversations.length,

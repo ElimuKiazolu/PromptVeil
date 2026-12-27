@@ -221,6 +221,76 @@ export function proseMirrorComposer(
 }
 
 /**
+ * A composer backed by a Lexical editor (Gemini since 27 Dec 2026). Lexical
+ * keeps its own model and puts its text back after the browser's editing
+ * command (live probe: execCommand('insertText') returns true, then the DOM
+ * reverts), but it applies beforeinput events itself. So the whole editor is
+ * selected and each line goes in as one insertText event, with an
+ * insertParagraph event between lines; the result is read back exactly,
+ * else the write fails (the send is blocked).
+ */
+export function lexicalComposer(doc: Document, parts: ComposerParts): Composer {
+  const editorOrThrow = (): HTMLElement => {
+    const editor = parts.resolveEditor();
+    if (!editor?.isConnected) throw new AdapterError('editor-missing');
+    return editor;
+  };
+
+  const readPrompt = (): string =>
+    normalise(blockLines(editorOrThrow()).join('\n'));
+
+  const input = (editor: HTMLElement, inputType: string, data?: string) => {
+    editor.dispatchEvent(
+      new InputEvent('beforeinput', {
+        inputType,
+        ...(data === undefined ? {} : { data }),
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+      }),
+    );
+  };
+
+  return {
+    kind: parts.kind,
+    getEditor: parts.resolveEditor,
+    readPrompt,
+
+    async writePrompt(text) {
+      const editor = editorOrThrow();
+      const target = normalise(text);
+      editor.focus();
+      const selection = doc.getSelection();
+      if (!selection) throw new AdapterError('write-mismatch');
+      const range = doc.createRange();
+      range.selectNodeContents(editor);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      // Lexical takes the selection over on selectionchange (a task).
+      await settle();
+
+      if (target === '') {
+        input(editor, 'deleteContentBackward');
+      } else {
+        for (const [index, line] of target.split('\n').entries()) {
+          if (index > 0) input(editor, 'insertParagraph');
+          if (line !== '') input(editor, 'insertText', line);
+        }
+      }
+
+      await settle();
+      if (readPrompt() !== target) throw new AdapterError('write-mismatch');
+    },
+
+    getSendButton: parts.resolveSendButton,
+
+    triggerSend() {
+      sendWith(parts);
+    },
+  };
+}
+
+/**
  * A composer backed by a <textarea> (claude.ai's edit box). The value is
  * replaced through the browser's own editing command, so the page's input
  * handling (React's value tracking) sees a user edit, then read back.

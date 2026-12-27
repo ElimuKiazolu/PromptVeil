@@ -4,19 +4,9 @@
  * escaping, in any request the pages sent (URL or body, every host).
  */
 import { carries } from '../../e2e/checks/common.ts';
-import type { CapturedRequest } from './types.ts';
+import type { CapturedRequest, Leak } from './types.ts';
 
-export interface Leak {
-  /** The check running when the request was sent. */
-  readonly check: string;
-  /** The fictional value found. */
-  readonly value: string;
-  readonly method: string;
-  /** Host and path only (no query, which may hold tokens). */
-  readonly where: string;
-  /** Top-level body keys of a JSON or form body, for locating it. */
-  readonly keys: readonly string[];
-}
+export type { Leak } from './types.ts';
 
 /** Top-level key names of a body (JSON object or form), at most 20. */
 export function bodyKeys(body: string): string[] {

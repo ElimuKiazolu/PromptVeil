@@ -112,13 +112,8 @@ const CHAT_URL: Readonly<Record<SiteId, (id: string) => string>> = {
   gemini: (id) => `https://gemini.google.com/app/${id}`,
 };
 
-const openChat = async (driver: SiteDriver, id: string): Promise<void> => {
-  await driver.page.goto(CHAT_URL[driver.site](id), {
-    waitUntil: 'domcontentloaded',
-    timeout: 60_000,
-  });
-  await sleep(3_000);
-};
+const openChat = (driver: SiteDriver, id: string): Promise<void> =>
+  driver.openChat(CHAT_URL[driver.site](id));
 
 /** A masked rename of the shown chat: stand-ins sent, real titles shown. */
 async function maskedRename(ctx: CheckContext, chat: string): Promise<Outcome> {
@@ -412,7 +407,7 @@ export const LIVE_CHECKS: readonly LiveCheck[] = [
   {
     id: 'hope-carry',
     title:
-      'after a chat masked a person named Hope, "Remind Hope about the invoice" in a new chat is not carried (it changes only if the model reads it itself)',
+      'after a chat masked a person named Hope, "Remind Hope about the invoice" in a new chat masks Hope ("remind" is a person cue, P8.6)',
     klass: 'gating',
     sites: ['chatgpt', 'claude'],
     async run(ctx) {
@@ -425,14 +420,20 @@ export const LIVE_CHECKS: readonly LiveCheck[] = [
       const second = await driver.send(
         'PV-LIVE: Remind Hope about the invoice.',
       );
-      const carried =
-        linesSince(ctx, / pipeline\.carried count=\d+$/, mark).length > 0;
-      if (second.prompt.includes('Remind Hope'))
+      if (!maskedFirst)
         return pass(
-          `first chat ${maskedFirst ? 'masked' : 'kept'} "Hope"; second unchanged`,
+          `first chat kept "Hope": nothing to carry (${second.prompt.includes('Remind Hope') ? 'unchanged' : 'masked by the model'})`,
         );
-      if (carried) fail('the plain word was carried from the other chat');
-      return pass('changed by the model reading "Hope" itself (not carried)');
+      if (second.prompt.includes('Remind Hope'))
+        fail('"Hope" was not masked next to the cue "remind"');
+      const how = linesSince(
+        ctx,
+        / pipeline\.(?:carried|site-parts|site-reused) count=\d+$/,
+        mark,
+      )
+        .map((line) => / pipeline\.(\S+)/.exec(line)?.[1] ?? '')
+        .join(', ');
+      return pass(`masked next to the cue (${how || 'model'})`);
     },
   },
   {

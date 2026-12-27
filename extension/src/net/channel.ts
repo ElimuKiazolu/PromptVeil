@@ -48,6 +48,11 @@ export interface MainChannelHandlers {
   onAdd(addition: NetAddition): void;
   /** The values in the tab's drafts now (replaces the previous set). */
   onDraft(draft: NetDraft): void;
+  /**
+   * Development builds: the assisted live checks' audit set (replaces the
+   * previous one); requests that carry it are reported, never blocked.
+   */
+  onAudit?(audit: NetDraft): void;
   /** Captured before page scripts run, so the page cannot stop a timeout. */
   setTimer(handler: () => void, ms: number): void;
   /** Monotonic ms clock, captured likewise. */
@@ -97,6 +102,12 @@ export function startMainChannel(
     if (draft) handlers.onDraft(draft);
   };
 
+  const onAudit = (event: Event): void => {
+    if (!(event instanceof CustomEventCtor)) return;
+    const audit = parseDraft(event.detail);
+    if (audit) handlers.onAudit?.(audit);
+  };
+
   const onVerdict = (event: Event): void => {
     if (!(event instanceof CustomEventCtor)) return;
     const verdict = parseVerdict(event.detail);
@@ -126,6 +137,9 @@ export function startMainChannel(
     removeListener.call(doc, NET_KEY_OFFER, onOffer);
     addListener.call(doc, netChannelEvent(offered, 'add'), onAdd);
     addListener.call(doc, netChannelEvent(offered, 'draft'), onDraft);
+    if (import.meta.env.DEV) {
+      addListener.call(doc, netChannelEvent(offered, 'audit'), onAudit);
+    }
     addListener.call(doc, netChannelEvent(offered, 'verdict'), onVerdict);
     addListener.call(doc, netChannelEvent(offered, 'progress'), onProgress);
     handlers.onKey(offered);

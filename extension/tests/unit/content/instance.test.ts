@@ -31,6 +31,7 @@ const readyNet: NetBridge = {
   setDraft: () => undefined,
   expectPrompt: () => undefined,
   isCurrentForm: () => true,
+  setAudit: () => [],
   hashForm: (form: string) => form,
 };
 
@@ -239,6 +240,7 @@ describe('startInstance', () => {
       setDraft: () => undefined,
       expectPrompt: () => undefined,
       isCurrentForm: () => true,
+      setAudit: () => [],
       hashForm: (form: string) => form,
     };
     const instance = start(undefined, pendingNet);
@@ -398,6 +400,7 @@ describe('startInstance with a vault session', () => {
       setDraft: () => undefined,
       expectPrompt: () => undefined,
       isCurrentForm: () => true,
+      setAudit: () => [],
       hashForm: (form: string) => form,
     };
     const source = {

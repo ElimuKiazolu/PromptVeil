@@ -17,6 +17,12 @@ describe('person cues', () => {
       'meet',
       'thank',
       'cc',
+      'remind',
+      'Ping',
+      'text',
+      'invite',
+      'introduce',
+      'congratulate',
     ]) {
       expect(cue(`${before} Mark now`, 'Mark')).toBe(true);
     }
@@ -27,7 +33,8 @@ describe('person cues', () => {
 
   it('are nothing else', () => {
     expect(cue('Mark the date', 'Mark')).toBe(false);
-    expect(cue('Remind Mark', 'Mark')).toBe(false);
+    expect(cue('Reminder Mark', 'Mark')).toBe(false);
+    expect(cue('contexts Mark', 'Mark')).toBe(false);
     expect(cue('Recall Mark', 'Mark')).toBe(false);
     expect(cue('call the Mark', 'Mark')).toBe(false);
     expect(cue('call\nMark', 'Mark')).toBe(false);

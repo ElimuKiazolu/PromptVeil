@@ -205,6 +205,7 @@ describe('a Send before detection is ready', () => {
     setDraft: () => undefined,
     expectPrompt: () => undefined,
     isCurrentForm: () => true,
+    setAudit: () => [],
     hashForm: (form: string) => form,
   };
 

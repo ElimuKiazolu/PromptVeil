@@ -652,6 +652,7 @@ describe('vault session in the page', () => {
     setDraft: () => undefined,
     expectPrompt: () => undefined,
     isCurrentForm: () => true,
+    setAudit: () => [],
     hashForm: (form: string) => form,
     sync: (mappings) => {
       synced.push(mappings.length);
