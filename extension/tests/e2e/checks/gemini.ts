@@ -481,6 +481,42 @@ export const geminiChecks: readonly Check[] = [
         assert(leaked.length === 0, 'a log line holds the header');
         const asked = h.logs.matching(/ net\.verified /, mark, 'page');
         assert(asked.length === 0, 'other traffic waited for the full check');
+        // The channel closing (live, 27 Dec 2026): an empty body is read as
+        // nothing to check, not as unreadable; tier 2 still reads its URL.
+        const email = real(generated.email('gemini channel close'));
+        const closeMark = h.logs.mark();
+        await tab.type(`Notes for ${email}`);
+        await h.logs.waitFor(/ net\.draft count=1$/, closeMark, 30_000, 'page');
+        const close = (header: string): Promise<string> =>
+          tab.page.evaluate(
+            (value: string) =>
+              (Reflect.get(window, '__gemini') as GeminiPageApi).close(value),
+            header,
+          );
+        assert(
+          (await close('X-Goog-Ext: 1')) === 'sent',
+          'a clean channel close was blocked',
+        );
+        await h.logs.waitFor(
+          / net\.write category=background transport=beacon method=POST path=\/v1\/:id .*checked=skipped result=pass$/,
+          closeMark,
+          10_000,
+          'page',
+        );
+        assert(
+          (await close(`X-Note: ${email}`)) === 'blocked',
+          'a channel close carrying the draft value was sent',
+        );
+        await h.logs.waitFor(
+          / net\.blocked tier=2 category=background transport=beacon cause=masked$/,
+          closeMark,
+          10_000,
+          'page',
+        );
+        assert(
+          h.logs.matching(/ cause=unreadable/, closeMark, 'page').length === 0,
+          'a channel close was read as unreadable',
+        );
         return undefined;
       }),
   },

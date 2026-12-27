@@ -134,14 +134,19 @@ export function loggedPath(url: URL): string {
 /**
  * What a request to an endpoint whose path carries other traffic is: a
  * message (`formFields` finds the prompt), a background write (a readable
- * form it does not recognise), or unreadable (a message's nested JSON that
- * does not parse, or a body that is not one readable form).
+ * form it does not recognise, or no body at all: nothing to read, and
+ * tier 2 still compares its URL), or unreadable (a message's nested JSON
+ * that does not parse, or a body that is not one readable form).
  */
 function otherTraffic(
   request: DescribedRequest,
   forms: readonly (DecodedForm | null)[],
   endpoint: NetEndpoint,
 ): 'message' | 'background' | 'unreadable' | 'unreadable-body' {
+  const { body } = request;
+  if (body.skipped === null && body.texts.every((text) => text === '')) {
+    return 'background';
+  }
   const [form = null] = forms;
   if (request.body.skipped !== null || forms.length !== 1 || form === null) {
     return 'unreadable-body';

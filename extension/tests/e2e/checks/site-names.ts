@@ -261,9 +261,17 @@ export const siteNameChecks: readonly Check[] = [
         // The live run's wording, where the model finds no name itself.
         const second = await other.send(`PV-LIVE: Call ${name} tomorrow.`);
         assertNoReal(second.received, [name], 'the second chat');
+        // Stand-ins only (the real name was checked above), so the message
+        // may show them: an intermittent failure here needs both.
+        const got = /^PV-LIVE: Call (.+) tomorrow\.$/u.exec(
+          second.received,
+        )?.[1];
         assert(
-          second.received === `PV-LIVE: Call ${standIn} tomorrow.`,
-          'the second chat did not use the site stand-in',
+          got === standIn,
+          `the second chat did not use the site stand-in (first chat ${standIn}, second chat ${got ?? 'another shape'}; ${h.logs
+            .matching(/ pipeline\./, mark, 'page')
+            .map((line) => line.text.replace(/^.* pipeline\./u, ''))
+            .join('; ')})`,
         );
         const path = h.logs
           .matching(

@@ -39,6 +39,12 @@ export interface GeminiPageApi {
   streamSend(prompt: string): Promise<'sent' | 'blocked'>;
   /** Other traffic on the path: the Authorization POST or a non-send. */
   traffic(kind: 'auth' | 'other'): Promise<'sent' | 'blocked'>;
+  /**
+   * The channel closing, as live (27 Dec 2026): a beacon to the path with
+   * an empty body and the channel's parameters in the query, `header` as
+   * its $httpHeaders.
+   */
+  close(header: string): 'sent' | 'blocked';
   /** A batchexecute POST whose f.req carries `text`. */
   batch(text: string): Promise<'sent' | 'blocked'>;
   /** A play.google.com/log POST whose body carries `text`. */
@@ -235,6 +241,13 @@ export function geminiPageMain(): void {
       outcome(
         kind === 'auth' ? authorize() : post(channelForm([otherMessage()])),
       ),
+    close: (header) =>
+      navigator.sendBeacon(
+        `${API}?VER=8&gsessionid=g1&SID=s1&RID=rpc&TYPE=terminate&zx=z1&%24httpHeaders=${encodeURIComponent(header)}`,
+        '',
+      )
+        ? 'sent'
+        : 'blocked',
     batch,
     log: (text) =>
       outcome(

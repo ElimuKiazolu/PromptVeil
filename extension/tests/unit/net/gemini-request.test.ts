@@ -111,6 +111,28 @@ describe('Gemini sends on executeGraphqlStream (P8.5)', () => {
     expect(JSON.stringify(write)).not.toContain(AUTH_HEADER);
   });
 
+  it('gives a POST with no body (the channel closing) tier 2 over its URL, silently', () => {
+    // Live capture 27 Dec 2026: a beacon to the path with an empty body and
+    // the channel's parameters (VER, gsessionid, SID, RID, TYPE, zx and
+    // $httpHeaders) in the query.
+    const url = `${STREAM}?VER=8&gsessionid=G1&SID=S1&RID=rpc&TYPE=terminate&zx=z1&%24httpHeaders=X-Note%3Arobin_hale%40example.com`;
+    for (const body of [null, '']) {
+      const { write, all } = requestTexts(
+        request('geminiweb-pa.clients6.google.com', url, body),
+        geminiNetRules,
+      );
+      expect(write).toMatchObject({
+        surface: 'background',
+        skipped: true,
+        unreadable: false,
+        user: [],
+        full: [],
+      });
+      // Tier 2 still compares the URL's texts (decoded query included).
+      expect(all.join(' ')).toContain('robin_hale@example.com');
+    }
+  });
+
   it('blocks what it cannot read on the path', () => {
     const broken = (variablesJson: string): string =>
       channelForm([
@@ -132,7 +154,6 @@ describe('Gemini sends on executeGraphqlStream (P8.5)', () => {
         'message',
       ],
       ['a body that is not a form', '{"start":{}}', 'background'],
-      ['no body', null, 'background'],
     ];
     for (const [label, body, surface] of cases) {
       const { write } = requestTexts(stream(body), geminiNetRules);
