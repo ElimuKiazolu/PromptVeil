@@ -5,8 +5,9 @@
  * 2. ADDRESS from street-level evidence plus the model's place names
  *    (address/assemble.ts); a name inside an address is part of it;
  * 3. PERSON and ORG from the model: confirmed at or above the threshold,
- *    "possible" below it down to NER_POSSIBLE_FROM (not masked until Review,
- *    P9), dropped below that;
+ *    "possible" below it down to the model's floor (not masked until Review,
+ *    P9), dropped below that; a model calibrated per script has its own
+ *    threshold and floor for spans in that script (scripts.ts);
  * 4. well-known public names are marked kept (public-names.ts).
  * A name or organisation that is only a label word of the rules ("NI",
  * "CPF", "IBAN", "Union") is dropped when it is used as a label: next to a
@@ -19,8 +20,10 @@
 import type { Detection, EntityType } from '../../../shared/entities.ts';
 import { assembleAddresses } from '../address/assemble.ts';
 import { markPublicNames, type PublicNames } from '../public-names.ts';
-import { entityTypeOf, NER_POSSIBLE_FROM } from './labels.ts';
+import { NER_MODEL, type NerModelInfo } from '../../../shared/ner-model.ts';
+import { entityTypeOf } from './labels.ts';
 import type { NerSpan } from './run.ts';
+import { limitsFor } from './scripts.ts';
 
 export interface NerMergeOptions {
   /** TR-N6: spans scoring at least this are confirmed. */
@@ -31,6 +34,8 @@ export interface NerMergeOptions {
   readonly publicNames: PublicNames | null;
   /** The rules' context words (lower case): labels where used as labels. */
   readonly labels?: RuleLabels;
+  /** The model's calibration (default: the shipped model's). */
+  readonly model?: NerModelInfo;
 }
 
 /** The rules' context words: whole phrases and their single words. */
@@ -123,8 +128,13 @@ export function mergeNer(
   for (const span of spans) {
     const type = entityTypeOf(span.kind);
     if (type === null || !options.entityTypes.has(type)) continue;
+    const limits = limitsFor(
+      options.model ?? NER_MODEL,
+      text.slice(span.start, span.end),
+      options.threshold,
+    );
     // Too unsure to show even as "possible".
-    if (span.score < Math.min(NER_POSSIBLE_FROM, options.threshold)) continue;
+    if (span.score < Math.min(limits.possibleFrom, limits.threshold)) continue;
     if (taken.some((found) => overlaps(found, span.start, span.end))) continue;
     const form = labelForm(text.slice(span.start, span.end));
     if (
@@ -143,7 +153,7 @@ export function mergeNer(
       confidence: span.score,
       validated: false,
       source: 'ner',
-      status: span.score >= options.threshold ? 'confirmed' : 'possible',
+      status: span.score >= limits.threshold ? 'confirmed' : 'possible',
       alternatives: [],
     });
   }

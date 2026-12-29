@@ -1,0 +1,552 @@
+{
+  "model": "promptveil-ner-p12-3",
+  "threshold": 0.6,
+  "byScript": {
+    "Han": {
+      "threshold": 0.9,
+      "possibleFrom": 0.9
+    },
+    "Arabic": {
+      "threshold": 0.93,
+      "possibleFrom": 0.93
+    },
+    "Devanagari": {
+      "threshold": 0.99,
+      "possibleFrom": 0.99
+    }
+  },
+  "cpu": "13th Gen Intel(R) Core(TM) i7-13620H",
+  "seconds": 188,
+  "prompts": 1680,
+  "overall": {
+    "PERSON": {
+      "precision": 92.37,
+      "recall": 88.29,
+      "f1": 90.29,
+      "overlapRecall": 90.09,
+      "gold": 2058,
+      "stray": 43,
+      "examples": 1680
+    },
+    "ORG": {
+      "precision": 74.86,
+      "recall": 87.01,
+      "f1": 80.48,
+      "overlapRecall": 92.64,
+      "gold": 924,
+      "stray": 72,
+      "examples": 1680
+    },
+    "ALL": {
+      "precision": 86.19,
+      "recall": 87.89,
+      "f1": 87.03,
+      "overlapRecall": 90.88,
+      "gold": 2982,
+      "stray": 115,
+      "examples": 1680
+    }
+  },
+  "byRegion": {
+    "US": {
+      "PERSON": {
+        "precision": 95.17,
+        "recall": 93.88,
+        "f1": 94.52,
+        "overlapRecall": 95.24,
+        "gold": 147,
+        "stray": 1,
+        "examples": 120
+      },
+      "ORG": {
+        "precision": 82.43,
+        "recall": 92.42,
+        "f1": 87.14,
+        "overlapRecall": 95.45,
+        "gold": 66,
+        "stray": 6,
+        "examples": 120
+      },
+      "ALL": {
+        "precision": 90.87,
+        "recall": 93.43,
+        "f1": 92.13,
+        "overlapRecall": 95.31,
+        "gold": 213,
+        "stray": 7,
+        "examples": 120
+      }
+    },
+    "GB": {
+      "PERSON": {
+        "precision": 96.4,
+        "recall": 91.16,
+        "f1": 93.71,
+        "overlapRecall": 91.84,
+        "gold": 147,
+        "stray": 3,
+        "examples": 120
+      },
+      "ORG": {
+        "precision": 74.39,
+        "recall": 92.42,
+        "f1": 82.43,
+        "overlapRecall": 96.97,
+        "gold": 66,
+        "stray": 8,
+        "examples": 120
+      },
+      "ALL": {
+        "precision": 88.24,
+        "recall": 91.55,
+        "f1": 89.86,
+        "overlapRecall": 93.43,
+        "gold": 213,
+        "stray": 11,
+        "examples": 120
+      }
+    },
+    "CA": {
+      "PERSON": {
+        "precision": 93.71,
+        "recall": 91.16,
+        "f1": 92.41,
+        "overlapRecall": 92.52,
+        "gold": 147,
+        "stray": 4,
+        "examples": 120
+      },
+      "ORG": {
+        "precision": 81.33,
+        "recall": 92.42,
+        "f1": 86.52,
+        "overlapRecall": 93.94,
+        "gold": 66,
+        "stray": 4,
+        "examples": 120
+      },
+      "ALL": {
+        "precision": 89.45,
+        "recall": 91.55,
+        "f1": 90.49,
+        "overlapRecall": 92.96,
+        "gold": 213,
+        "stray": 8,
+        "examples": 120
+      }
+    },
+    "BR": {
+      "PERSON": {
+        "precision": 89.58,
+        "recall": 87.76,
+        "f1": 88.66,
+        "overlapRecall": 89.12,
+        "gold": 147,
+        "stray": 3,
+        "examples": 120
+      },
+      "ORG": {
+        "precision": 72.97,
+        "recall": 81.82,
+        "f1": 77.14,
+        "overlapRecall": 86.36,
+        "gold": 66,
+        "stray": 5,
+        "examples": 120
+      },
+      "ALL": {
+        "precision": 83.94,
+        "recall": 85.92,
+        "f1": 84.92,
+        "overlapRecall": 88.26,
+        "gold": 213,
+        "stray": 8,
+        "examples": 120
+      }
+    },
+    "IN": {
+      "PERSON": {
+        "precision": 93.48,
+        "recall": 87.76,
+        "f1": 90.53,
+        "overlapRecall": 89.8,
+        "gold": 147,
+        "stray": 3,
+        "examples": 120
+      },
+      "ORG": {
+        "precision": 68.75,
+        "recall": 83.33,
+        "f1": 75.34,
+        "overlapRecall": 93.94,
+        "gold": 66,
+        "stray": 4,
+        "examples": 120
+      },
+      "ALL": {
+        "precision": 84.4,
+        "recall": 86.38,
+        "f1": 85.38,
+        "overlapRecall": 91.08,
+        "gold": 213,
+        "stray": 7,
+        "examples": 120
+      }
+    },
+    "CN": {
+      "PERSON": {
+        "precision": 94.49,
+        "recall": 81.63,
+        "f1": 87.59,
+        "overlapRecall": 84.35,
+        "gold": 147,
+        "stray": 1,
+        "examples": 120
+      },
+      "ORG": {
+        "precision": 83.12,
+        "recall": 96.97,
+        "f1": 89.51,
+        "overlapRecall": 96.97,
+        "gold": 66,
+        "stray": 3,
+        "examples": 120
+      },
+      "ALL": {
+        "precision": 90.2,
+        "recall": 86.38,
+        "f1": 88.25,
+        "overlapRecall": 88.26,
+        "gold": 213,
+        "stray": 4,
+        "examples": 120
+      }
+    },
+    "SG": {
+      "PERSON": {
+        "precision": 96.43,
+        "recall": 91.84,
+        "f1": 94.08,
+        "overlapRecall": 91.84,
+        "gold": 147,
+        "stray": 3,
+        "examples": 120
+      },
+      "ORG": {
+        "precision": 82.67,
+        "recall": 93.94,
+        "f1": 87.94,
+        "overlapRecall": 95.45,
+        "gold": 66,
+        "stray": 3,
+        "examples": 120
+      },
+      "ALL": {
+        "precision": 91.63,
+        "recall": 92.49,
+        "f1": 92.06,
+        "overlapRecall": 92.96,
+        "gold": 213,
+        "stray": 6,
+        "examples": 120
+      }
+    },
+    "ZA": {
+      "PERSON": {
+        "precision": 92.86,
+        "recall": 88.44,
+        "f1": 90.59,
+        "overlapRecall": 90.48,
+        "gold": 147,
+        "stray": 3,
+        "examples": 120
+      },
+      "ORG": {
+        "precision": 77.22,
+        "recall": 92.42,
+        "f1": 84.14,
+        "overlapRecall": 93.94,
+        "gold": 66,
+        "stray": 5,
+        "examples": 120
+      },
+      "ALL": {
+        "precision": 87.21,
+        "recall": 89.67,
+        "f1": 88.43,
+        "overlapRecall": 91.55,
+        "gold": 213,
+        "stray": 8,
+        "examples": 120
+      }
+    },
+    "ES": {
+      "PERSON": {
+        "precision": 91.18,
+        "recall": 84.35,
+        "f1": 87.63,
+        "overlapRecall": 87.07,
+        "gold": 147,
+        "stray": 4,
+        "examples": 120
+      },
+      "ORG": {
+        "precision": 49.43,
+        "recall": 65.15,
+        "f1": 56.21,
+        "overlapRecall": 96.97,
+        "gold": 66,
+        "stray": 10,
+        "examples": 120
+      },
+      "ALL": {
+        "precision": 74.89,
+        "recall": 78.4,
+        "f1": 76.61,
+        "overlapRecall": 90.14,
+        "gold": 213,
+        "stray": 14,
+        "examples": 120
+      }
+    },
+    "IT": {
+      "PERSON": {
+        "precision": 92.25,
+        "recall": 89.12,
+        "f1": 90.66,
+        "overlapRecall": 90.48,
+        "gold": 147,
+        "stray": 7,
+        "examples": 120
+      },
+      "ORG": {
+        "precision": 82.19,
+        "recall": 90.91,
+        "f1": 86.33,
+        "overlapRecall": 96.97,
+        "gold": 66,
+        "stray": 4,
+        "examples": 120
+      },
+      "ALL": {
+        "precision": 88.84,
+        "recall": 89.67,
+        "f1": 89.25,
+        "overlapRecall": 92.49,
+        "gold": 213,
+        "stray": 11,
+        "examples": 120
+      }
+    },
+    "FR": {
+      "PERSON": {
+        "precision": 90.13,
+        "recall": 93.2,
+        "f1": 91.64,
+        "overlapRecall": 93.88,
+        "gold": 147,
+        "stray": 2,
+        "examples": 120
+      },
+      "ORG": {
+        "precision": 80,
+        "recall": 78.79,
+        "f1": 79.39,
+        "overlapRecall": 83.33,
+        "gold": 66,
+        "stray": 3,
+        "examples": 120
+      },
+      "ALL": {
+        "precision": 87.1,
+        "recall": 88.73,
+        "f1": 87.91,
+        "overlapRecall": 90.61,
+        "gold": 213,
+        "stray": 5,
+        "examples": 120
+      }
+    },
+    "DE": {
+      "PERSON": {
+        "precision": 86.49,
+        "recall": 87.07,
+        "f1": 86.78,
+        "overlapRecall": 91.16,
+        "gold": 147,
+        "stray": 6,
+        "examples": 120
+      },
+      "ORG": {
+        "precision": 73.68,
+        "recall": 84.85,
+        "f1": 78.87,
+        "overlapRecall": 89.39,
+        "gold": 66,
+        "stray": 7,
+        "examples": 120
+      },
+      "ALL": {
+        "precision": 82.14,
+        "recall": 86.38,
+        "f1": 84.21,
+        "overlapRecall": 90.61,
+        "gold": 213,
+        "stray": 13,
+        "examples": 120
+      }
+    },
+    "AFRICA": {
+      "PERSON": {
+        "precision": 95.52,
+        "recall": 87.07,
+        "f1": 91.1,
+        "overlapRecall": 87.76,
+        "gold": 147,
+        "stray": 1,
+        "examples": 120
+      },
+      "ORG": {
+        "precision": 74.39,
+        "recall": 92.42,
+        "f1": 82.43,
+        "overlapRecall": 93.94,
+        "gold": 66,
+        "stray": 5,
+        "examples": 120
+      },
+      "ALL": {
+        "precision": 87.5,
+        "recall": 88.73,
+        "f1": 88.11,
+        "overlapRecall": 89.67,
+        "gold": 213,
+        "stray": 6,
+        "examples": 120
+      }
+    },
+    "SEA": {
+      "PERSON": {
+        "precision": 86.33,
+        "recall": 81.63,
+        "f1": 83.92,
+        "overlapRecall": 85.71,
+        "gold": 147,
+        "stray": 2,
+        "examples": 120
+      },
+      "ORG": {
+        "precision": 70.67,
+        "recall": 80.3,
+        "f1": 75.18,
+        "overlapRecall": 83.33,
+        "gold": 66,
+        "stray": 5,
+        "examples": 120
+      },
+      "ALL": {
+        "precision": 80.84,
+        "recall": 81.22,
+        "f1": 81.03,
+        "overlapRecall": 84.98,
+        "gold": 213,
+        "stray": 7,
+        "examples": 120
+      }
+    }
+  },
+  "byHard": {
+    "none": {
+      "precision": 84.51,
+      "recall": 87.53,
+      "f1": 85.99,
+      "overlapRecall": 90.59,
+      "gold": 2157,
+      "stray": 111,
+      "examples": 1148
+    },
+    "lowercase": {
+      "precision": 91.67,
+      "recall": 88,
+      "f1": 89.8,
+      "overlapRecall": 95.33,
+      "gold": 150,
+      "stray": 0,
+      "examples": 88
+    },
+    "ordinary-words": {
+      "precision": 0,
+      "recall": 0,
+      "f1": 0,
+      "overlapRecall": 0,
+      "gold": 0,
+      "stray": 0,
+      "examples": 84
+    },
+    "person-org": {
+      "precision": 97.63,
+      "recall": 98.21,
+      "f1": 97.92,
+      "overlapRecall": 99.4,
+      "gold": 168,
+      "stray": 0,
+      "examples": 84
+    },
+    "public": {
+      "precision": 86.1,
+      "recall": 85.71,
+      "f1": 85.91,
+      "overlapRecall": 85.71,
+      "gold": 224,
+      "stray": 0,
+      "examples": 112
+    },
+    "script": {
+      "precision": 88.72,
+      "recall": 82.78,
+      "f1": 85.64,
+      "overlapRecall": 86.12,
+      "gold": 209,
+      "stray": 4,
+      "examples": 106
+    },
+    "word-name": {
+      "precision": 95,
+      "recall": 96.94,
+      "f1": 95.96,
+      "overlapRecall": 100,
+      "gold": 98,
+      "stray": 0,
+      "examples": 70
+    }
+  },
+  "conll": {
+    "PERSON": {
+      "precision": 89.54,
+      "recall": 91.09,
+      "f1": 90.31,
+      "overlapRecall": 94.87,
+      "gold": 1617,
+      "stray": 40,
+      "examples": 3453
+    },
+    "ORG": {
+      "precision": 83.3,
+      "recall": 86.51,
+      "f1": 84.88,
+      "overlapRecall": 91.33,
+      "gold": 1661,
+      "stray": 163,
+      "examples": 3453
+    },
+    "ALL": {
+      "precision": 86.35,
+      "recall": 88.77,
+      "f1": 87.55,
+      "overlapRecall": 93.08,
+      "gold": 3278,
+      "stray": 203,
+      "examples": 3453
+    }
+  }
+}

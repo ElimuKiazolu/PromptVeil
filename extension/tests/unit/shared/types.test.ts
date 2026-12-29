@@ -88,7 +88,7 @@ describe('DEFAULT_SETTINGS', () => {
       pausedUntil: null,
       mode: 'auto',
       homeRegions: [],
-      // The shipped model's calibrated threshold (0.60 for ner-p12-2).
+      // The shipped model's calibrated threshold (0.60 for ner-p12-3).
       nerThreshold: NER_MODEL.threshold,
       keepCity: true,
       retentionDays: 30,

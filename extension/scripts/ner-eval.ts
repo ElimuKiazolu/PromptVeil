@@ -33,8 +33,9 @@ export interface Example {
   readonly gold: readonly Gold[];
   readonly locale: string;
   readonly lowercase: boolean;
-  /** Generated dataset only: region key and hard-case tags. */
+  /** Generated dataset only: region key, script and hard-case tags. */
   readonly region?: string;
+  readonly script?: string;
   readonly hard?: readonly string[];
 }
 
@@ -151,6 +152,7 @@ interface DatasetRecord {
   text: string;
   region: string;
   locale: string;
+  script: string;
   hard: string[];
   spans: { start: number; end: number; label: string }[];
 }
@@ -159,8 +161,11 @@ interface DatasetRecord {
  * A split of the generated dataset (eval/dataset/out, built by its
  * generate.py): PERSON and ORG spans are the gold values (public figures
  * included: the model should find them; the extension keeps them later).
+ * "probe-native" is its independent native-script probe set.
  */
-export function datasetExamples(split: 'eval' | 'validation'): Example[] {
+export function datasetExamples(
+  split: 'eval' | 'validation' | 'probe-native',
+): Example[] {
   const path = at(`../../eval/dataset/out/${split}.jsonl`);
   return readFileSync(path, 'utf8')
     .split(/\r?\n/u)
@@ -179,6 +184,7 @@ export function datasetExamples(split: 'eval' | 'validation'): Example[] {
         locale: record.locale,
         lowercase: record.hard.includes('lowercase'),
         region: record.region,
+        script: record.script,
         hard: record.hard,
       };
     });

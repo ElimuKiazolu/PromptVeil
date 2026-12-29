@@ -21,6 +21,14 @@
  * it). Writes ml/calibration/<out>.json and <out>.md (aggregates and
  * fictional examples only).
  *
+ * Per script (P12.3): for Han, Arabic, Devanagari and Thai, the validation
+ * split's name-free prompts written wholly in that script choose the
+ * script's own threshold: the lowest from the chosen one up to 0.99 at
+ * which no span in the script is masked there (the fewest when none
+ * reaches zero), and its "possible" floor: the lowest from the model's at
+ * which no span is possible there either. A script whose values equal the
+ * model's gets none of its own (src/core/detect/ner/scripts.ts).
+ *
  * Usage: node scripts/calibrate-ner.ts [--model <id>] [--out results]
  *   [--conll <folder with valid.txt>]
  */
@@ -38,7 +46,8 @@ import {
   type Predicted,
   type Type,
 } from './ner-eval.ts';
-import { NER_MODEL_ID } from '../src/shared/ner-model.ts';
+import { scriptOf } from '../src/core/detect/ner/scripts.ts';
+import { NER_MODEL_ID, type NerScript } from '../src/shared/ner-model.ts';
 
 const at = (path: string): string =>
   fileURLToPath(new URL(path, import.meta.url));
@@ -228,6 +237,97 @@ for (const lower of [...THRESHOLDS].reverse()) {
   possibleFrom = lower;
 }
 
+// ------------------------------------------------ per-script limits
+
+const NATIVE_SCRIPTS: readonly NerScript[] = [
+  'Han',
+  'Arabic',
+  'Devanagari',
+  'Thai',
+];
+const NO_NAME = 'native-no-name';
+const steps = (from: number, to: number): number[] =>
+  [...new Set([...THRESHOLDS, 0.93, 0.95, 0.97, 0.98, 0.99, from, to])]
+    .filter((t) => t >= from && t <= to)
+    .sort((a, b) => a - b);
+const inScript = (script: NerScript, e: Example, p: Predicted): boolean =>
+  scriptOf(e.text.slice(p.start, p.end)) === script;
+
+const scriptRows = NATIVE_SCRIPTS.flatMap((script) => {
+  const plain = regional.filter(
+    ({ example }) =>
+      example.script === script && (example.hard ?? []).includes(NO_NAME),
+  );
+  if (plain.length === 0) return [];
+  // Spans in the script scoring from lo up to (not including) hi, in the
+  // script's name-free prompts: each one a false alarm.
+  const alarms = (lo: number, hi: number): number =>
+    plain.reduce(
+      (n, { example, predicted }) =>
+        n +
+        predicted.filter(
+          (p) => inScript(script, example, p) && p.score >= lo && p.score < hi,
+        ).length,
+      0,
+    );
+  // Exact recall of the split's values written in the script.
+  let gold = 0;
+  for (const { example } of regional)
+    for (const g of example.gold)
+      if (scriptOf(example.text.slice(g.start, g.end)) === script) gold += 1;
+  const recall = (t: number): number => {
+    let found = 0;
+    for (const { example, predicted } of regional)
+      for (const g of example.gold)
+        if (
+          scriptOf(example.text.slice(g.start, g.end)) === script &&
+          predicted.some(
+            (p) =>
+              p.score >= t &&
+              p.start === g.start &&
+              p.end === g.end &&
+              p.type === g.type,
+          )
+        )
+          found += 1;
+    return Number((ratio(found, gold) * 100).toFixed(2));
+  };
+  const curve = steps(threshold, 0.99).map((t) => ({
+    threshold: t,
+    masked: alarms(t, Infinity),
+    recall: recall(t),
+  }));
+  const fewest = Math.min(...curve.map((row) => row.masked));
+  const own = curve.find((row) => row.masked === fewest);
+  if (own === undefined) throw new Error(`no threshold for ${script}`);
+  const floor =
+    steps(possibleFrom, own.threshold).find(
+      (lo) => alarms(lo, own.threshold) === 0,
+    ) ?? own.threshold;
+  return [
+    {
+      script,
+      prompts: plain.length,
+      gold,
+      threshold: own.threshold,
+      possibleFrom: floor,
+      masked: own.masked,
+      possible: alarms(floor, own.threshold),
+      curve,
+    },
+  ];
+});
+const byScript = Object.fromEntries(
+  scriptRows
+    .filter(
+      (row) => row.threshold !== threshold || row.possibleFrom !== possibleFrom,
+    )
+    .map((row) => [
+      row.script,
+      { threshold: row.threshold, possibleFrom: row.possibleFrom },
+    ]),
+);
+
 const locales = [...new Set(regional.map((s) => s.example.locale))];
 const byLocale = locales.map((locale) => {
   const cased = (e: Example) => e.locale === locale && !e.lowercase;
@@ -267,6 +367,8 @@ const results = {
   possiblePrecision: POSSIBLE_PRECISION,
   chosenThreshold: threshold,
   possibleFrom,
+  byScript,
+  scripts: scriptRows,
   sets: {
     conll: { sentences: conll.length, curve: conllCurve },
     multiRegion: {
@@ -299,6 +401,32 @@ Model \`${MODEL_ID}\` (${results.runtime}), run by \`node scripts/calibrate-ner.
 "Stray P" counts as wrong only spans that overlap no real name or organisation (a span over ordinary words, which garbles the prompt or blocks a save); a span cut too short or too long, or of the other type, still masks a real value and counts as right there.
 
 Choice: among thresholds whose stray precision is at least ${pct(PRECISION_FLOOR * 100)} % on both sets, those whose recall (PERSON and ORG together, exact and overlap) is within ${RECALL_TOLERANCE.toString()} points of the best on the multi-region validation split; of these the highest: **${threshold.toFixed(2)}**. "Possible" band (shown in Review, P9, never masked automatically): scores from **${possibleFrom.toFixed(2)}** up to it, the lowest bound at which spans in the band are still at least ${pct(POSSIBLE_PRECISION * 100)} % stray-precise on both sets.
+
+## Per-script limits
+
+Name-free validation prompts written wholly in one script: spans in that script masked at each threshold (each one a false alarm), and exact recall of the split's values written in it. Chosen per script: the lowest threshold from ${threshold.toFixed(2)} at which none is masked (the fewest when none reaches zero), and the lowest "possible" floor from ${possibleFrom.toFixed(2)} at which none is possible either. A script whose values equal the model's uses the model's.
+
+| Script | Name-free prompts | Values | Threshold | Possible from | Masked there | Possible there |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+${scriptRows
+  .map(
+    (r) =>
+      `| ${r.script} | ${r.prompts.toString()} | ${r.gold.toString()} | ${r.threshold.toFixed(2)} | ${r.possibleFrom.toFixed(2)} | ${r.masked.toString()} | ${r.possible.toString()} |`,
+  )
+  .join('\n')}
+
+| Script | ${steps(threshold, 0.99)
+  .map((t) => t.toFixed(2))
+  .join(' | ')} |
+| --- | ${steps(threshold, 0.99)
+  .map(() => '---:')
+  .join(' | ')} |
+${scriptRows
+  .map(
+    (r) =>
+      `| ${r.script} masked / recall | ${r.curve.map((c) => `${c.masked.toString()} / ${pct(c.recall)}`).join(' | ')} |`,
+  )
+  .join('\n')}
 
 ## Multi-region validation split (fictional, eval/dataset)
 
@@ -348,5 +476,5 @@ writeFileSync(
 );
 writeFileSync(`${OUT}${OUT_NAME}.md`, md);
 console.log(
-  `chosen ${threshold.toFixed(2)}, possible from ${possibleFrom.toFixed(2)}; ${results.seconds.toString()} s`,
+  `chosen ${threshold.toFixed(2)}, possible from ${possibleFrom.toFixed(2)}; per script ${JSON.stringify(byScript)}; ${results.seconds.toString()} s`,
 );

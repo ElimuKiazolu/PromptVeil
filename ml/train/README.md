@@ -61,15 +61,21 @@ committed.
 - `evaluate.py`: one method for every candidate (also those the extension
   cannot load yet), for the comparison table.
 - `release/`: LICENSE, NOTICE and MODEL_CARD.md of the released model
-  (ner-p12-2: distilbert-ner, round 3).
+  (ner-p12-3: distilbert-ner, round 4).
 
-## Result (ner-p12-2)
+## Result (ner-p12-3)
 
-distilbert-ner, 5 epochs, address words labelled LOC, with sign-off and
-sentence-initial verb templates added in round 3: evaluation split F1 88.74
-argmax (interim 69.89), every region above the interim (lowest ES 76.71),
-CoNLL-2003 test 89.59 int8, 65.85 MB. Round 2 (released as ner-p12-1, now
-superseded) scored 84.90 but marked sign-offs such as "Regards" and verbs
-such as "Mark" at the start of a sentence as names. The comparison of all
-candidates is in `ml/evaluation/candidates.md`; the release, threshold and
-latency in `release/MODEL_CARD.md`.
+distilbert-ner, 5 epochs, address words labelled LOC, round 4: the round-3
+data plus prompts written wholly in Chinese, Arabic, Hindi or Thai and
+verb-plus-name templates. Evaluation split F1 86.89 argmax and 87.0 in the
+extension (interim 69.89 / 70.5), every region above the interim (lowest ES
+73.68 argmax, 76.6 in the extension), CoNLL-2003 test 89.75 int8, 65.85 MB.
+Spans in Han, Arabic or Devanagari script have thresholds of their own,
+chosen on the validation split, which keep ordinary words in name-free
+prompts in those scripts unmasked in all but 1, 1 and 7 of 42 probe
+prompts. ner-p12-2 (round 3, 88.74 argmax) masked such words in nearly
+every one; ner-p12-1 (round 2) marked sign-offs such as "Regards" as names.
+Both are superseded. A pruned multilingual base trained on the same data
+(round 5) found more names in those scripts but missed the false-alarm
+rule. The comparison of all candidates is in `ml/evaluation/candidates.md`;
+the release, thresholds and latency in `release/MODEL_CARD.md`.

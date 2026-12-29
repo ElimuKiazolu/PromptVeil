@@ -59,18 +59,18 @@
       ]
     },
     {
-      "id": "promptveil-ner-p12-2",
+      "id": "promptveil-ner-p12-3",
       "release": {
         "repo": "ElimuKiazolu/PromptVeil",
-        "tag": "ner-p12-2"
+        "tag": "ner-p12-3"
       },
-      "note": "P12 NER model: dslim/distilbert-NER (Apache-2.0) fine-tuned (round 3) on the multi-region training split and CoNLL-2003 train by ml/train, ONNX int8 by ml/train/export.py. The default model; promptveil-ner-interim-1 is the fallback build.",
+      "note": "P12 NER model: dslim/distilbert-NER (Apache-2.0) fine-tuned (round 4) on the multi-region training split, with whole prompts in Chinese, Arabic, Hindi and Thai, and CoNLL-2003 train by ml/train, ONNX int8 by ml/train/export.py. The default model; promptveil-ner-interim-1 is the fallback build.",
       "files": [
         {
           "path": "onnx/model_quantized.onnx",
           "asset": "model_quantized.onnx",
           "size": 65850938,
-          "sha256": "b6b6d8d34b3036c61b0c2c7502850f17e374f48e7bebaa2a8b0475e7f71591b6"
+          "sha256": "9780a8250a55e70db138115cec912b6f438879934e37bfd1f3b82ef12d7e0b05"
         },
         {
           "path": "config.json",
@@ -106,13 +106,13 @@
           "path": "NOTICE",
           "asset": "NOTICE",
           "size": 888,
-          "sha256": "9c80270dc18c31b004aec32564849cd78a747085311d09936d2768897891a454"
+          "sha256": "d595263f32aa3d0030152a69c74222b65d438664795c82bf6b80efee57d10d59"
         },
         {
           "path": "MODEL_CARD.md",
           "asset": "MODEL_CARD.md",
-          "size": 9731,
-          "sha256": "76a60638ac2c2b96d1db9a7adf6a65618bc455f70cc93e1205e406bb10f786ef"
+          "size": 15315,
+          "sha256": "1b6605f3141391e08143a0e8be61a9c9a6e3204e2123cc529d9a5de77c130721"
         }
       ]
     }

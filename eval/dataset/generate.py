@@ -3,8 +3,8 @@
     .venv/Scripts/python generate.py                     # defaults below
     .venv/Scripts/python generate.py --train-per-region 500 --out out-small
 
-Writes <out>/eval.jsonl, <out>/validation.jsonl, <out>/train.jsonl and
-<out>/manifest.json, and
+Writes <out>/eval.jsonl, <out>/validation.jsonl, <out>/train.jsonl,
+<out>/probe-native.jsonl and <out>/manifest.json, and
 rewrites DATA-CARD.md next to this file (counts, sources, licences, the
 split checks and one example per region). Same seed, same Python and the
 pinned packages: the same bytes (manifest SHA-256).
@@ -24,7 +24,8 @@ from pathlib import Path
 from promptgen import regions as R
 from promptgen import split as splits
 from promptgen.render import LABELS, NER_LABELS, render
-from promptgen.templates import skeleton
+from promptgen.templates import Template, skeleton
+from promptgen.templates_native import NATIVE
 from promptgen.templates_eval import TEMPLATES as EVAL_TEMPLATES
 from promptgen.templates_train import TEMPLATES as TRAIN_TEMPLATES
 from promptgen.templates_validation import TEMPLATES as VALIDATION_TEMPLATES
@@ -32,9 +33,23 @@ from promptgen.templates_validation import TEMPLATES as VALIDATION_TEMPLATES
 HERE = Path(__file__).resolve().parent
 DEFAULT_SEED = 20261228
 TEMPLATES = {"eval": EVAL_TEMPLATES, "validation": VALIDATION_TEMPLATES, "train": TRAIN_TEMPLATES}
+# Every template a split's records come from, the native-script ones
+# included; "probe" is the independent native-script probe set.
+ALL_TEMPLATES = {
+    split: list(TEMPLATES.get(split, [])) + [t for sets in NATIVE.values() for t in sets.get(split, [])]
+    for split in ("eval", "validation", "train", "probe")
+}
+SETS = tuple(ALL_TEMPLATES)
+PAIRS = tuple((a, b) for i, a in enumerate(SETS) for b in SETS[i + 1 :])  # template skeletons
 
-
-PAIRS = (("eval", "train"), ("eval", "validation"), ("validation", "train"))  # template skeletons
+# Native-script prompts per locale: named templates filled this many times
+# (half of them followed by a name-free sentence of the same set), and
+# name-free prompts of one to three sentences. The probe set uses each
+# name-free sentence once, on its own, and names from the evaluation share
+# of the split rule (never in training or validation).
+NATIVE_FILLS = {"train": 30, "validation": 8, "probe": 5}
+NATIVE_PLAIN = {"train": 240, "validation": 24}
+NAME_SPLIT = {"train": "train", "validation": "validation", "probe": "eval"}
 
 
 class CheckError(RuntimeError):
@@ -68,9 +83,52 @@ def generate_split(split: str, per_region: int, seed: int) -> list[dict]:
     return records
 
 
+def _native_locale(key: str) -> tuple[R.Region, R.LocaleSpec]:
+    for region in R.REGIONS:
+        for spec in region.locales:
+            if spec.key == key:
+                return region, spec
+    raise KeyError(key)
+
+
+def generate_native(split: str, seed: int) -> list[dict]:
+    """Prompts written entirely in one locale's script (templates_native)."""
+    records: list[dict] = []
+    for key, sets in NATIVE.items():
+        region, spec = _native_locale(key)
+        rng = random.Random(f"{seed}:native:{split}:{key}")
+        sources = R.Sources(spec, NAME_SPLIT[split], random.Random(f"{seed}:native:{split}:{key}:values"))
+        named = [t for t in sets[split] if t.slots()]
+        plain = [t for t in sets[split] if not t.slots()]
+        joiner = "" if spec.script == "Han" else " "
+        made: list[tuple[Template, str]] = []
+        for template in named:
+            for _ in range(NATIVE_FILLS[split]):
+                if split != "probe" and rng.random() < 0.5:
+                    extra = rng.choice(plain)
+                    joined = Template(template.id, template.category, template.text + joiner + extra.text, hard=template.hard)
+                    made.append((joined, f"{template.id}+{extra.id}"))
+                else:
+                    made.append((template, template.id))
+        if split == "probe":
+            made.extend((template, template.id) for template in plain)
+        else:
+            for _ in range(NATIVE_PLAIN[split]):
+                parts = rng.sample(plain, rng.choice((1, 2, 3)))
+                text = joiner.join(part.text for part in parts)
+                made.append((Template(parts[0].id, "native", text, hard=parts[0].hard), "+".join(part.id for part in parts)))
+        for i, (template, template_id) in enumerate(made):
+            record = render(template, region, sources, NAME_SPLIT[split], rng)
+            record["split"] = split
+            record["template"] = template_id
+            record["id"] = f"{split}-native-{key}-{i:05d}"
+            records.append(record)
+    return records
+
+
 def check(records: dict[str, list[dict]]) -> dict:
     """The dataset's invariants; raises CheckError when one fails."""
-    sk = {split: {skeleton(t.text) for t in templates} for split, templates in TEMPLATES.items()}
+    sk = {split: {skeleton(t.text) for t in templates} for split, templates in ALL_TEMPLATES.items()}
     for a, b in PAIRS:
         shared_templates = sk[a] & sk[b]
         if shared_templates:
@@ -91,16 +149,22 @@ def check(records: dict[str, list[dict]]) -> dict:
                 if span["label"] in ("PERSON", "ORG"):
                     found.update(splits.fold(w) for w in splits.name_words(record["text"][span["start"] : span["end"]]))
         words[split] = found
-    # Evaluation shares no name word with either split; validation may take
-    # training words where a locale's list has none of its own (counted).
-    for other in ("train", "validation"):
-        if "eval" not in words or other not in words:
-            continue
-        shared_words = words["eval"] & words[other]
-        if shared_words:
-            raise CheckError(f"PERSON/ORG name words in eval and {other}: {sorted(shared_words)[:20]}")
+    # Evaluation and the probe set share no name word with training or
+    # validation; validation may take training words where a locale's list
+    # has none of its own (counted).
+    for held_out in ("eval", "probe"):
+        for other in ("train", "validation"):
+            if held_out not in words or other not in words:
+                continue
+            shared_words = words[held_out] & words[other]
+            if shared_words:
+                raise CheckError(f"PERSON/ORG name words in {held_out} and {other}: {sorted(shared_words)[:20]}")
     return {
-        "templates": {**{split: len(templates) for split, templates in TEMPLATES.items()}, "shared": 0},
+        "templates": {
+            **{split: len(templates) for split, templates in TEMPLATES.items()},
+            "native": {split: sum(len(sets.get(split, [])) for sets in NATIVE.values()) for split in ("train", "validation", "probe")},
+            "shared": 0,
+        },
         "nameWords": {
             **{split: len(found) for split, found in words.items()},
             "shared": 0,
@@ -180,6 +244,8 @@ def card(manifest: dict, examples: dict[str, dict]) -> str:
         quoted = "\n".join("> " + line for line in record["text"].split("\n"))
         example_blocks.append(f"**{names[k]}** ({record['locale']}, {record['template']})\n\n{quoted}\n\nSpans: {spans or 'none'}\n")
     checks = manifest["checks"]
+    native = manifest["nativeCounts"]  # per locale
+    fills = NATIVE_FILLS
     return f"""# Multi-region prompt dataset: data card
 
 Generated by `eval/dataset/generate.py` (seed {manifest['seed']}). Every value is
@@ -193,18 +259,22 @@ Evaluation of PromptVeil's on-device detection (PERSON, ORG, ADDRESS from the
 model; the rule types for the end-to-end benchmark) across regions, and a
 separate, larger training split for fine-tuning (P12) with a validation
 split for choosing checkpoints and calibrating thresholds. Prompts are English
-chatbot requests with names, organisations and addresses from 14 regions.
+chatbot requests with names, organisations and addresses from 14 regions;
+training and validation also hold prompts written entirely in Chinese,
+Arabic, Hindi or Thai, and a separate probe set of such prompts measures
+false alarms and recall there independently.
 
 ## Build
 
 - Python {manifest['python']}, Faker {manifest['packages']['Faker']}, phonenumbers {manifest['packages']['phonenumbers']}.
 - Split sizes: {manifest['perRegion']['eval']} evaluation, {manifest['perRegion']['validation']} validation and {manifest['perRegion']['train']} training prompts per region.
-- Files: eval.jsonl (SHA-256 `{manifest['files']['eval.jsonl']}`), validation.jsonl (`{manifest['files']['validation.jsonl']}`), train.jsonl (`{manifest['files']['train.jsonl']}`).
+- Native-script prompts (whole prompts in one locale's script; `promptgen/templates_native.py`), per locale zh_CN, ar_EG, hi_IN and th_TH: {native['train']} in training and {native['validation']} in validation, on top of the region cycle; named templates are filled {fills['train']} and {fills['validation']} times (half of them followed by a name-free sentence of the same set), name-free prompts join one to three sentences. Probe set (probe-native.jsonl, never uploaded or trained on): per locale each of its 42 name-free sentences once and its 8 named templates {fills['probe']} times each, names from the evaluation share.
+- Files: eval.jsonl (SHA-256 `{manifest['files']['eval.jsonl']}`), validation.jsonl (`{manifest['files']['validation.jsonl']}`), train.jsonl (`{manifest['files']['train.jsonl']}`), probe-native.jsonl (`{manifest['files']['probe-native.jsonl']}`).
 - Record fields: id, split, region, locale, script, category, template, hard (hard-case tags), text, spans (start, end, label, subtype, public), places (unlabelled cities on their own: start, end), tokens, offsets, tags (BIO over every label; for NER training map labels other than {', '.join(NER_LABELS)} to O).
 
 ## Separation of the splits
 
-- Templates: {checks['templates']['eval']} evaluation, {checks['templates']['validation']} validation and {checks['templates']['train']} training templates, written separately; skeletons shared by any two splits: {checks['templates']['shared']}.
+- Templates: {checks['templates']['eval']} evaluation, {checks['templates']['validation']} validation and {checks['templates']['train']} training templates, written separately, and native-script templates ({checks['templates']['native']['train']} training, {checks['templates']['native']['validation']} validation, {checks['templates']['native']['probe']} probe); skeletons shared by any two sets: {checks['templates']['shared']}.
 - Names: every word of a PERSON or ORG value, and every word of an address's street, belongs to one split by a hash of its folded form (one word in four to evaluation, one in eight to validation, the rest to training; the evaluation share is the same as before the validation split was added). Structural words (street types, legal forms, kind words, titles, particles) are shared. Checked: PERSON/ORG name words {checks['nameWords']['eval']} (evaluation), {checks['nameWords']['validation']} (validation) and {checks['nameWords']['train']} (training), shared between evaluation and the others {checks['nameWords']['shared']}. Validation draws training words where a locale's list has none in its own share: {checks['nameWords']['validationAlsoTrain']} of its words also occur in training (it chooses checkpoints and thresholds, never reports results).
 - Not separated: cities and postcodes inside addresses, the rule-type values (few published examples per type), and the structural words.
 
@@ -235,6 +305,7 @@ with one part).
 - word-name: a given name that is an ordinary word (Hope, Mark…), with ordinary-words prompts that use such words with no name at all.
 - person-org: organisations named after people ("… & Sons", "… Foundation"), labelled ORG.
 - public: public figures and well-known organisations, labelled with `public: true` (PromptVeil keeps them by design; score with and without).
+- native: a prompt written entirely in Chinese, Arabic, Hindi or Thai (training, validation and the probe set only); native-no-name: such a prompt with no name at all.
 
 ### Categories
 
@@ -276,7 +347,7 @@ letters (house numbers, postcodes), which are O; rule types are O.
 
 ## Known limits
 
-- English prompts only; names, organisations and addresses from other scripts appear inside English text.
+- The evaluation split holds English prompts only; names, organisations and addresses from other scripts appear inside English text. Prompts written in other scripts are measured on the probe set, which is small (82 prompts per locale) and hand-written.
 - Singapore and English-speaking South Africa draw on the extension's own word lists, which its dictionary name finder also reads: scores there may be optimistic.
 - Faker has no Egyptian names: the Arabic names are Faker's ar_SA. Nigerian, Kenyan, Ghanaian and Egyptian addresses are built from fixed city lists; Faker's addresses there are English placeholders.
 - National IDs, phones and IBANs come from a few published examples per region (written in several layouts), so they measure formats more than variety.
@@ -315,12 +386,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     records = {
         "eval": generate_split("eval", args.eval_per_region, args.seed),
-        "validation": generate_split("validation", args.validation_per_region, args.seed),
-        "train": generate_split("train", args.train_per_region, args.seed),
+        "validation": generate_split("validation", args.validation_per_region, args.seed) + generate_native("validation", args.seed),
+        "train": generate_split("train", args.train_per_region, args.seed) + generate_native("train", args.seed),
+        "probe": generate_native("probe", args.seed),
     }
     checks = check(records)
     args.out.mkdir(parents=True, exist_ok=True)
-    files = {f"{split}.jsonl": write_jsonl(args.out / f"{split}.jsonl", items) for split, items in records.items()}
+    names = {"eval": "eval.jsonl", "validation": "validation.jsonl", "train": "train.jsonl", "probe": "probe-native.jsonl"}
+    files = {names[split]: write_jsonl(args.out / names[split], items) for split, items in records.items()}
     manifest = {
         "seed": args.seed,
         "python": platform.python_version(),
@@ -329,11 +402,12 @@ def main(argv: list[str] | None = None) -> int:
         "files": files,
         "checks": checks,
         "stats": {split: stats(items) for split, items in records.items()},
+        "nativeCounts": {split: sum("native" in r["hard"] for r in records[split]) // len(NATIVE) for split in ("train", "validation")},
     }
     (args.out / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     if not args.no_card:
         (HERE / "DATA-CARD.md").write_text(card(manifest, pick_examples(records["eval"])), encoding="utf-8", newline="\n")
-    print(f"eval {len(records['eval'])}, validation {len(records['validation'])}, train {len(records['train'])}; checks passed; {args.out}")
+    print(f"eval {len(records['eval'])}, validation {len(records['validation'])}, train {len(records['train'])}, probe {len(records['probe'])}; checks passed; {args.out}")
     return 0
 
 

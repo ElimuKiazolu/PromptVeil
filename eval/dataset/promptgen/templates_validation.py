@@ -30,6 +30,8 @@ TEMPLATES = (
     T("v-word-5", "hard", "Bill the client for the second visit, please.", hard=("ordinary-words",)),
     T("v-sign-1", "email", "Tidy up this email: Hi {P1g}, the keys are at reception. Kind regards, {P2g}"),
     T("v-sign-2", "email", "Check this message: Hello everyone, the office is closed on Monday. Best regards", hard=("ordinary-words",)),
+    T("v-verb-1", "hard", "Remind {WNg} to book the venue for the dinner."),
+    T("v-verb-2", "hard", "Ping {P1g} once the contract is signed, and tell {P2} too."),
     T("v-po-1", "hard", "Compare the grants offered by {PO} and {O1}."),
     T("v-pub-1", "public", "Summarise what {PUB} said about {PUBORG} last year."),
     T("v-pub-2", "public", "Tell {P1} that {PUBORG} is hiring in {CITY}."),

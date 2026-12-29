@@ -15,7 +15,9 @@
  * with a fresh temporary profile (never your own Chrome profile, never
  * .output/chrome-mv3-dev) against a local copy of chatgpt.com (no request
  * leaves the machine; nothing is sent to the real site), and writes
- * doc-private/measurements/<date>-target.md and .json.
+ * <date>-target.md and .json to the reports folder: .measurements/ (local
+ * only, git-ignored) unless a local .measure.json (git-ignored too) names
+ * another: {"reportsDir": "<absolute path>"}.
  *
  * All text it types is fictional (names from the stand-in word lists).
  */
@@ -42,9 +44,24 @@ import { SITE_HOST, startSite } from '../tests/e2e/support/site.ts';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const OUT_DIR = 'chrome-mv3-measure';
-const REPORTS = fileURLToPath(
-  new URL('../../doc-private/measurements/', import.meta.url),
+const CONFIG_FILE = fileURLToPath(new URL('../.measure.json', import.meta.url));
+const DEFAULT_REPORTS = fileURLToPath(
+  new URL('../.measurements/', import.meta.url),
 );
+
+/** The reports folder (see the header), ending in a path separator. */
+function reportsDir(): string {
+  if (!existsSync(CONFIG_FILE)) return DEFAULT_REPORTS;
+  const parsed = JSON.parse(readFileSync(CONFIG_FILE, 'utf8')) as {
+    reportsDir?: unknown;
+  };
+  if (typeof parsed.reportsDir !== 'string' || parsed.reportsDir === '')
+    return DEFAULT_REPORTS;
+  return /[\\/]$/u.test(parsed.reportsDir)
+    ? parsed.reportsDir
+    : `${parsed.reportsDir}/`;
+}
+const REPORTS = reportsDir();
 const SIZES = [50, 150, 300] as const;
 /** NFR2: p95 added latency for ≤ 300 words; the rules-only path. */
 const NFR2_NER_MS = 1500;
@@ -553,7 +570,7 @@ async function measure(): Promise<void> {
       `| ${label} | ${ms(s?.p50 ?? NaN)} | ${ms(s?.p95 ?? NaN)} | ${ms(s?.max ?? NaN)} |`;
     const md = `# Target-device measurements, ${localDate} ${localTime}
 
-How to run (on the target laptop, in \`extension/\`, plugged in, nothing else running): \`npm ci\`, \`npm run models:fetch\`, then \`npm run measure:target\` (about 10–30 minutes). It builds .output/${OUT_DIR}, uses headless Chrome with a fresh temporary profile and a local copy of chatgpt.com (nothing leaves the machine), types only fictional text, and writes this report and its JSON to doc-private/measurements/.
+How to run (on the target laptop, in \`extension/\`, plugged in, nothing else running): \`npm ci\`, \`npm run models:fetch\`, then \`npm run measure:target\` (about 10–30 minutes). It builds .output/${OUT_DIR}, uses headless Chrome with a fresh temporary profile and a local copy of chatgpt.com (nothing leaves the machine), types only fictional text, and writes this report and its JSON to extension/.measurements/ (or the folder a local .measure.json names).
 
 NER model: \`${NER_MODEL_ID}\`. Review mode off for the run (possible spans masked without the panel).
 

@@ -82,12 +82,25 @@ describe('labels', () => {
     expect(nerStatus(threshold - 0.0001)).toBe('possible');
     expect(nerStatus(possibleFrom)).toBe('possible');
     expect(nerStatus(possibleFrom - 0.0001)).toBeNull();
+    // A span in a script with limits of its own uses those.
+    const han = NER_MODEL.byScript?.Han;
+    if (han !== undefined) {
+      expect(nerStatus(han.threshold, '公司')).toBe('confirmed');
+      expect(nerStatus(han.threshold - 0.0001, '公司')).toBe(
+        han.possibleFrom < han.threshold ? 'possible' : null,
+      );
+    }
   });
 
   it('keeps the values calibrate-ner.ts chose on the validation sets', () => {
-    expect(NER_MODELS['promptveil-ner-p12-2']).toEqual({
+    expect(NER_MODELS['promptveil-ner-p12-3']).toEqual({
       threshold: 0.6,
       possibleFrom: 0.2,
+      byScript: {
+        Han: { threshold: 0.9, possibleFrom: 0.9 },
+        Arabic: { threshold: 0.93, possibleFrom: 0.93 },
+        Devanagari: { threshold: 0.99, possibleFrom: 0.99 },
+      },
     });
     expect(NER_MODELS['promptveil-ner-interim-1']).toEqual({
       threshold: 0.4,

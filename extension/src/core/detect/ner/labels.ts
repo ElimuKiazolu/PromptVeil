@@ -15,6 +15,7 @@
 import { NER_MODEL } from '../../../shared/ner-model.ts';
 import type { EntityType } from '../../../shared/entities.ts';
 import type { NerKind } from '../../../shared/ner-constants.ts';
+import { limitsFor } from './scripts.ts';
 
 export type { NerKind };
 
@@ -83,7 +84,15 @@ export const NER_CONFIDENCE_THRESHOLD = NER_MODEL.threshold;
 /** Spans scoring below this are dropped (not even "possible"). */
 export const NER_POSSIBLE_FROM = NER_MODEL.possibleFrom;
 
-export function nerStatus(score: number): 'confirmed' | 'possible' | null {
-  if (score >= NER_CONFIDENCE_THRESHOLD) return 'confirmed';
-  return score >= NER_POSSIBLE_FROM ? 'possible' : null;
+/**
+ * What the shipped model's calibrated limits make of a span scoring `score`
+ * with text `value` (its script's own limits, when the model has them).
+ */
+export function nerStatus(
+  score: number,
+  value = '',
+): 'confirmed' | 'possible' | null {
+  const limits = limitsFor(NER_MODEL, value, NER_CONFIDENCE_THRESHOLD);
+  if (score >= limits.threshold) return 'confirmed';
+  return score >= limits.possibleFrom ? 'possible' : null;
 }

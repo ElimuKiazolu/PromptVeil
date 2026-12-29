@@ -15,6 +15,7 @@ from promptgen import split as splits
 from promptgen.render import tokenize
 from promptgen.templates import skeleton
 from promptgen.templates_eval import TEMPLATES as EVAL
+from promptgen.templates_native import NATIVE
 from promptgen.templates_train import TEMPLATES as TRAIN
 from promptgen.templates_validation import TEMPLATES as VALIDATION
 
@@ -75,6 +76,8 @@ class Dataset(unittest.TestCase):
             build(Path(out))
             for split in splits.SPLITS:
                 rows = [json.loads(line) for line in (Path(out) / f"{split}.jsonl").read_text(encoding="utf-8").splitlines()]
+                # Native-script prompts come on top of the region cycle (see Native).
+                rows = [row for row in rows if "native" not in row["hard"]]
                 regions = {row["region"] for row in rows}
                 self.assertEqual(len(regions), 14)
                 self.assertEqual(len(rows), 14 * 12)
@@ -100,6 +103,58 @@ class Dataset(unittest.TestCase):
         }
         with self.assertRaises(generate.CheckError):
             generate.check({"eval": [row], "train": [dict(row, id="y")]})
+
+
+class Native(unittest.TestCase):
+    def test_native_templates_are_disjoint_from_every_other_set(self) -> None:
+        groups = {split: [t.text for t in templates] for split, templates in generate.ALL_TEMPLATES.items()}
+        skeletons = {split: {skeleton(text) for text in texts} for split, texts in groups.items()}
+        for a, b in generate.PAIRS:
+            self.assertFalse(skeletons[a] & skeletons[b], (a, b))
+        ids = [t.id for templates in generate.ALL_TEMPLATES.values() for t in templates]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertFalse(any(sets.get("eval") for sets in NATIVE.values()))
+
+    def test_probe_set_counts_and_names(self) -> None:
+        with tempfile.TemporaryDirectory() as out:
+            build(Path(out))
+            rows = [json.loads(line) for line in (Path(out) / "probe-native.jsonl").read_text(encoding="utf-8").splitlines()]
+            train = [json.loads(line) for line in (Path(out) / "train.jsonl").read_text(encoding="utf-8").splitlines()]
+            eval_rows = (Path(out) / "eval.jsonl").read_text(encoding="utf-8")
+            for locale in NATIVE:
+                mine = [row for row in rows if row["locale"] == locale]
+                self.assertEqual(sum("native-no-name" in row["hard"] for row in mine), 42)
+                self.assertEqual(sum("native-no-name" not in row["hard"] for row in mine), 40)
+            self.assertTrue(all(row["split"] == "probe" for row in rows))
+            # Names come from the evaluation share: never a training word.
+            train_words = {splits.fold(w) for row in train for span in row["spans"] if span["label"] in ("PERSON", "ORG") for w in splits.name_words(row["text"][span["start"] : span["end"]])}
+            for row in rows:
+                for span in row["spans"]:
+                    for word in splits.name_words(row["text"][span["start"] : span["end"]]):
+                        self.assertNotIn(splits.fold(word), train_words)
+                        # A Han name joins family and given name (each drawn
+                        # from the evaluation share) into one word.
+                        if row["script"] != "Han":
+                            self.assertEqual(splits.bucket(word), "eval")
+            # The probe set is not in the evaluation split.
+            self.assertFalse(any(row["text"] in eval_rows for row in rows if not row["spans"]))
+
+    def test_native_names_stand_apart_from_the_text(self) -> None:
+        # Outside Han (one word per character) a name must not be joined to
+        # the letters around it: the tokenizer would read one word.
+        with tempfile.TemporaryDirectory() as out:
+            build(Path(out))
+            for name in ("train.jsonl", "validation.jsonl", "probe-native.jsonl"):
+                for line in (Path(out) / name).read_text(encoding="utf-8").splitlines():
+                    row = json.loads(line)
+                    if "native" not in row["hard"] or row["script"] == "Han":
+                        continue
+                    text = row["text"]
+                    for span in row["spans"]:
+                        before = text[span["start"] - 1] if span["start"] > 0 else " "
+                        after = text[span["end"]] if span["end"] < len(text) else " "
+                        self.assertFalse(before.isalpha(), (row["id"], text))
+                        self.assertFalse(after.isalpha(), (row["id"], text))
 
 
 class Processes(unittest.TestCase):

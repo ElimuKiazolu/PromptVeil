@@ -11,6 +11,8 @@ node_modules
 .output
 .live-profile
 .live-runs
+.measurements
+.measure.json
 stats.html
 stats-*.json
 .wxt

@@ -11,19 +11,23 @@ Evaluation of PromptVeil's on-device detection (PERSON, ORG, ADDRESS from the
 model; the rule types for the end-to-end benchmark) across regions, and a
 separate, larger training split for fine-tuning (P12) with a validation
 split for choosing checkpoints and calibrating thresholds. Prompts are English
-chatbot requests with names, organisations and addresses from 14 regions.
+chatbot requests with names, organisations and addresses from 14 regions;
+training and validation also hold prompts written entirely in Chinese,
+Arabic, Hindi or Thai, and a separate probe set of such prompts measures
+false alarms and recall there independently.
 
 ## Build
 
 - Python 3.14.10, Faker 40.83.0, phonenumbers 9.0.46.
 - Split sizes: 120 evaluation, 200 validation and 3000 training prompts per region.
-- Files: eval.jsonl (SHA-256 `f248a214c7516490e7e482c330de998883944373955900dc5f5b5aefcdfc567b`), validation.jsonl (`6af9759670b52d16e689fdd573a98f636d6220d9ae25f3076309718d2cfa0ed8`), train.jsonl (`a195c9bb82afaae70eed16b8d1963590513ed0ab3cdc3ffc46dc9449d6b03f9e`).
+- Native-script prompts (whole prompts in one locale's script; `promptgen/templates_native.py`), per locale zh_CN, ar_EG, hi_IN and th_TH: 600 in training and 56 in validation, on top of the region cycle; named templates are filled 30 and 8 times (half of them followed by a name-free sentence of the same set), name-free prompts join one to three sentences. Probe set (probe-native.jsonl, never uploaded or trained on): per locale each of its 42 name-free sentences once and its 8 named templates 5 times each, names from the evaluation share.
+- Files: eval.jsonl (SHA-256 `f248a214c7516490e7e482c330de998883944373955900dc5f5b5aefcdfc567b`), validation.jsonl (`b1cbdba6bab12bee667a523bf8d28107b6a3e1d8deeddcf641074b2d365d629d`), train.jsonl (`378794600aa176293c8f39e172721b4476cf0fc94ac354528d8b5fe0ccb301ac`), probe-native.jsonl (`394db2c6a6ea4afcdd7a6be9ad62e6e5d3e15456fe5e9fca5946eb7013f11e52`).
 - Record fields: id, split, region, locale, script, category, template, hard (hard-case tags), text, spans (start, end, label, subtype, public), places (unlabelled cities on their own: start, end), tokens, offsets, tags (BIO over every label; for NER training map labels other than PERSON, ORG, ADDRESS to O).
 
 ## Separation of the splits
 
-- Templates: 43 evaluation, 31 validation and 86 training templates, written separately; skeletons shared by any two splits: 0.
-- Names: every word of a PERSON or ORG value, and every word of an address's street, belongs to one split by a hash of its folded form (one word in four to evaluation, one in eight to validation, the rest to training; the evaluation share is the same as before the validation split was added). Structural words (street types, legal forms, kind words, titles, particles) are shared. Checked: PERSON/ORG name words 1732 (evaluation), 1339 (validation) and 9509 (training), shared between evaluation and the others 0. Validation draws training words where a locale's list has none in its own share: 7 of its words also occur in training (it chooses checkpoints and thresholds, never reports results).
+- Templates: 43 evaluation, 33 validation and 94 training templates, written separately, and native-script templates (112 training, 40 validation, 200 probe); skeletons shared by any two sets: 0.
+- Names: every word of a PERSON or ORG value, and every word of an address's street, belongs to one split by a hash of its folded form (one word in four to evaluation, one in eight to validation, the rest to training; the evaluation share is the same as before the validation split was added). Structural words (street types, legal forms, kind words, titles, particles) are shared. Checked: PERSON/ORG name words 1732 (evaluation), 1378 (validation) and 9833 (training), shared between evaluation and the others 0. Validation draws training words where a locale's list has none in its own share: 8 of its words also occur in training (it chooses checkpoints and thresholds, never reports results).
 - Not separated: cities and postcodes inside addresses, the rule-type values (few published examples per type), and the structural words.
 
 ## Balance
@@ -40,16 +44,16 @@ with one part).
 | United Kingdom | 120 | 200 | 3000 |
 | Canada | 120 | 200 | 3000 |
 | Brazil | 120 | 200 | 3000 |
-| India | 120 | 200 | 3000 |
-| China | 120 | 200 | 3000 |
+| India | 120 | 256 | 3600 |
+| China | 120 | 256 | 3600 |
 | Singapore | 120 | 200 | 3000 |
 | South Africa | 120 | 200 | 3000 |
 | Spain | 120 | 200 | 3000 |
 | Italy | 120 | 200 | 3000 |
 | France | 120 | 200 | 3000 |
 | Germany | 120 | 200 | 3000 |
-| Africa (Nigeria, Kenya, Ghana, Egypt) | 120 | 200 | 3000 |
-| Southeast Asia (Indonesia, Vietnam, Thailand) | 120 | 200 | 3000 |
+| Africa (Nigeria, Kenya, Ghana, Egypt) | 120 | 256 | 3600 |
+| Southeast Asia (Indonesia, Vietnam, Thailand) | 120 | 256 | 3600 |
 
 ### Labels per region (evaluation)
 
@@ -74,83 +78,87 @@ with one part).
 
 | Label | Evaluation | Validation | Training |
 |---|---|---|---|
-| PERSON | 2058 | 2828 | 45920 |
-| ORG | 924 | 1638 | 17640 |
-| ADDRESS | 420 | 350 | 7336 |
-| EMAIL | 364 | 280 | 5376 |
-| PHONE | 196 | 280 | 2422 |
-| CARD | 84 | 98 | 966 |
-| BANK | 84 | 84 | 980 |
-| NATIONAL_ID | 112 | 182 | 1470 |
-| DOB | 126 | 84 | 980 |
-| SECRET | 84 | 98 | 1470 |
-| IP | 42 | 98 | 980 |
+| PERSON | 2058 | 3026 | 47550 |
+| ORG | 924 | 1564 | 16250 |
+| ADDRESS | 420 | 350 | 6664 |
+| EMAIL | 364 | 252 | 4900 |
+| PHONE | 196 | 252 | 2226 |
+| CARD | 84 | 84 | 896 |
+| BANK | 84 | 84 | 896 |
+| NATIONAL_ID | 112 | 168 | 1344 |
+| DOB | 126 | 84 | 896 |
+| SECRET | 84 | 84 | 1344 |
+| IP | 42 | 84 | 896 |
 
 ### Hard cases (prompts)
 
 | Tag | Evaluation | Validation | Training |
 |---|---|---|---|
-| lowercase | 88 | 151 | 2273 |
-| ordinary-words | 84 | 350 | 4368 |
-| person-org | 84 | 84 | 1470 |
-| public | 112 | 196 | 2436 |
-| script | 106 | 146 | 2323 |
-| word-name | 70 | 182 | 2436 |
+| lowercase | 88 | 157 | 2080 |
+| native | 0 | 224 | 2400 |
+| native-no-name | 0 | 96 | 960 |
+| ordinary-words | 84 | 336 | 4032 |
+| person-org | 84 | 84 | 1344 |
+| public | 112 | 168 | 2240 |
+| script | 106 | 282 | 3774 |
+| word-name | 70 | 252 | 3584 |
 
 - lowercase: names written in lower case (chat style).
 - script: names in Han, Devanagari, Arabic or Thai script inside English prompts.
 - word-name: a given name that is an ordinary word (Hope, Mark…), with ordinary-words prompts that use such words with no name at all.
 - person-org: organisations named after people ("… & Sons", "… Foundation"), labelled ORG.
 - public: public figures and well-known organisations, labelled with `public: true` (PromptVeil keeps them by design; score with and without).
+- native: a prompt written entirely in Chinese, Arabic, Hindi or Thai (training, validation and the probe set only); native-no-name: such a prompt with no name at all.
 
 ### Categories
 
 | Category | Evaluation | Validation | Training |
 |---|---|---|---|
-| chat | 98 | 168 | 2436 |
-| code | 154 | 182 | 3430 |
-| cv | 84 | 98 | 1946 |
-| email | 168 | 448 | 8274 |
-| form | 84 | 98 | 1470 |
-| hard | 280 | 532 | 7322 |
-| invoice | 126 | 182 | 2450 |
-| meeting | 70 | 84 | 1960 |
-| multi-turn | 126 | 182 | 2450 |
-| public | 112 | 196 | 2436 |
-| reference | 112 | 182 | 2450 |
-| rota | 126 | 182 | 2450 |
-| support | 140 | 266 | 2926 |
+| chat | 98 | 168 | 2240 |
+| code | 154 | 168 | 3122 |
+| cv | 84 | 84 | 1778 |
+| email | 168 | 420 | 7588 |
+| form | 84 | 84 | 1344 |
+| hard | 280 | 672 | 10290 |
+| invoice | 126 | 182 | 2226 |
+| meeting | 70 | 98 | 1792 |
+| multi-turn | 126 | 168 | 2226 |
+| native | 0 | 224 | 2400 |
+| public | 112 | 168 | 2240 |
+| reference | 112 | 168 | 2240 |
+| rota | 126 | 168 | 2226 |
+| support | 140 | 252 | 2688 |
 
 ### Locales
 
 | Locale | Evaluation | Validation | Training |
 |---|---|---|---|
-| ar_EG | 15 | 27 | 309 |
+| ar_EG | 15 | 80 | 889 |
 | de_DE | 120 | 200 | 3000 |
-| en_CA | 81 | 137 | 2054 |
+| en_CA | 81 | 145 | 2063 |
 | en_GB | 120 | 200 | 3000 |
-| en_IN | 102 | 163 | 2419 |
-| en_KE | 19 | 32 | 447 |
-| en_NG | 25 | 43 | 604 |
+| en_IN | 102 | 145 | 2412 |
+| en_KE | 19 | 36 | 462 |
+| en_NG | 25 | 35 | 579 |
 | en_SG | 120 | 200 | 3000 |
 | en_US | 120 | 200 | 3000 |
-| en_ZA | 66 | 118 | 1758 |
+| en_ZA | 66 | 120 | 1812 |
 | es_ES | 120 | 200 | 3000 |
-| fr_CA | 39 | 63 | 946 |
+| fr_CA | 39 | 55 | 937 |
 | fr_FR | 120 | 200 | 3000 |
-| ha_NG | 20 | 27 | 494 |
-| hi_IN | 18 | 37 | 581 |
-| id_ID | 50 | 82 | 1189 |
-| ig_NG | 16 | 30 | 453 |
+| ha_NG | 20 | 25 | 474 |
+| hi_IN | 18 | 111 | 1188 |
+| id_ID | 50 | 88 | 1178 |
+| ig_NG | 16 | 34 | 464 |
 | it_IT | 120 | 200 | 3000 |
 | pt_BR | 120 | 200 | 3000 |
-| th_TH | 31 | 56 | 752 |
-| tw_GH | 10 | 18 | 272 |
-| vi_VN | 39 | 62 | 1059 |
-| yo_NG | 15 | 23 | 421 |
-| zh_CN | 61 | 93 | 1511 |
-| zh_CN-pinyin | 59 | 107 | 1489 |
-| zu_ZA | 54 | 82 | 1242 |
+| th_TH | 31 | 97 | 1372 |
+| tw_GH | 10 | 16 | 299 |
+| vi_VN | 39 | 71 | 1050 |
+| yo_NG | 15 | 30 | 433 |
+| zh_CN | 61 | 167 | 2161 |
+| zh_CN-pinyin | 59 | 89 | 1439 |
+| zu_ZA | 54 | 80 | 1188 |
 
 ## Sources and licences
 
@@ -184,7 +192,7 @@ letters (house numbers, postcodes), which are O; rule types are O.
 
 ## Known limits
 
-- English prompts only; names, organisations and addresses from other scripts appear inside English text.
+- The evaluation split holds English prompts only; names, organisations and addresses from other scripts appear inside English text. Prompts written in other scripts are measured on the probe set, which is small (82 prompts per locale) and hand-written.
 - Singapore and English-speaking South Africa draw on the extension's own word lists, which its dictionary name finder also reads: scores there may be optimistic.
 - Faker has no Egyptian names: the Arabic names are Faker's ar_SA. Nigerian, Kenyan, Ghanaian and Egyptian addresses are built from fixed city lists; Faker's addresses there are English placeholders.
 - National IDs, phones and IBANs come from a few published examples per region (written in several layouts), so they measure formats more than variety.

@@ -91,6 +91,16 @@ TEMPLATES = (
     T("t-sign-8", "email", "Polish this reply: Dear {O1} team, we accept the revised quote. Yours sincerely,\n{P1}"),
     T("t-sign-9", "email", "Shorten: Morning! The meeting room is booked for ten.\nBest,\n{P1g}"),
     T("t-sign-10", "email", "Is this too formal? Please find the minutes attached.\n\nRegards", hard=("ordinary-words",)),
+    # A verb that asks for a person before the name: the verb is not part
+    # of the name (round 4).
+    T("t-verb-1", "hard", "Remind {P1g} to send the slides before Friday."),
+    T("t-verb-2", "hard", "Tell {P1} that the meeting moved to Thursday."),
+    T("t-verb-3", "hard", "Ask {P1g} whether the quote includes delivery."),
+    T("t-verb-4", "hard", "Ping {P1g} about the late timesheet."),
+    T("t-verb-5", "hard", "Remind {WNg} that the rent is due on the first."),
+    T("t-verb-6", "hard", "Ask {WNg} for the spare keys before the weekend."),
+    T("t-verb-7", "hard", "Tell {WNg} the parcel arrived this morning."),
+    T("t-verb-8", "hard", "Ping {P1} and {P2g} when the build is green."),
     # Organisations named after people
     T("t-po-1", "hard", "Draft a letter to {PO} asking about the scholarship for {P1}."),
     T("t-po-2", "hard", "Is {PO} the same company as {O1}?"),

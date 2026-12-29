@@ -8,7 +8,9 @@
  * 2. CoNLL-2003 English test (local copy, research use only), PER and ORG.
  *
  * A span counts when its score reaches the model's masking threshold
- * (--threshold, the value calibrate-ner.ts chose on the validation sets).
+ * (--threshold, the value calibrate-ner.ts chose on the validation sets;
+ * at that value a model's per-script thresholds apply too, as in the
+ * extension: src/core/detect/ner/scripts.ts).
  * Entity level, exact span and type; "overlap R" counts a value as found
  * when a span of its type overlaps it. Writes ml/evaluation/<model>.json.
  *
@@ -32,7 +34,13 @@ import {
   type Predicted,
   type Type,
 } from './ner-eval.ts';
-import { NER_MODEL_ID } from '../src/shared/ner-model.ts';
+import { limitsFor } from '../src/core/detect/ner/scripts.ts';
+import {
+  NER_MODELS,
+  NER_MODEL_ID,
+  isNerModelId,
+  type NerModelInfo,
+} from '../src/shared/ner-model.ts';
 
 const at = (path: string): string =>
   fileURLToPath(new URL(path, import.meta.url));
@@ -63,6 +71,8 @@ interface Score {
 interface Result {
   model: string;
   threshold: number;
+  /** The model's per-script thresholds, when it has them and they applied. */
+  byScript?: NerModelInfo['byScript'];
   cpu: string;
   seconds: number;
   prompts: number;
@@ -74,12 +84,12 @@ interface Result {
 
 interface Scored {
   readonly example: Example;
-  readonly predicted: readonly Predicted[];
+  /** The spans the extension would mask. */
+  readonly kept: readonly Predicted[];
 }
 
 function count(
   scored: readonly Scored[],
-  threshold: number,
   type: Type | 'ALL',
   filter: (example: Example) => boolean = () => true,
 ): Counts {
@@ -92,12 +102,10 @@ function count(
     stray: 0,
     examples: 0,
   };
-  for (const { example, predicted } of scored) {
+  for (const { example, kept: all } of scored) {
     if (!filter(example)) continue;
     c.examples += 1;
-    const kept = predicted.filter(
-      (p) => p.score >= threshold && (type === 'ALL' || p.type === type),
-    );
+    const kept = all.filter((p) => type === 'ALL' || p.type === type);
     const gold = example.gold.filter((g) => type === 'ALL' || g.type === type);
     c.gold += gold.length;
     for (const g of gold) {
@@ -147,21 +155,30 @@ function score(c: Counts): Score {
 
 const types = (
   scored: readonly Scored[],
-  threshold: number,
   filter?: (e: Example) => boolean,
 ): Record<Type | 'ALL', Score> => ({
-  PERSON: score(count(scored, threshold, 'PERSON', filter)),
-  ORG: score(count(scored, threshold, 'ORG', filter)),
-  ALL: score(count(scored, threshold, 'ALL', filter)),
+  PERSON: score(count(scored, 'PERSON', filter)),
+  ORG: score(count(scored, 'ORG', filter)),
+  ALL: score(count(scored, 'ALL', filter)),
 });
 
 async function evaluate(id: string, threshold: number): Promise<Result> {
+  if (!isNerModelId(id)) throw new Error(`unknown model ${id}`);
+  const info: NerModelInfo = NER_MODELS[id];
   const model = await loadModel(id);
   const started = performance.now();
   const run = async (examples: readonly Example[]): Promise<Scored[]> => {
     const out: Scored[] = [];
-    for (const example of examples)
-      out.push({ example, predicted: await predict(model, example.text) });
+    for (const example of examples) {
+      const predicted = await predict(model, example.text);
+      const kept = predicted.filter(
+        (p) =>
+          p.score >=
+          limitsFor(info, example.text.slice(p.start, p.end), threshold)
+            .threshold,
+      );
+      out.push({ example, kept });
+    }
     return out;
   };
   const prompts = await run(datasetExamples('eval'));
@@ -175,18 +192,21 @@ async function evaluate(id: string, threshold: number): Promise<Result> {
   return {
     model: id,
     threshold,
+    ...(threshold === info.threshold && info.byScript !== undefined
+      ? { byScript: info.byScript }
+      : {}),
     cpu: cpus()[0]?.model ?? 'unknown',
     seconds: Math.round((performance.now() - started) / 1000),
     prompts: prompts.length,
-    overall: types(prompts, threshold),
+    overall: types(prompts),
     byRegion: Object.fromEntries(
-      regions.map((r) => [r, types(prompts, threshold, (e) => e.region === r)]),
+      regions.map((r) => [r, types(prompts, (e) => e.region === r)]),
     ),
     byHard: Object.fromEntries(
       ['none', ...hard].map((h): [string, Score] => [
         h,
         score(
-          count(prompts, threshold, 'ALL', (e) =>
+          count(prompts, 'ALL', (e) =>
             h === 'none'
               ? (e.hard ?? []).length === 0
               : (e.hard ?? []).includes(h),
@@ -194,7 +214,7 @@ async function evaluate(id: string, threshold: number): Promise<Result> {
         ),
       ]),
     ),
-    conll: types(conll, threshold),
+    conll: types(conll),
   };
 }
 
@@ -202,7 +222,13 @@ function compare(ids: readonly string[]): string {
   const results = ids.map(
     (id) => JSON.parse(readFileSync(`${OUT}${id}.json`, 'utf8')) as Result,
   );
-  const head = `| | ${results.map((r) => `\`${r.model}\` (${r.threshold.toFixed(2)})`).join(' | ')} |`;
+  const scripts = (r: Result): string =>
+    r.byScript === undefined
+      ? ''
+      : `; ${Object.entries(r.byScript)
+          .map(([script, l]) => `${script} ${l.threshold.toFixed(2)}`)
+          .join(', ')}`;
+  const head = `| | ${results.map((r) => `\`${r.model}\` (${r.threshold.toFixed(2)}${scripts(r)})`).join(' | ')} |`;
   const rule = `| --- | ${results.map(() => '---:').join(' | ')} |`;
   const row = (label: string, pick: (r: Result) => Score | undefined): string =>
     `| ${label} | ${results.map((r) => pick(r)?.f1.toFixed(1) ?? '–').join(' | ')} |`;

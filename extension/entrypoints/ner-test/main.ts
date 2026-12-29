@@ -72,7 +72,11 @@ function renderSpans(text: string, detected: NerDetected): HTMLElement {
       el('td', 'pr-3', span.kind),
       el('td', 'pr-3', entityTypeOf(span.kind) ?? 'hint only'),
       el('td', 'pr-3', span.score.toFixed(3)),
-      el('td', 'pr-3', nerStatus(span.score) ?? 'dropped'),
+      el(
+        'td',
+        'pr-3',
+        nerStatus(span.score, text.slice(span.start, span.end)) ?? 'dropped',
+      ),
       el('td', 'pr-3', `${span.start.toString()}–${span.end.toString()}`),
       el('td', '', text.slice(span.start, span.end)),
     );

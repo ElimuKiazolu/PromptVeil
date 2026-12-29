@@ -1,44 +1,44 @@
 {
-  "measured": "2026-12-26",
-  "threshold": 0.4,
+  "measured": "2026-12-29",
+  "threshold": 0.6,
   "fictional": {
     "before": {
       "persons": 320,
-      "exact": 278,
-      "overlap": 11,
+      "exact": 291,
+      "overlap": 6,
+      "orgs": 20,
+      "orgKept": 17,
+      "orgAsPerson": 3,
+      "strayPerson": 3
+    },
+    "after": {
+      "persons": 320,
+      "exact": 311,
+      "overlap": 4,
       "orgs": 20,
       "orgKept": 14,
       "orgAsPerson": 6,
       "strayPerson": 6
-    },
-    "after": {
-      "persons": 320,
-      "exact": 304,
-      "overlap": 9,
-      "orgs": 20,
-      "orgKept": 13,
-      "orgAsPerson": 7,
-      "strayPerson": 7
     }
   },
   "CoNLL-2003 test": {
     "before": {
       "persons": 1617,
       "exact": 1473,
-      "overlap": 60,
+      "overlap": 61,
       "orgs": 1661,
-      "orgKept": 1471,
-      "orgAsPerson": 36,
-      "strayPerson": 92
+      "orgKept": 1517,
+      "orgAsPerson": 26,
+      "strayPerson": 75
     },
     "after": {
       "persons": 1617,
       "exact": 1476,
-      "overlap": 62,
+      "overlap": 64,
       "orgs": 1661,
-      "orgKept": 1447,
-      "orgAsPerson": 60,
-      "strayPerson": 122
+      "orgKept": 1487,
+      "orgAsPerson": 57,
+      "strayPerson": 113
     }
   }
 }

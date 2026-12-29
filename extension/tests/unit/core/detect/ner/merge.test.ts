@@ -209,4 +209,43 @@ describe('mergeNer', () => {
       'ORG:confirmed:kept:Google',
     ]);
   });
+
+  it("applies the model's per-script limits at its threshold", () => {
+    const model = {
+      threshold: 0.6,
+      possibleFrom: 0.2,
+      byScript: { Devanagari: { threshold: 0.95, possibleFrom: 0.95 } },
+    };
+    const text = 'Dana Whitfield ने दुकान खोली और किताब पढ़ी।';
+    const spans = [
+      span(text, 'Dana Whitfield', 'person', 0.7),
+      span(text, 'दुकान', 'person', 0.9),
+      span(text, 'किताब', 'person', 0.97),
+    ];
+    expect(
+      summary(
+        mergeNer(text, [], spans, {
+          threshold: 0.6,
+          entityTypes: ALL,
+          publicNames: null,
+          model,
+        }),
+      ),
+    ).toEqual(['PERSON:confirmed:Dana Whitfield', 'PERSON:confirmed:किताब']);
+    // A threshold the user chose applies to every script.
+    expect(
+      summary(
+        mergeNer(text, [], spans, {
+          threshold: 0.65,
+          entityTypes: ALL,
+          publicNames: null,
+          model,
+        }),
+      ),
+    ).toEqual([
+      'PERSON:confirmed:Dana Whitfield',
+      'PERSON:confirmed:दुकान',
+      'PERSON:confirmed:किताब',
+    ]);
+  });
 });

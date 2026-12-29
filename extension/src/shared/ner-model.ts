@@ -17,22 +17,49 @@ export interface NerModelInfo {
   readonly threshold: number;
   /** From this up to the threshold, spans are "possible" (Review). */
   readonly possibleFrom: number;
+  /**
+   * Thresholds of their own for spans written mostly in one of these
+   * scripts, calibrated on the validation split; other spans use the two
+   * above (src/core/detect/ner/scripts.ts).
+   */
+  readonly byScript?: Readonly<
+    Partial<
+      Record<
+        NerScript,
+        { readonly threshold: number; readonly possibleFrom: number }
+      >
+    >
+  >;
 }
+
+/** Scripts a model can carry thresholds of its own for. */
+export type NerScript = 'Han' | 'Arabic' | 'Devanagari' | 'Thai' | 'Latin';
 
 export const NER_MODELS = {
   // D-015 interim: dslim/distilbert-NER converted (ml/convert). P7.3 chose
   // 0.40 on CoNLL-2003 test and a run-time prompt set; on the validation
   // sets (P12) it chooses 0.40 too.
   'promptveil-ner-interim-1': { threshold: 0.4, possibleFrom: 0.3 },
-  // P12: distilbert-NER fine-tuned on the multi-region training split and
+  // P12: distilbert-NER fine-tuned on the multi-region training split (with
+  // whole prompts in Chinese, Arabic, Hindi and Thai since ner-p12-3) and
   // CoNLL-2003 train (ml/train). Calibrated on the validation sets
-  // (ml/calibration/results-p12-2-validation.md): 0.60, possible from 0.20.
-  'promptveil-ner-p12-2': { threshold: 0.6, possibleFrom: 0.2 },
+  // (ml/calibration/results-p12-3-validation.md): 0.60, possible from 0.20;
+  // spans in Han, Arabic or Devanagari script have their own limits, which
+  // keep ordinary words in prompts written in those scripts unmasked.
+  'promptveil-ner-p12-3': {
+    threshold: 0.6,
+    possibleFrom: 0.2,
+    byScript: {
+      Han: { threshold: 0.9, possibleFrom: 0.9 },
+      Arabic: { threshold: 0.93, possibleFrom: 0.93 },
+      Devanagari: { threshold: 0.99, possibleFrom: 0.99 },
+    },
+  },
 } as const satisfies Readonly<Record<string, NerModelInfo>>;
 
 export type NerModelId = keyof typeof NER_MODELS;
 
-export const DEFAULT_NER_MODEL: NerModelId = 'promptveil-ner-p12-2';
+export const DEFAULT_NER_MODEL: NerModelId = 'promptveil-ner-p12-3';
 
 /** The model a build falls back to when the default must not ship. */
 export const FALLBACK_NER_MODEL: NerModelId = 'promptveil-ner-interim-1';

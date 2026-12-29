@@ -1,4 +1,4 @@
-PromptVeil NER model (ner-p12-2)
+PromptVeil NER model (ner-p12-3)
 
 This model is a fine-tuned version of "distilbert-NER" by David S. Lim
 (https://huggingface.co/dslim/distilbert-NER, revision
