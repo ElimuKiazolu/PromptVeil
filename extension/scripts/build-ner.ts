@@ -11,8 +11,12 @@
  *   loaded from there (wasmPaths). Transformers.js imports the WebGPU build;
  *   it is aliased to the WASM-only build (WebGPU is not used).
  */
+import { selectNerModel } from '../src/shared/ner-model.ts';
 import { fileURLToPath } from 'node:url';
 import { build, defaultClientConditions } from 'vite';
+
+/** The model this build ships (src/shared/ner-model.ts). */
+const BUILD_NER_MODEL = selectNerModel(process.env.PROMPTVEIL_NER_MODEL);
 
 const WORKER_ENTRY = fileURLToPath(
   new URL('../src/offscreen/ner-worker.ts', import.meta.url),
@@ -62,7 +66,10 @@ async function bundle(
     configFile: false,
     logLevel: 'warn',
     mode,
-    define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+    define: {
+      'process.env.NODE_ENV': JSON.stringify('production'),
+      __PROMPTVEIL_NER_MODEL__: JSON.stringify(BUILD_NER_MODEL),
+    },
     resolve: {
       alias: [
         {

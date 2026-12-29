@@ -5,10 +5,12 @@
  *
  * The files come from the model's GitHub release (one asset per file), or,
  * with `--from <dir>`, from a local folder holding the same assets (e.g. the
- * output of ml/convert/convert.py, before the release exists). Either way the
- * pinned checksums decide.
+ * output of ml/convert/convert.py or ml/train/export.py, before the release
+ * exists). Either way the pinned checksums decide. Every listed model is
+ * installed (the shipped one and the fallback, src/shared/ner-model.ts), or
+ * only the one named with `--model <id>` (needed with `--from`).
  *
- * Usage: npm run models:fetch [-- --from <dir>]
+ * Usage: npm run models:fetch [-- --model <id>] [-- --from <dir>]
  */
 import { createHash } from 'node:crypto';
 import {
@@ -101,8 +103,24 @@ async function install(
   );
 }
 
+function modelArgument(): string | null {
+  const index = process.argv.indexOf('--model');
+  if (index === -1) return null;
+  const id = process.argv[index + 1];
+  if (id === undefined) throw new Error('--model needs a model id');
+  if (!manifest.models.some((model) => model.id === id))
+    throw new Error(`no model "${id}" in models.json`);
+  return id;
+}
+
 const localDir = fromArgument();
-for (const model of manifest.models) {
+const only = modelArgument();
+const models = manifest.models.filter(
+  (model) => only === null || model.id === only,
+);
+if (localDir !== null && models.length > 1)
+  throw new Error('--from installs one model: name it with --model <id>');
+for (const model of models) {
   for (const file of model.files) {
     await install(
       model.id,

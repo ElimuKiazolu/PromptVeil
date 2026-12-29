@@ -1,0 +1,211 @@
+{
+  "source": "Tatoeba (https://tatoeba.org), per-language sentence exports",
+  "licence": "CC BY 2.0 FR (https://creativecommons.org/licenses/by/2.0/fr/)",
+  "attribution": "Sentences from Tatoeba (https://tatoeba.org), CC BY 2.0 FR",
+  "use": "Vocabulary selection for the pruned model only; never trained on, committed or shipped",
+  "files": [
+    {
+      "code": "eng",
+      "language": "English",
+      "sha256": "97eeb4cdb9ea60c4c90501fbf50b39896e2effa99bf44690da876e5b74f83ebf",
+      "size": 24998191,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "deu",
+      "language": "German",
+      "sha256": "dc56c411041fed2d56e3e98e203818da32906f76e1bb102c7236acc1bcd2c294",
+      "size": 12200038,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "fra",
+      "language": "French",
+      "sha256": "a64892a64e4703da081418f143bd8a856c7870907c082e8977fe1255fa9e9d5c",
+      "size": 9864530,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "spa",
+      "language": "Spanish",
+      "sha256": "ece2a7440a72143f0e123552fe7d6f7a75900ab7f282b9461b0fcec6a7a8b08b",
+      "size": 6403186,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "ita",
+      "language": "Italian",
+      "sha256": "998c04d236a12fd0450519c33ca708c3d314399ba74e157f87772a693cee8652",
+      "size": 9677455,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "por",
+      "language": "Portuguese",
+      "sha256": "6851a82bbec3c3508690e7ffc4bb5f7cdc715099c421b6a2658f1f5124d0db83",
+      "size": 6419757,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "nld",
+      "language": "Dutch",
+      "sha256": "60fd0c83ec88927b9c0e6df9569f690365015196c36c23a6713a70376611c72e",
+      "size": 2511668,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "pol",
+      "language": "Polish",
+      "sha256": "04baed6168f25719b1e8658bc4c474c792dcb2c44fb1813aa0647300b1f68675",
+      "size": 1738483,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "swe",
+      "language": "Swedish",
+      "sha256": "ffbe4aa195e457d187a76651318dc11bbd098096fadaf11ebf52ea1d145a2e87",
+      "size": 630647,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "tur",
+      "language": "Turkish",
+      "sha256": "870879d9202470941f93162e9f6c05a5f41ccdcc995aa6141c04fcf4f908a839",
+      "size": 8598559,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "rus",
+      "language": "Russian",
+      "sha256": "9cc6f191921d070eabb2b8d3f72d34bee9f20d7a63652c60d37597c83dad376b",
+      "size": 15777650,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "ukr",
+      "language": "Ukrainian",
+      "sha256": "05d20a1bcc758bf3dd267cf73469ca961113555406a4d92daf19831e0666cd03",
+      "size": 1997899,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "ara",
+      "language": "Arabic",
+      "sha256": "cf6c494f11ddac8fa6d2156cf5c8af8e6e211a1be445f55d66c5dff1b5660fb2",
+      "size": 774322,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "cmn",
+      "language": "Mandarin Chinese",
+      "sha256": "dc296c9808dabaf2c5c6ed17d74a9fdf7331fb1a4b171fe555acbe720884a010",
+      "size": 1263491,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "jpn",
+      "language": "Japanese",
+      "sha256": "3c1648eb224f895aeba0b2028d37281c201ad7390f7ad5bf66abd89a51ed8e0f",
+      "size": 3420010,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "kor",
+      "language": "Korean",
+      "sha256": "7d9ac016ac2f8e557de33c2781c7fca431b3a8b141533072dd659e74ae834246",
+      "size": 194786,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "hin",
+      "language": "Hindi",
+      "sha256": "1bc68cacee2961d3e39d31ae9b0d660c88333c3086f5271328081a2c5e5393c7",
+      "size": 179412,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "tam",
+      "language": "Tamil",
+      "sha256": "7e806956dac93743e195790b5bceb864bb5390c5fdfbefb8e0257a06d9141e92",
+      "size": 8122,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "ind",
+      "language": "Indonesian",
+      "sha256": "51b3d76bfacd276b7a17a9299e5882b7ec6c5f9f6d549e01fae69c53b92f0dff",
+      "size": 332662,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "zsm",
+      "language": "Standard Malay",
+      "sha256": "70d3632289dba332e94b2557c4dbaf8961ff75168f5cafc98c18a04755e38f08",
+      "size": 111610,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "vie",
+      "language": "Vietnamese",
+      "sha256": "a0125e3b17c0c6c308f0d47504ab25b994e8575c7fd5544a58758153c5687be2",
+      "size": 423442,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "tha",
+      "language": "Thai",
+      "sha256": "364ae97ffacd1cca0ce199dc52bbe7f578fbd6aabe5ea5972c5035f07946999f",
+      "size": 72294,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "afr",
+      "language": "Afrikaans",
+      "sha256": "1070a807fdf9946c2d343ba38ddc6d0752c22f820dd42a12ccd06a87bd0a9a68",
+      "size": 58372,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "zul",
+      "language": "Zulu",
+      "sha256": "d4d4d2d3033a429d10fd58d60d6c2a9d8deb28bba26023e167a0e173ea73b84d",
+      "size": 1814,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "xho",
+      "language": "Xhosa",
+      "sha256": "aa54af55a3bf321ade4d6478e7799062429fb0be0d75a9a946a13994caf96e11",
+      "size": 3832,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "swh",
+      "language": "Swahili",
+      "sha256": "8477c25b2bb9fcbc3a12798e00b0131a5b4e1e746da70862194144a72dfed16a",
+      "size": 82674,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "yor",
+      "language": "Yoruba",
+      "sha256": "8b38a9f067fbda97a4ce4528fa359eb7a2e340b19cb43c709a2eda2aa5cb1bc1",
+      "size": 1620,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "ibo",
+      "language": "Igbo",
+      "sha256": "f0fad885b06de7eced36857b25f2e49ff0ca18bd644ca46ad6f07fa6dcba905f",
+      "size": 838,
+      "retrieved": "2026-12-28"
+    },
+    {
+      "code": "hau",
+      "language": "Hausa",
+      "sha256": "4e5108aca505eb2579bc5d545d221afce17c855d0cc15f10b5b46e56b7adc86a",
+      "size": 336732,
+      "retrieved": "2026-12-28"
+    }
+  ]
+}

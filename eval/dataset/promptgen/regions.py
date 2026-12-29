@@ -183,6 +183,7 @@ def _wordlist(name: str) -> dict:
 _register_structural()
 
 MAX_TRIES = 5000
+VALIDATION_OWN_TRIES = 400
 
 
 class NoValueError(RuntimeError):
@@ -217,12 +218,22 @@ class Sources:
         """A value whose name words are all in this split; `named`: it must
         have one (a street made only of structural words is not a street
         name of either split)."""
-        for _ in range(MAX_TRIES):
+        # Validation prefers its own words; where a locale's list has none
+        # it may take training words (never evaluation ones).
+        own_tries = VALIDATION_OWN_TRIES if self.split == "validation" else MAX_TRIES
+        for _ in range(own_tries):
             value = make()
             if named and not splits.name_words(value):
                 continue
             if splits.fits(value, self.split):
                 return value
+        if self.split == "validation":
+            for _ in range(MAX_TRIES):
+                value = make()
+                if named and not splits.name_words(value):
+                    continue
+                if splits.fits_any(value, ("validation", "train")):
+                    return value
         raise NoValueError(f"{self.spec.key}: no value for {self.split}")
 
     def _given(self, female: bool) -> str:

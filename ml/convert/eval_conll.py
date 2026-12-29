@@ -14,8 +14,10 @@ and per type.
 
     .venv/Scripts/python eval_conll.py --data <folder> [--split test]
 
-Reads out/fp32/model.onnx and out/stage/model_quantized.onnx from a
-convert.py run; writes out/eval/conll2003-<split>.json and the word labels
+Reads <root>/fp32/model.onnx and <root>/stage/model_quantized.onnx (root:
+out/ from a convert.py run by default, or an export of ml/train/export.py
+with --root), with the tokenizer and labels in <root>/source/; writes
+<root>/eval/conll2003-<split>.json and the word labels
 (out/eval/conll2003-<split>-predictions.json, for cross-checks with seqeval).
 
 Release gate (owner decision): on the test split, the int8 model's overall
@@ -35,11 +37,6 @@ from transformers import AutoTokenizer
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "out"
-SOURCE = OUT / "source"
-MODELS = {
-    "fp32": OUT / "fp32" / "model.onnx",
-    "int8": OUT / "stage" / "model_quantized.onnx",
-}
 TYPES = ["PER", "ORG", "LOC", "MISC"]
 SPLIT_FILES = {"test": "test.txt", "valid": "valid.txt"}
 # Largest accepted drop of overall entity F1 (in points) from fp32 to int8.
@@ -146,10 +143,14 @@ def predict(
         if len(ids) > tokenizer.model_max_length:
             raise SystemExit("sentence longer than the model's input")
         input_ids = np.array([ids], dtype=np.int64)
-        (logits,) = session.run(
-            ["logits"],
-            {"input_ids": input_ids, "attention_mask": np.ones_like(input_ids)},
-        )
+        # BERT-shaped models (e.g. MiniLM) also take token_type_ids.
+        feed = {
+            "input_ids": input_ids,
+            "attention_mask": np.ones_like(input_ids),
+            "token_type_ids": np.zeros_like(input_ids),
+        }
+        names = {item.name for item in session.get_inputs()}
+        (logits,) = session.run(["logits"], {k: v for k, v in feed.items() if k in names})
         best = logits[0].argmax(-1)
         tags = ["O"] * len(words)
         seen: set[int] = set()
@@ -166,18 +167,21 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", required=True, type=Path)
     parser.add_argument("--split", choices=sorted(SPLIT_FILES), default="test")
+    parser.add_argument("--root", type=Path, default=OUT)
     args = parser.parse_args()
+    source = args.root / "source"
+    models = {"fp32": args.root / "fp32" / "model.onnx", "int8": args.root / "stage" / "model_quantized.onnx"}
     sentences = read_conll(args.data / SPLIT_FILES[args.split])
     gold = [tags for _, tags in sentences]
-    tokenizer = AutoTokenizer.from_pretrained(SOURCE)
-    labels = json.loads((SOURCE / "config.json").read_text("utf-8"))["id2label"]
+    tokenizer = AutoTokenizer.from_pretrained(source)
+    labels = json.loads((source / "config.json").read_text("utf-8"))["id2label"]
     report: dict[str, object] = {
         "split": args.split,
         "sentences": len(sentences),
         "tokens": sum(len(words) for words, _ in sentences),
     }
     predicted: dict[str, list[list[str]]] = {}
-    for name, path in MODELS.items():
+    for name, path in models.items():
         session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
         predicted[name] = predict(session, tokenizer, labels, sentences)
         report[name] = score(gold, predicted[name])
@@ -189,7 +193,7 @@ def main() -> None:
     report["word_label_agreement_fp32_int8"] = round(same / report["tokens"] * 100, 3)
     drop = round(report["fp32"]["overall"]["f1"] - report["int8"]["overall"]["f1"], 2)
     report["f1_drop"] = drop
-    target = OUT / "eval"
+    target = args.root / "eval"
     target.mkdir(parents=True, exist_ok=True)
     (target / f"conll2003-{args.split}.json").write_text(json.dumps(report, indent=2) + "\n", "utf-8")
     (target / f"conll2003-{args.split}-predictions.json").write_text(

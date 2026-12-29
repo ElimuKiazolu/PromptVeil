@@ -96,12 +96,13 @@ def export() -> Path:
     return FP32 / "model.onnx"
 
 
-def quantise(fp32: Path) -> Path:
+def quantise(fp32: Path, stage: Path = STAGE) -> Path:
     """Two passes, as the earlier model was built: MatMul weights as int8 per
-    output channel, then the embedding tables (Gather) as uint8."""
-    STAGE.mkdir(parents=True, exist_ok=True)
-    matmul = STAGE / "model_matmul_int8.onnx"
-    final = STAGE / "model_quantized.onnx"
+    output channel, then the embedding tables (Gather) as uint8. Shared with
+    ml/train/export.py, so every released model is quantised the same way."""
+    stage.mkdir(parents=True, exist_ok=True)
+    matmul = stage / "model_matmul_int8.onnx"
+    final = stage / "model_quantized.onnx"
     quantize_dynamic(
         fp32,
         matmul,

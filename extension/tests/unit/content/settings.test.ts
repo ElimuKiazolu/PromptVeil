@@ -1,3 +1,4 @@
+import { NER_MODEL, NER_MODELS } from '@/src/shared/ner-model.ts';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PIPELINE_SETTINGS,
@@ -50,16 +51,34 @@ describe('parsePipelineSettings', () => {
   });
 
   it('reads the NER threshold (0–1) and the public-name switch', () => {
-    expect(DEFAULT_PIPELINE_SETTINGS.nerThreshold).toBe(0.4);
+    const model = NER_MODEL.threshold;
+    expect(DEFAULT_PIPELINE_SETTINGS.nerThreshold).toBe(model);
     expect(DEFAULT_PIPELINE_SETTINGS.keepPublicNames).toBe(true);
-    expect(parsePipelineSettings({ nerThreshold: 0.8 }).nerThreshold).toBe(0.8);
-    expect(parsePipelineSettings({ nerThreshold: 1.5 }).nerThreshold).toBe(0.4);
+    expect(parsePipelineSettings({ nerThreshold: 0.83 }).nerThreshold).toBe(
+      0.83,
+    );
+    expect(parsePipelineSettings({ nerThreshold: 1.5 }).nerThreshold).toBe(
+      model,
+    );
     expect(parsePipelineSettings({ nerThreshold: '0.7' }).nerThreshold).toBe(
-      0.4,
+      model,
     );
     expect(
       parsePipelineSettings({ keepPublicNames: false }).keepPublicNames,
     ).toBe(false);
+  });
+
+  it('gives a stored model default the shipped model threshold', () => {
+    // A backup import stores every field: a value that is some model's
+    // calibrated default (or the pre-P7.3 0.6) was never the user's choice.
+    for (const stored of [
+      0.6,
+      ...Object.values(NER_MODELS).map((m) => m.threshold),
+    ]) {
+      expect(parsePipelineSettings({ nerThreshold: stored }).nerThreshold).toBe(
+        NER_MODEL.threshold,
+      );
+    }
     expect(parsePipelineSettings({ keepPublicNames: 0 }).keepPublicNames).toBe(
       true,
     );

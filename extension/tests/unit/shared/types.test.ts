@@ -10,6 +10,7 @@ import {
   type Detection,
   type NationalIdSubtype,
 } from '@/src/shared/entities.ts';
+import { NER_MODEL } from '@/src/shared/ner-model.ts';
 import { DEFAULT_SETTINGS, type Settings } from '@/src/shared/settings.ts';
 
 describe('country codes', () => {
@@ -87,7 +88,8 @@ describe('DEFAULT_SETTINGS', () => {
       pausedUntil: null,
       mode: 'auto',
       homeRegions: [],
-      nerThreshold: 0.4,
+      // The shipped model's calibrated threshold (0.60 for ner-p12-2).
+      nerThreshold: NER_MODEL.threshold,
       keepCity: true,
       retentionDays: 30,
       restoreTooltips: true,

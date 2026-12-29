@@ -1,0 +1,36 @@
+# Exact versions for push.py (the Kaggle API client), Python 3.14, Windows x64.
+# Install: .venv/Scripts/python -m pip install -r requirements.txt
+# Model work (prune_vocab.py, export.py, evaluate.py) uses ml/convert/.venv.
+attrs==26.1.0
+bleach==6.4.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+colorama==0.4.6
+fastjsonschema==2.22.3
+idna==3.22
+jsonschema==4.26.0
+jsonschema-specifications==2025.9.1
+jupyter_core==5.9.1
+jupytext==1.19.8
+kaggle==2.2.6
+kagglesdk==0.1.40
+markdown-it-py==4.4.0
+mdit-py-plugins==0.8.0
+mdurl==0.1.2
+nbformat==5.11.1
+packaging==26.4
+platformdirs==4.16.0
+protobuf==7.37.1
+python-dateutil==4.0.0
+python-dotenv==1.2.5
+python-slugify==10.0.1
+PyYAML==6.0.5
+referencing==0.37.0
+requests==2.34.2
+rpds-py==2026.12.2
+text-unidecode==1.3
+tqdm==4.70.2
+traitlets==5.16.1
+tzdata==2026.6
+urllib3==2.8.1
+webencodings==0.6.1

@@ -16,10 +16,11 @@ from promptgen.render import tokenize
 from promptgen.templates import skeleton
 from promptgen.templates_eval import TEMPLATES as EVAL
 from promptgen.templates_train import TEMPLATES as TRAIN
+from promptgen.templates_validation import TEMPLATES as VALIDATION
 
 
 def build(out: Path, seed: int = 7) -> dict[str, str]:
-    generate.main(["--seed", str(seed), "--eval-per-region", "12", "--train-per-region", "12", "--out", str(out), "--no-card"])
+    generate.main(["--seed", str(seed), "--eval-per-region", "12", "--validation-per-region", "12", "--train-per-region", "12", "--out", str(out), "--no-card"])
     return json.loads((out / "manifest.json").read_text(encoding="utf-8"))["files"]
 
 
@@ -47,8 +48,20 @@ class Splits(unittest.TestCase):
         self.assertFalse(splits.fits(f"{name} Logistics Ltd", "train"))
 
     def test_templates_are_disjoint(self) -> None:
-        self.assertFalse({skeleton(t.text) for t in EVAL} & {skeleton(t.text) for t in TRAIN})
-        self.assertEqual(len({t.id for t in EVAL + TRAIN}), len(EVAL) + len(TRAIN))
+        sets = [{skeleton(t.text) for t in group} for group in (EVAL, VALIDATION, TRAIN)]
+        self.assertFalse(sets[0] & sets[1] or sets[0] & sets[2] or sets[1] & sets[2])
+        self.assertEqual(len({t.id for t in EVAL + VALIDATION + TRAIN}), len(EVAL) + len(VALIDATION) + len(TRAIN))
+
+    def test_the_evaluation_share_is_one_word_in_four(self) -> None:
+        # The validation share came out of training's: evaluation kept its words.
+        words = [f"w{i}x" for i in range(4000)]
+        shares = {split: sum(splits.bucket(w) == split for w in words) / len(words) for split in splits.SPLITS}
+        self.assertAlmostEqual(shares["eval"], 0.25, delta=0.03)
+        self.assertAlmostEqual(shares["validation"], 0.125, delta=0.03)
+
+    def test_validation_never_takes_evaluation_words(self) -> None:
+        name = next(w for w in ("Hale", "Park", "Ross", "Lee", "Kim", "Shaw", "Moss") if splits.bucket(w) == "eval")
+        self.assertFalse(splits.fits_any(name, ("validation", "train")))
 
 
 class Dataset(unittest.TestCase):
@@ -70,6 +83,11 @@ class Dataset(unittest.TestCase):
                     for span in row["spans"]:
                         first = next(k for k, (s, _) in enumerate(row["offsets"]) if s == span["start"])
                         self.assertEqual(row["tags"][first], "B-" + span["label"])
+                    for place in row["places"]:
+                        # An unlabelled city: on token boundaries, inside no span, tagged O.
+                        inside = [k for k, (s, e) in enumerate(row["offsets"]) if s >= place["start"] and e <= place["end"]]
+                        self.assertTrue(inside)
+                        self.assertTrue(all(row["tags"][k] == "O" for k in inside))
 
     def test_the_check_refuses_shared_names(self) -> None:
         row = {

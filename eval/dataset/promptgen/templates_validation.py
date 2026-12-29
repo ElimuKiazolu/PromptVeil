@@ -1,0 +1,37 @@
+"""Validation templates: for choosing training checkpoints and calibrating the
+model's thresholds. Never used for training or for evaluation."""
+from .templates import Template as T
+
+TEMPLATES = (
+    T("v-email-1", "email", "Write an email inviting {P1} and {P2g} to the launch at {A1} next Friday."),
+    T("v-email-2", "email", "Reply to {E1} and tell {P1g} the contract from {O1} is attached."),
+    T("v-email-3", "email", "Draft a short apology to {P1} for missing the call with {O1}."),
+    T("v-ref-1", "reference", "Please write a character reference for {P1}, who volunteered with me at {O1}."),
+    T("v-ref-2", "reference", "Write a landlord reference: {P1} lived at {A1} and always paid on time."),
+    T("v-rota-1", "rota", "Plan the weekend on-call rota for {P1}, {P2} and {P3g}."),
+    T("v-rota-2", "rota", "Swap {P1g}'s Tuesday shift with {P2g} and tell {P3}."),
+    T("v-inv-1", "invoice", "Prepare an invoice from {O1} to {P1}, {A1}, for the March consultancy."),
+    T("v-inv-2", "invoice", "Remind {O1} that the refund should go to {IBAN} by the end of the month."),
+    T("v-sup-1", "support", "Write a complaint to {O1}: {P1} ({PH1}) was charged twice on card {CARD}."),
+    T("v-sup-2", "support", "Help {P1} from {CITY} ask {O1} where the replacement laptop is.", female=("P1",)),
+    T("v-sup-3", "support", "The clinic needs my {NIDL} ({NID}) and date of birth {DOB}; write the message."),
+    T("v-code-1", "code", 'What does this do?\nconst contact = { name: "{P1}", org: "{O1}", mail: "{E1}" };'),
+    T("v-code-2", "code", "Clean up this config:\nADMIN_EMAIL={E1}\nDB_HOST={IP}\nAPI_TOKEN={SECRET}"),
+    T("v-turn-1", "multi-turn", "User: Book a table for four.\nAssistant: Under which name?\nUser: {P1}, and add {P2g} to the note."),
+    T("v-turn-2", "multi-turn", "User: Send the parcel.\nAssistant: Where to?\nUser: {P1}, {A1}, phone {PH1}."),
+    T("v-cv-1", "cv", "Improve this CV line: {P1}, analyst at {O1}, previously at {O2}, lives in {CITY}."),
+    T("v-meet-1", "meeting", "Write up the call: {P1} from {O1} agreed, {P2g} will send the slides."),
+    T("v-low-1", "chat", "can u remind {P1g} to bring the charger tonight", lower=True),
+    T("v-low-2", "chat", "what should i write to {P1} at {O1} about the delay", lower=True),
+    T("v-word-1", "hard", "Ask {WNg} to sign the form from {O1} before lunch."),
+    T("v-word-2", "hard", "Order a bunch of lilies and a jar of honey for the hall.", hard=("ordinary-words",)),
+    T("v-word-3", "hard", "Write a thank-you note to {WN} for the flowers."),
+    T("v-word-4", "hard", "Mark the boxes as fragile before the van arrives.", hard=("ordinary-words",)),
+    T("v-word-5", "hard", "Bill the client for the second visit, please.", hard=("ordinary-words",)),
+    T("v-sign-1", "email", "Tidy up this email: Hi {P1g}, the keys are at reception. Kind regards, {P2g}"),
+    T("v-sign-2", "email", "Check this message: Hello everyone, the office is closed on Monday. Best regards", hard=("ordinary-words",)),
+    T("v-po-1", "hard", "Compare the grants offered by {PO} and {O1}."),
+    T("v-pub-1", "public", "Summarise what {PUB} said about {PUBORG} last year."),
+    T("v-pub-2", "public", "Tell {P1} that {PUBORG} is hiring in {CITY}."),
+    T("v-form-1", "form", "Fill in the visitor form:\nName: {P1}\nCompany: {O1}\n{NIDL}: {NID}\nPhone: {PH1}"),
+)

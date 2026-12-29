@@ -1,8 +1,9 @@
 /**
- * Shared by the NER evaluation scripts (calibrate-ner.ts, measure-names.ts):
- * the shipped model through onnxruntime-node, prediction sentence by
- * sentence as the extension does, the CoNLL-2003 reader and a seeded
- * generator.
+ * Shared by the NER evaluation scripts (calibrate-ner.ts, eval-ner.ts,
+ * measure-names.ts): a model under public/models/ (the shipped one by
+ * default) through onnxruntime-node, prediction sentence by sentence as the
+ * extension does, the CoNLL-2003 reader, the generated dataset's reader
+ * (eval/dataset) and a seeded generator.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +33,9 @@ export interface Example {
   readonly gold: readonly Gold[];
   readonly locale: string;
   readonly lowercase: boolean;
+  /** Generated dataset only: region key and hard-case tags. */
+  readonly region?: string;
+  readonly hard?: readonly string[];
 }
 
 export interface Predicted {
@@ -43,15 +47,15 @@ export interface Predicted {
 
 // ---------------------------------------------------------------- model
 
-export async function loadModel(): Promise<NerModel> {
+export async function loadModel(id: string = NER_MODEL_ID): Promise<NerModel> {
   env.allowRemoteModels = false;
   env.allowLocalModels = true;
   env.localModelPath = at('../public/models/');
-  const tokenizer = await AutoTokenizer.from_pretrained(NER_MODEL_ID);
-  const model = await AutoModelForTokenClassification.from_pretrained(
-    NER_MODEL_ID,
-    { dtype: 'q8', device: 'cpu' },
-  );
+  const tokenizer = await AutoTokenizer.from_pretrained(id);
+  const model = await AutoModelForTokenClassification.from_pretrained(id, {
+    dtype: 'q8',
+    device: 'cpu',
+  });
   return createNerModel(tokenizer, model);
 }
 
@@ -78,8 +82,11 @@ export async function predict(
 
 // ------------------------------------------------------------ CoNLL-2003
 
-export function conllExamples(folder: string): Example[] {
-  const lines = readFileSync(`${folder}/test.txt`, 'utf8').split(/\r?\n/u);
+export function conllExamples(
+  folder: string,
+  file: 'test.txt' | 'valid.txt' = 'test.txt',
+): Example[] {
+  const lines = readFileSync(`${folder}/${file}`, 'utf8').split(/\r?\n/u);
   const out: Example[] = [];
   let words: string[] = [];
   let tags: string[] = [];
@@ -136,6 +143,51 @@ export function conllExamples(folder: string): Example[] {
   }
   flush();
   return out;
+}
+
+// ------------------------------------------------- generated dataset
+
+interface DatasetRecord {
+  text: string;
+  region: string;
+  locale: string;
+  hard: string[];
+  spans: { start: number; end: number; label: string }[];
+}
+
+/**
+ * A split of the generated dataset (eval/dataset/out, built by its
+ * generate.py): PERSON and ORG spans are the gold values (public figures
+ * included: the model should find them; the extension keeps them later).
+ */
+export function datasetExamples(split: 'eval' | 'validation'): Example[] {
+  const path = at(`../../eval/dataset/out/${split}.jsonl`);
+  return readFileSync(path, 'utf8')
+    .split(/\r?\n/u)
+    .filter((line) => line.trim() !== '')
+    .map((line) => {
+      const record = JSON.parse(line) as DatasetRecord;
+      return {
+        text: record.text,
+        gold: record.spans
+          .filter((s) => s.label === 'PERSON' || s.label === 'ORG')
+          .map((s) => ({
+            start: s.start,
+            end: s.end,
+            type: s.label === 'PERSON' ? ('PERSON' as const) : ('ORG' as const),
+          })),
+        locale: record.locale,
+        lowercase: record.hard.includes('lowercase'),
+        region: record.region,
+        hard: record.hard,
+      };
+    });
+}
+
+/** Command-line value after `flag`, or the fallback. */
+export function argument(flag: string, fallback: string): string {
+  const i = process.argv.indexOf(flag);
+  return i === -1 ? fallback : (process.argv[i + 1] ?? fallback);
 }
 
 /** mulberry32: small seeded generator for sampling. */

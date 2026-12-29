@@ -14,6 +14,7 @@
  * folded into typePolicies and removed).
  */
 import { isCountryCode, type CountryCode } from './country.ts';
+import { NER_MODELS } from './ner-model.ts';
 import {
   NATIONAL_ID_SUBTYPES,
   type EntitySubtype,
@@ -260,12 +261,7 @@ export function parseSettings(
         ? stored.phoneRegion
         : null,
     idPacks: idPacks(stored.idPacks),
-    nerThreshold:
-      typeof stored.nerThreshold === 'number' &&
-      stored.nerThreshold >= 0 &&
-      stored.nerThreshold <= 1
-        ? stored.nerThreshold
-        : d.nerThreshold,
+    nerThreshold: nerThreshold(stored.nerThreshold, d.nerThreshold),
     keepCity: bool(stored.keepCity, d.keepCity),
     keepPublicNames: bool(stored.keepPublicNames, d.keepPublicNames),
     maskPrivateIps: bool(stored.maskPrivateIps, d.maskPrivateIps),
@@ -279,6 +275,21 @@ export function parseSettings(
     startup,
     onboardingDone: bool(stored.onboardingDone, d.onboardingDone),
   };
+}
+
+/**
+ * Thresholds that are some model's calibrated default (and 0.6, the
+ * default before P7.3): a stored one was never chosen by the user (a backup
+ * import writes every field), so the shipped model's own applies.
+ */
+const MODEL_DEFAULT_THRESHOLDS: ReadonlySet<number> = new Set([
+  0.6,
+  ...Object.values(NER_MODELS).map((model) => model.threshold),
+]);
+
+function nerThreshold(value: unknown, fallback: number): number {
+  if (typeof value !== 'number' || !(value >= 0 && value <= 1)) return fallback;
+  return MODEL_DEFAULT_THRESHOLDS.has(value) ? fallback : value;
 }
 
 /** Every key the store reads (for storage.get and change listeners). */

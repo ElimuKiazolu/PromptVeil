@@ -57,6 +57,64 @@
           "sha256": "5fd69c6af0f32475460c5679d7f70651a1284c17265213ba0b44c37e20c641e8"
         }
       ]
+    },
+    {
+      "id": "promptveil-ner-p12-2",
+      "release": {
+        "repo": "ElimuKiazolu/PromptVeil",
+        "tag": "ner-p12-2"
+      },
+      "note": "P12 NER model: dslim/distilbert-NER (Apache-2.0) fine-tuned (round 3) on the multi-region training split and CoNLL-2003 train by ml/train, ONNX int8 by ml/train/export.py. The default model; promptveil-ner-interim-1 is the fallback build.",
+      "files": [
+        {
+          "path": "onnx/model_quantized.onnx",
+          "asset": "model_quantized.onnx",
+          "size": 65850938,
+          "sha256": "b6b6d8d34b3036c61b0c2c7502850f17e374f48e7bebaa2a8b0475e7f71591b6"
+        },
+        {
+          "path": "config.json",
+          "asset": "config.json",
+          "size": 922,
+          "sha256": "2d21d1273fd388ca102cc0f3d281092f867261236ed4a4523215bfdd9b79746c"
+        },
+        {
+          "path": "tokenizer.json",
+          "asset": "tokenizer.json",
+          "size": 669021,
+          "sha256": "cb26b43c98e8266ae3e99c2a583cf8315d73b33a17e6b20b4df7ff1f22392d34"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "asset": "tokenizer_config.json",
+          "size": 1469,
+          "sha256": "d65d982de6842576e214bc027a274f6c9f452ed0c791a819064bf89f27943bbe"
+        },
+        {
+          "path": "special_tokens_map.json",
+          "asset": "special_tokens_map.json",
+          "size": 732,
+          "sha256": "5aa43c2f985a25296d5a5ce621c2f77376ca8091a47993c492fd5460b895b140"
+        },
+        {
+          "path": "LICENSE",
+          "asset": "LICENSE",
+          "size": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        },
+        {
+          "path": "NOTICE",
+          "asset": "NOTICE",
+          "size": 888,
+          "sha256": "9c80270dc18c31b004aec32564849cd78a747085311d09936d2768897891a454"
+        },
+        {
+          "path": "MODEL_CARD.md",
+          "asset": "MODEL_CARD.md",
+          "size": 9731,
+          "sha256": "76a60638ac2c2b96d1db9a7adf6a65618bc455f70cc93e1205e406bb10f786ef"
+        }
+      ]
     }
   ]
 }

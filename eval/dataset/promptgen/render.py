@@ -161,6 +161,9 @@ def render(template: Template, region: Region, sources: Sources, split: str, rng
     tokens: list[str] = []
     offsets: list[list[int]] = []
     tags: list[str] = []
+    # Unlabelled places (a city on its own): training ignores their tokens
+    # rather than teaching the model that a place is not one.
+    places: list[dict] = []
     for i, part in enumerate(SLOT.split(template.text)):
         if i % 2 == 0:
             segment, value = part, None
@@ -185,6 +188,8 @@ def render(template: Template, region: Region, sources: Sources, split: str, rng
             if value.public:
                 span["public"] = True
             spans.append(span)
+        elif part == "CITY" and i % 2 == 1 and segment:
+            places.append({"start": start, "end": len(text)})
     # BIO: the first token of each span is B-.
     for span in spans:
         first = next(k for k, (a, _) in enumerate(offsets) if a >= span["start"])
@@ -200,6 +205,7 @@ def render(template: Template, region: Region, sources: Sources, split: str, rng
         "hard": sorted(context.hard),
         "text": text,
         "spans": spans,
+        "places": places,
         "tokens": tokens,
         "offsets": offsets,
         "tags": tags,

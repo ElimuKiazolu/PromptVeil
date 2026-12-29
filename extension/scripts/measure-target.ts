@@ -322,6 +322,11 @@ async function measure(): Promise<void> {
         await dev.nerThreads(value);
       }, count);
 
+    // Review off (the options page's mode): a span the model only finds
+    // "possible" is masked without opening the Review panel, which would
+    // wait for a click. The timings measure the send, not a decision.
+    await setStorage({ mode: 'off' });
+
     const tab = await h.openTab();
     await tab.newChat();
     await sleep(3000);
@@ -524,6 +529,7 @@ async function measure(): Promise<void> {
     };
     const json = {
       date: now.toISOString(),
+      model: NER_MODEL_ID,
       runs: RUNS,
       machine,
       coldLoadMs,
@@ -548,6 +554,8 @@ async function measure(): Promise<void> {
     const md = `# Target-device measurements, ${localDate} ${localTime}
 
 How to run (on the target laptop, in \`extension/\`, plugged in, nothing else running): \`npm ci\`, \`npm run models:fetch\`, then \`npm run measure:target\` (about 10–30 minutes). It builds .output/${OUT_DIR}, uses headless Chrome with a fresh temporary profile and a local copy of chatgpt.com (nothing leaves the machine), types only fictional text, and writes this report and its JSON to doc-private/measurements/.
+
+NER model: \`${NER_MODEL_ID}\`. Review mode off for the run (possible spans masked without the panel).
 
 ## Machine
 

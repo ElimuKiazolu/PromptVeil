@@ -1,0 +1,17 @@
+PromptVeil NER model (ner-p12-2)
+
+This model is a fine-tuned version of "distilbert-NER" by David S. Lim
+(https://huggingface.co/dslim/distilbert-NER, revision
+dfa2838a127384aabb82ed7719e16dab84c42a2a), licensed under the Apache
+License, Version 2.0. distilbert-NER is a fine-tuned version of
+distilbert-base-cased (Apache License, Version 2.0).
+
+Modifications by PromptVeil: the model was trained further on PromptVeil's
+generated multi-region prompt dataset (training split) and the CoNLL-2003
+English training set, then exported to ONNX (opset 14) and its weights
+were quantised to 8-bit integers (dynamic quantisation). The training,
+export and evaluation scripts are in ml/train in the PromptVeil repository
+(https://github.com/ElimuKiazolu/PromptVeil).
+
+The original model repository carries no NOTICE file. The full licence text
+is in the LICENSE file distributed with this model.

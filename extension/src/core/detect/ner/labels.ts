@@ -12,6 +12,7 @@
  *   postcode) together with the place names next to it;
  * - MISC (nationalities, events, works) is a quasi-identifier hint only.
  */
+import { NER_MODEL } from '../../../shared/ner-model.ts';
 import type { EntityType } from '../../../shared/entities.ts';
 import type { NerKind } from '../../../shared/ner-constants.ts';
 
@@ -73,15 +74,14 @@ export function entityTypeOf(kind: NerKind): EntityType | null {
 
 /**
  * TR-N6: spans scoring at least this are masked; below, down to
- * NER_POSSIBLE_FROM, they are "possible" (Review, P9). Calibrated in P7.3
- * (ml/calibration/results.md): recall is flat below 0.5, 0.40 keeps it at
- * its best with the fewest false positives; spans over ordinary words stay
- * under 2 % (fictional multi-region prompts) and 6 % (CoNLL-2003).
+ * NER_POSSIBLE_FROM, they are "possible" (Review, P9). Each shipped model's
+ * own values, calibrated on the validation sets by scripts/calibrate-ner.ts
+ * (ml/calibration/results.md; src/shared/ner-model.ts).
  */
-export const NER_CONFIDENCE_THRESHOLD = 0.4;
+export const NER_CONFIDENCE_THRESHOLD = NER_MODEL.threshold;
 
 /** Spans scoring below this are dropped (not even "possible"). */
-export const NER_POSSIBLE_FROM = 0.3;
+export const NER_POSSIBLE_FROM = NER_MODEL.possibleFrom;
 
 export function nerStatus(score: number): 'confirmed' | 'possible' | null {
   if (score >= NER_CONFIDENCE_THRESHOLD) return 'confirmed';

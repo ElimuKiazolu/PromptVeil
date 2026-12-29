@@ -9,20 +9,21 @@ The generated files are not in git: run the generator to rebuild them
 
 Evaluation of PromptVeil's on-device detection (PERSON, ORG, ADDRESS from the
 model; the rule types for the end-to-end benchmark) across regions, and a
-separate, larger training split for fine-tuning (P12). Prompts are English
+separate, larger training split for fine-tuning (P12) with a validation
+split for choosing checkpoints and calibrating thresholds. Prompts are English
 chatbot requests with names, organisations and addresses from 14 regions.
 
 ## Build
 
 - Python 3.14.10, Faker 40.83.0, phonenumbers 9.0.46.
-- Split sizes: 120 evaluation and 3000 training prompts per region.
-- Files: eval.jsonl (SHA-256 `5fab3d7a6678ab0e036df33277d558eb6a94f01faca816762cd3af71e7439dff`), train.jsonl (`6d1c78f42160381c63936c9b084578cd7537fe80c83942e718629e70450724b9`).
-- Record fields: id, split, region, locale, script, category, template, hard (hard-case tags), text, spans (start, end, label, subtype, public), tokens, offsets, tags (BIO over every label; for NER training map labels other than PERSON, ORG, ADDRESS to O).
+- Split sizes: 120 evaluation, 200 validation and 3000 training prompts per region.
+- Files: eval.jsonl (SHA-256 `f248a214c7516490e7e482c330de998883944373955900dc5f5b5aefcdfc567b`), validation.jsonl (`6af9759670b52d16e689fdd573a98f636d6220d9ae25f3076309718d2cfa0ed8`), train.jsonl (`a195c9bb82afaae70eed16b8d1963590513ed0ab3cdc3ffc46dc9449d6b03f9e`).
+- Record fields: id, split, region, locale, script, category, template, hard (hard-case tags), text, spans (start, end, label, subtype, public), places (unlabelled cities on their own: start, end), tokens, offsets, tags (BIO over every label; for NER training map labels other than PERSON, ORG, ADDRESS to O).
 
 ## Separation of the splits
 
-- Templates: 43 evaluation and 71 training templates, written separately; shared skeletons: 0.
-- Names: every word of a PERSON or ORG value, and every word of an address's street, belongs to one split by a hash of its folded form (one word in four to evaluation). Structural words (street types, legal forms, kind words, titles, particles) are shared. Checked: PERSON/ORG name words 1732 (evaluation) and 11378 (training), shared 0.
+- Templates: 43 evaluation, 31 validation and 86 training templates, written separately; skeletons shared by any two splits: 0.
+- Names: every word of a PERSON or ORG value, and every word of an address's street, belongs to one split by a hash of its folded form (one word in four to evaluation, one in eight to validation, the rest to training; the evaluation share is the same as before the validation split was added). Structural words (street types, legal forms, kind words, titles, particles) are shared. Checked: PERSON/ORG name words 1732 (evaluation), 1339 (validation) and 9509 (training), shared between evaluation and the others 0. Validation draws training words where a locale's list has none in its own share: 7 of its words also occur in training (it chooses checkpoints and thresholds, never reports results).
 - Not separated: cities and postcodes inside addresses, the rule-type values (few published examples per type), and the structural words.
 
 ## Balance
@@ -33,22 +34,22 @@ so the label mix is the same across regions; differences come only from how
 a region's locales write a value (a value split by a line break, a name
 with one part).
 
-| Region | Evaluation | Training |
-|---|---|---|
-| United States | 120 | 3000 |
-| United Kingdom | 120 | 3000 |
-| Canada | 120 | 3000 |
-| Brazil | 120 | 3000 |
-| India | 120 | 3000 |
-| China | 120 | 3000 |
-| Singapore | 120 | 3000 |
-| South Africa | 120 | 3000 |
-| Spain | 120 | 3000 |
-| Italy | 120 | 3000 |
-| France | 120 | 3000 |
-| Germany | 120 | 3000 |
-| Africa (Nigeria, Kenya, Ghana, Egypt) | 120 | 3000 |
-| Southeast Asia (Indonesia, Vietnam, Thailand) | 120 | 3000 |
+| Region | Evaluation | Validation | Training |
+|---|---|---|---|
+| United States | 120 | 200 | 3000 |
+| United Kingdom | 120 | 200 | 3000 |
+| Canada | 120 | 200 | 3000 |
+| Brazil | 120 | 200 | 3000 |
+| India | 120 | 200 | 3000 |
+| China | 120 | 200 | 3000 |
+| Singapore | 120 | 200 | 3000 |
+| South Africa | 120 | 200 | 3000 |
+| Spain | 120 | 200 | 3000 |
+| Italy | 120 | 200 | 3000 |
+| France | 120 | 200 | 3000 |
+| Germany | 120 | 200 | 3000 |
+| Africa (Nigeria, Kenya, Ghana, Egypt) | 120 | 200 | 3000 |
+| Southeast Asia (Indonesia, Vietnam, Thailand) | 120 | 200 | 3000 |
 
 ### Labels per region (evaluation)
 
@@ -71,30 +72,30 @@ with one part).
 
 ### Labels in total
 
-| Label | Evaluation | Training |
-|---|---|---|
-| PERSON | 2058 | 47908 |
-| ORG | 924 | 20692 |
-| ADDRESS | 420 | 8862 |
-| EMAIL | 364 | 6538 |
-| PHONE | 196 | 2996 |
-| CARD | 84 | 1190 |
-| BANK | 84 | 1190 |
-| NATIONAL_ID | 112 | 1778 |
-| DOB | 126 | 1190 |
-| SECRET | 84 | 1778 |
-| IP | 42 | 1190 |
+| Label | Evaluation | Validation | Training |
+|---|---|---|---|
+| PERSON | 2058 | 2828 | 45920 |
+| ORG | 924 | 1638 | 17640 |
+| ADDRESS | 420 | 350 | 7336 |
+| EMAIL | 364 | 280 | 5376 |
+| PHONE | 196 | 280 | 2422 |
+| CARD | 84 | 98 | 966 |
+| BANK | 84 | 84 | 980 |
+| NATIONAL_ID | 112 | 182 | 1470 |
+| DOB | 126 | 84 | 980 |
+| SECRET | 84 | 98 | 1470 |
+| IP | 42 | 98 | 980 |
 
 ### Hard cases (prompts)
 
-| Tag | Evaluation | Training |
-|---|---|---|
-| lowercase | 88 | 2759 |
-| ordinary-words | 84 | 1764 |
-| person-org | 84 | 1764 |
-| public | 112 | 2954 |
-| script | 106 | 2426 |
-| word-name | 70 | 2366 |
+| Tag | Evaluation | Validation | Training |
+|---|---|---|---|
+| lowercase | 88 | 151 | 2273 |
+| ordinary-words | 84 | 350 | 4368 |
+| person-org | 84 | 84 | 1470 |
+| public | 112 | 196 | 2436 |
+| script | 106 | 146 | 2323 |
+| word-name | 70 | 182 | 2436 |
 
 - lowercase: names written in lower case (chat style).
 - script: names in Han, Devanagari, Arabic or Thai script inside English prompts.
@@ -104,52 +105,52 @@ with one part).
 
 ### Categories
 
-| Category | Evaluation | Training |
-|---|---|---|
-| chat | 98 | 2982 |
-| code | 154 | 4130 |
-| cv | 84 | 2366 |
-| email | 168 | 4144 |
-| form | 84 | 1778 |
-| hard | 280 | 5894 |
-| invoice | 126 | 2954 |
-| meeting | 70 | 2394 |
-| multi-turn | 126 | 2968 |
-| public | 112 | 2954 |
-| reference | 112 | 2954 |
-| rota | 126 | 2940 |
-| support | 140 | 3542 |
+| Category | Evaluation | Validation | Training |
+|---|---|---|---|
+| chat | 98 | 168 | 2436 |
+| code | 154 | 182 | 3430 |
+| cv | 84 | 98 | 1946 |
+| email | 168 | 448 | 8274 |
+| form | 84 | 98 | 1470 |
+| hard | 280 | 532 | 7322 |
+| invoice | 126 | 182 | 2450 |
+| meeting | 70 | 84 | 1960 |
+| multi-turn | 126 | 182 | 2450 |
+| public | 112 | 196 | 2436 |
+| reference | 112 | 182 | 2450 |
+| rota | 126 | 182 | 2450 |
+| support | 140 | 266 | 2926 |
 
 ### Locales
 
-| Locale | Evaluation | Training |
-|---|---|---|
-| ar_EG | 15 | 297 |
-| de_DE | 120 | 3000 |
-| en_CA | 81 | 2071 |
-| en_GB | 120 | 3000 |
-| en_IN | 102 | 2456 |
-| en_KE | 19 | 480 |
-| en_NG | 25 | 613 |
-| en_SG | 120 | 3000 |
-| en_US | 120 | 3000 |
-| en_ZA | 66 | 1798 |
-| es_ES | 120 | 3000 |
-| fr_CA | 39 | 929 |
-| fr_FR | 120 | 3000 |
-| ha_NG | 20 | 431 |
-| hi_IN | 18 | 544 |
-| id_ID | 50 | 1224 |
-| ig_NG | 16 | 445 |
-| it_IT | 120 | 3000 |
-| pt_BR | 120 | 3000 |
-| th_TH | 31 | 760 |
-| tw_GH | 10 | 307 |
-| vi_VN | 39 | 1016 |
-| yo_NG | 15 | 427 |
-| zh_CN | 61 | 1544 |
-| zh_CN-pinyin | 59 | 1456 |
-| zu_ZA | 54 | 1202 |
+| Locale | Evaluation | Validation | Training |
+|---|---|---|---|
+| ar_EG | 15 | 27 | 309 |
+| de_DE | 120 | 200 | 3000 |
+| en_CA | 81 | 137 | 2054 |
+| en_GB | 120 | 200 | 3000 |
+| en_IN | 102 | 163 | 2419 |
+| en_KE | 19 | 32 | 447 |
+| en_NG | 25 | 43 | 604 |
+| en_SG | 120 | 200 | 3000 |
+| en_US | 120 | 200 | 3000 |
+| en_ZA | 66 | 118 | 1758 |
+| es_ES | 120 | 200 | 3000 |
+| fr_CA | 39 | 63 | 946 |
+| fr_FR | 120 | 200 | 3000 |
+| ha_NG | 20 | 27 | 494 |
+| hi_IN | 18 | 37 | 581 |
+| id_ID | 50 | 82 | 1189 |
+| ig_NG | 16 | 30 | 453 |
+| it_IT | 120 | 200 | 3000 |
+| pt_BR | 120 | 200 | 3000 |
+| th_TH | 31 | 56 | 752 |
+| tw_GH | 10 | 18 | 272 |
+| vi_VN | 39 | 62 | 1059 |
+| yo_NG | 15 | 23 | 421 |
+| zh_CN | 61 | 93 | 1511 |
+| zh_CN-pinyin | 59 | 107 | 1489 |
+| zu_ZA | 54 | 82 | 1242 |
 
 ## Sources and licences
 
@@ -162,6 +163,24 @@ with one part).
 | SWIFT IBAN Registry examples | IBANs | published examples |
 | Published national ID examples (extension/tests/fixtures/identities.json, python-stdnum documentation, the issuers' own examples) | national IDs | published examples |
 | Generated in memory | cards (Luhn-valid, not published test numbers), secrets in vendor formats, public IPv4 addresses, dates of birth, example-domain emails | — |
+
+## Training use (P12) and other datasets considered
+
+The NER model of P12 (ml/train) trains on this dataset's training split and
+CoNLL-2003; it chooses checkpoints and calibrates thresholds on the
+validation split and CoNLL-2003 valid; the evaluation split is never
+uploaded or trained on and is read only to report results. For NER training (ml/train/kaggle/train.py) PERSON maps to PER, ORG to
+ORG, and the words of ADDRESS spans and of unlabelled cities to LOC
+(CoNLL's convention for addresses), except words with digits or without
+letters (house numbers, postcodes), which are O; rule types are O.
+
+| Dataset | Use | Licence and terms | Decision |
+|---|---|---|---|
+| This dataset (training and validation splits) | training, checkpoint choice, calibration | generated here; sources above | used |
+| CoNLL-2003 English (Tjong Kim Sang and De Meulder 2003; https://data.deepai.org/conll2003.zip, SHA-256 96a104d1…78a2c3) | training (train), checkpoint choice and calibration (valid), reporting (test) | Reuters Corpus (RCV1) texts, copyright Reuters / Thomson Reuters, available for research under the Reuters Corpus agreements (NIST); the shared task distributes the annotations; results are published widely | used: research use and publication of results allowed. Shipping a model trained on it in a commercial product is a separate question for the store submission (the interim model's base was trained on it too) |
+| ai4privacy pii-masking-300k / 400k | — | "AI4Privacy Dataset and Derivative Products License": academic and non-commercial use only; derivative works, redistribution and uploads need written permission | not used (a shipped model is a derivative work) |
+| ai4privacy open-pii-masking-500k | — | card metadata says CC BY 4.0, but its licensing section puts use and derivative works under the Llama 3.1 / 3.3 Community Licence (models trained on it must carry "Llama" in their name, "Built with Llama" notices) and says commercial use may need written permission | not used (terms conflict; obligations on any model trained on it) |
+| Tatoeba sentences, 29 languages (ml/train/corpus-sources.json) | choosing the pruned model's vocabulary only (never trained on) | CC BY 2.0 FR | used for vocabulary selection |
 
 ## Known limits
 

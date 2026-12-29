@@ -73,6 +73,24 @@ TEMPLATES = (
     T("t-word-5", "hard", "Grant me a moment to mark the essays and frank the letters.", hard=("ordinary-words",)),
     T("t-word-6", "hard", "Ask {WN} whether the rose garden is open in summer."),
     T("t-word-7", "hard", "The daisy chain idea gives me hope; add holly for winter.", hard=("ordinary-words",)),
+    # Ordinary words that are given names, as verbs at the start of a
+    # sentence, with and without a real name nearby
+    T("t-word-8", "hard", "Mark the invoices from last month as paid and file them.", hard=("ordinary-words",)),
+    T("t-word-9", "hard", "Bill the extra hours to the spring project, not the main budget.", hard=("ordinary-words",)),
+    T("t-word-10", "hard", "Will the courier come before noon? Chase them if not.", hard=("ordinary-words",)),
+    T("t-word-11", "hard", "Bill {P1} for the repairs and mark the job as closed."),
+    T("t-word-12", "hard", "Mark my words: {WNg} will win the award this year."),
+    # Email sign-offs (ordinary words, never names), alone or before a name
+    T("t-sign-1", "email", "Proofread this: Hi {P1g}, the slides are attached. Regards, {P2g}"),
+    T("t-sign-2", "email", "Make this email shorter: Dear {P1}, thank you for the update on the order. Kind regards,\n{P2}"),
+    T("t-sign-3", "email", "Check the tone: Hello team, the launch moves to May. Best regards", hard=("ordinary-words",)),
+    T("t-sign-4", "email", "Fix the grammar: Hi {P1g}, see you at the station at six. Cheers, {P2g}"),
+    T("t-sign-5", "email", "Translate into French: Thank you for your patience with the delivery. Sincerely, {P1}"),
+    T("t-sign-6", "email", "Rewrite this note: Hi all, the report will be a day late. Thanks", hard=("ordinary-words",)),
+    T("t-sign-7", "email", "Finish this card: Happy birthday {P1g}! Have a lovely day. Love, {P2g}"),
+    T("t-sign-8", "email", "Polish this reply: Dear {O1} team, we accept the revised quote. Yours sincerely,\n{P1}"),
+    T("t-sign-9", "email", "Shorten: Morning! The meeting room is booked for ten.\nBest,\n{P1g}"),
+    T("t-sign-10", "email", "Is this too formal? Please find the minutes attached.\n\nRegards", hard=("ordinary-words",)),
     # Organisations named after people
     T("t-po-1", "hard", "Draft a letter to {PO} asking about the scholarship for {P1}."),
     T("t-po-2", "hard", "Is {PO} the same company as {O1}?"),

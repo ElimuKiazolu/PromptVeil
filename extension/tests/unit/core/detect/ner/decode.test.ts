@@ -7,11 +7,14 @@ import {
 } from '@/src/core/detect/ner/decode.ts';
 import {
   entityTypeOf,
+  NER_CONFIDENCE_THRESHOLD,
+  NER_POSSIBLE_FROM,
   NerLabelError,
   nerStatus,
   parseLabel,
   parseLabels,
 } from '@/src/core/detect/ner/labels.ts';
+import { NER_MODEL, NER_MODELS } from '@/src/shared/ner-model.ts';
 import { characterVocab, LABELS, tokenize } from './wordpiece.ts';
 
 const PARSED = parseLabels(LABELS);
@@ -71,11 +74,25 @@ describe('labels', () => {
     expect(entityTypeOf('misc')).toBeNull();
   });
 
-  it('uses the calibrated threshold (0.40) and possible band (from 0.30)', () => {
-    expect(nerStatus(0.4)).toBe('confirmed');
-    expect(nerStatus(0.3999)).toBe('possible');
-    expect(nerStatus(0.3)).toBe('possible');
-    expect(nerStatus(0.2999)).toBeNull();
+  it("uses the shipped model's calibrated threshold and possible band", () => {
+    expect(NER_CONFIDENCE_THRESHOLD).toBe(NER_MODEL.threshold);
+    expect(NER_POSSIBLE_FROM).toBe(NER_MODEL.possibleFrom);
+    const { threshold, possibleFrom } = NER_MODEL;
+    expect(nerStatus(threshold)).toBe('confirmed');
+    expect(nerStatus(threshold - 0.0001)).toBe('possible');
+    expect(nerStatus(possibleFrom)).toBe('possible');
+    expect(nerStatus(possibleFrom - 0.0001)).toBeNull();
+  });
+
+  it('keeps the values calibrate-ner.ts chose on the validation sets', () => {
+    expect(NER_MODELS['promptveil-ner-p12-2']).toEqual({
+      threshold: 0.6,
+      possibleFrom: 0.2,
+    });
+    expect(NER_MODELS['promptveil-ner-interim-1']).toEqual({
+      threshold: 0.4,
+      possibleFrom: 0.3,
+    });
   });
 });
 

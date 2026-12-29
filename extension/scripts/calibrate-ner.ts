@@ -1,35 +1,38 @@
 /**
- * NER threshold calibration and regional coverage (P7.3).
+ * NER threshold calibration and regional coverage (P7.3; validation sets
+ * since P12).
  *
- * Runs the shipped model (public/models/<id>, onnxruntime-node on the CPU;
- * the same weights, tokenizer, classification code (src/offscreen/
- * ner-model.ts) and span decoding (core/detect/ner/run.ts, one sentence at a
- * time as the extension does) on:
- * 1. the CoNLL-2003 English test set (a local copy, research use only, never
+ * Runs a model under public/models/ (the shipped one by default;
+ * onnxruntime-node on the CPU; the same weights, tokenizer, classification
+ * code (src/offscreen/ner-model.ts) and span decoding (core/detect/ner/
+ * run.ts, one sentence at a time as the extension does) on two validation
+ * sets, never on the sets results are reported on:
+ * 1. CoNLL-2003 English valid (a local copy, research use only, never
  *    committed: see ml/convert/release/MODEL_CARD.md), PER → PERSON and
  *    ORG → ORG;
- * 2. a fictional multi-region prompt set built here at run time: six
- *    templates (CV, email, support ticket, reference letter, meeting notes,
- *    a lower-case chat message) filled with names and organisations drawn,
- *    seeded, from the stand-in word lists of every bundled locale.
+ * 2. the validation split of the generated multi-region dataset
+ *    (eval/dataset/out/validation.jsonl: its own templates and names, apart
+ *    from the evaluation split's).
  *
  * Entity level, exact span and type (conlleval style); also "overlap"
  * recall (some predicted span of the type overlaps the gold one: the value
- * would be partly masked). Thresholds 0.30–0.90 in steps of 0.05 on the
+ * would be partly masked). Thresholds 0.20–0.90 in steps of 0.05 on the
  * span score (mean of its words' probabilities, as the extension computes
- * it). Writes ml/calibration/results.json and results.md (aggregates and
+ * it). Writes ml/calibration/<out>.json and <out>.md (aggregates and
  * fictional examples only).
  *
- * Usage: node scripts/calibrate-ner.ts [--conll <folder with test.txt>]
+ * Usage: node scripts/calibrate-ner.ts [--model <id>] [--out results]
+ *   [--conll <folder with valid.txt>]
  */
-import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {
+  argument,
   conllExamples,
+  datasetExamples,
   loadModel,
   predict,
-  seeded,
   type Example,
   type Gold,
   type Predicted,
@@ -40,7 +43,8 @@ import { NER_MODEL_ID } from '../src/shared/ner-model.ts';
 const at = (path: string): string =>
   fileURLToPath(new URL(path, import.meta.url));
 const OUT = at('../../ml/calibration/');
-const DATA = at('../public/data/');
+const MODEL_ID = argument('--model', NER_MODEL_ID);
+const OUT_NAME = argument('--out', 'results');
 
 /** Precision the chosen threshold must keep on the multi-region set. */
 export const PRECISION_FLOOR = 0.85;
@@ -48,142 +52,9 @@ export const PRECISION_FLOOR = 0.85;
 export const RECALL_TOLERANCE = 0.5;
 /** Precision of the spans in the "possible" band (more likely real than not). */
 export const POSSIBLE_PRECISION = 0.5;
-const THRESHOLDS = Array.from({ length: 13 }, (_, i) =>
-  Number((0.3 + i * 0.05).toFixed(2)),
+const THRESHOLDS = Array.from({ length: 15 }, (_, i) =>
+  Number((0.2 + i * 0.05).toFixed(2)),
 );
-const PER_TEMPLATE = 10;
-
-// ------------------------------------------------------ multi-region set
-
-interface LocaleFile {
-  locale: string;
-  given: { female: string[]; male: string[]; neutral?: string[] };
-  family: { any: string[]; female?: string[]; male?: string[] };
-  legal: string[];
-}
-
-/** Scripts written without spaces between family and given name. */
-const NO_SPACE = new Set(['zh_CN', 'ja', 'ko']);
-/** Locales whose names are written family name first. */
-const FAMILY_FIRST = new Set(['zh_CN', 'zh_Latn', 'ja', 'ko']);
-
-const SECTORS = [
-  'Logistics',
-  'Consulting',
-  'Foods',
-  'Systems',
-  'Textiles',
-  'Partners',
-  'Engineering',
-  'Pharma',
-  'Media',
-  'Holdings',
-];
-
-/** Templates; {P1}, {P2} people, {O1} an organisation. */
-const TEMPLATES: readonly { id: string; text: string; lowercase: boolean }[] = [
-  {
-    id: 'cv',
-    text: 'Curriculum vitae: {P1}. From 2019 to 2023 I worked at {O1} as a project manager, reporting to {P2}.',
-    lowercase: false,
-  },
-  {
-    id: 'email',
-    text: 'Hi {P1}, could you send the signed contract to {P2} at {O1} before Friday? Thanks.',
-    lowercase: false,
-  },
-  {
-    id: 'ticket',
-    text: 'Ticket 4821: the customer {P1} says {O1} charged the invoice twice. Please assign it to {P2}.',
-    lowercase: false,
-  },
-  {
-    id: 'reference',
-    text: 'To whom it may concern, I am glad to recommend {P1}, who worked with me at {O1} for three years.',
-    lowercase: false,
-  },
-  {
-    id: 'meeting',
-    text: 'Meeting notes: {P1} and {P2} from {O1} agreed to review the budget next week.',
-    lowercase: false,
-  },
-  {
-    id: 'chat',
-    text: 'can you write a short thank you note to {P1} from {O1}',
-    lowercase: true,
-  },
-];
-
-function multiRegionExamples(): Example[] {
-  const out: Example[] = [];
-  const files = readdirSync(DATA)
-    .filter((name) => name.endsWith('.json') && name !== 'names.json')
-    .sort();
-  for (const file of files) {
-    const data = JSON.parse(
-      readFileSync(`${DATA}${file}`, 'utf8'),
-    ) as LocaleFile;
-    const given = [
-      ...data.given.female,
-      ...data.given.male,
-      ...(data.given.neutral ?? []),
-    ];
-    const family = [
-      ...data.family.any,
-      ...(data.family.female ?? []),
-      ...(data.family.male ?? []),
-    ];
-    const next = seeded(20261130);
-    const pick = <T>(list: readonly T[]): T =>
-      list[Math.floor(next() * list.length)] as T;
-    const person = (): string => {
-      const g = pick(given);
-      const f = pick(family);
-      const parts = FAMILY_FIRST.has(data.locale) ? [f, g] : [g, f];
-      return parts.join(NO_SPACE.has(data.locale) ? '' : ' ');
-    };
-    const organisation = (): string => {
-      const legal =
-        data.legal.length > 0 && next() < 0.6 ? pick(data.legal) : '';
-      return [pick(family), pick(SECTORS), legal].filter(Boolean).join(' ');
-    };
-    for (const template of TEMPLATES) {
-      for (let i = 0; i < PER_TEMPLATE; i += 1) {
-        const values: Record<string, { value: string; type: Type }> = {
-          P1: { value: person(), type: 'PERSON' },
-          P2: { value: person(), type: 'PERSON' },
-          O1: { value: organisation(), type: 'ORG' },
-        };
-        let text = '';
-        const gold: Gold[] = [];
-        for (const part of template.text.split(/(\{[A-Z0-9]+\})/u)) {
-          const slot = /^\{([A-Z0-9]+)\}$/u.exec(part)?.[1];
-          const filled = slot === undefined ? undefined : values[slot];
-          if (filled === undefined) {
-            text += part;
-            continue;
-          }
-          const value = template.lowercase
-            ? filled.value.toLowerCase()
-            : filled.value;
-          gold.push({
-            start: text.length,
-            end: text.length + value.length,
-            type: filled.type,
-          });
-          text += value;
-        }
-        out.push({
-          text,
-          gold,
-          locale: data.locale,
-          lowercase: template.lowercase,
-        });
-      }
-    }
-  }
-  return out;
-}
 
 // ----------------------------------------------------------- scoring
 
@@ -295,14 +166,9 @@ function missKind(
 
 // --------------------------------------------------------------- main
 
-const conllFolder = (() => {
-  const i = process.argv.indexOf('--conll');
-  return i === -1
-    ? at('../../ml/convert/out/conll2003')
-    : (process.argv[i + 1] ?? '');
-})();
+const conllFolder = argument('--conll', at('../../ml/convert/out/conll2003'));
 
-const model = await loadModel();
+const model = await loadModel(MODEL_ID);
 const started = performance.now();
 const scoreSet = async (examples: readonly Example[]): Promise<Scored[]> => {
   const out: Scored[] = [];
@@ -311,8 +177,8 @@ const scoreSet = async (examples: readonly Example[]): Promise<Scored[]> => {
   }
   return out;
 };
-const conll = await scoreSet(conllExamples(conllFolder));
-const regional = await scoreSet(multiRegionExamples());
+const conll = await scoreSet(conllExamples(conllFolder, 'valid.txt'));
+const regional = await scoreSet(datasetExamples('validation'));
 
 const curve = (scored: readonly Scored[], filter?: (e: Example) => boolean) =>
   THRESHOLDS.map((threshold) => ({
@@ -393,7 +259,7 @@ for (const { example, predicted } of regional) {
 }
 
 const results = {
-  model: NER_MODEL_ID,
+  model: MODEL_ID,
   runtime: 'onnxruntime-node (CPU), same weights and decoding as the extension',
   cpu: cpus()[0]?.model ?? 'unknown',
   seconds: Math.round((performance.now() - started) / 1000),
@@ -428,15 +294,15 @@ const table = (rows: typeof regionalCurve): string =>
   ].join('\n');
 const md = `# NER threshold calibration and regional coverage
 
-Model \`${NER_MODEL_ID}\` (${results.runtime}), run by \`node scripts/calibrate-ner.ts\` in \`extension/\` on ${results.cpu} (${results.seconds.toString()} s). Entity level, exact span and type; "overlap R" counts a value as found when a span of its type overlaps it (it would be partly masked). Span score = mean of its words' probabilities, as the extension computes it; one sentence at a time.
+Model \`${MODEL_ID}\` (${results.runtime}), run by \`node scripts/calibrate-ner.ts --model ${MODEL_ID}\` in \`extension/\` on ${results.cpu} (${results.seconds.toString()} s). Entity level, exact span and type; "overlap R" counts a value as found when a span of its type overlaps it (it would be partly masked). Span score = mean of its words' probabilities, as the extension computes it; one sentence at a time.
 
 "Stray P" counts as wrong only spans that overlap no real name or organisation (a span over ordinary words, which garbles the prompt or blocks a save); a span cut too short or too long, or of the other type, still masks a real value and counts as right there.
 
-Choice: among thresholds whose stray precision is at least ${pct(PRECISION_FLOOR * 100)} % on both sets, those whose recall (PERSON and ORG together, exact and overlap) is within ${RECALL_TOLERANCE.toString()} points of the best on the multi-region set; of these the highest: **${threshold.toFixed(2)}**. "Possible" band (shown in Review, P9, never masked automatically): scores from **${possibleFrom.toFixed(2)}** up to it, the lowest bound at which spans in the band are still at least ${pct(POSSIBLE_PRECISION * 100)} % stray-precise on both sets.
+Choice: among thresholds whose stray precision is at least ${pct(PRECISION_FLOOR * 100)} % on both sets, those whose recall (PERSON and ORG together, exact and overlap) is within ${RECALL_TOLERANCE.toString()} points of the best on the multi-region validation split; of these the highest: **${threshold.toFixed(2)}**. "Possible" band (shown in Review, P9, never masked automatically): scores from **${possibleFrom.toFixed(2)}** up to it, the lowest bound at which spans in the band are still at least ${pct(POSSIBLE_PRECISION * 100)} % stray-precise on both sets.
 
-## Multi-region prompt set (fictional, generated at run time)
+## Multi-region validation split (fictional, eval/dataset)
 
-${regional.length.toString()} prompts, ${locales.length.toString()} locales, ${PER_TEMPLATE.toString()} per template (CV, email, support ticket, reference letter, meeting notes, lower-case chat message); names and organisations from the stand-in word lists, seed 20261130.
+${regional.length.toString()} prompts, ${locales.length.toString()} locales: the generated dataset's validation split (its own templates and name words; see eval/dataset/DATA-CARD.md). Calibration never reads the evaluation split.
 
 ${table(regionalCurve)}
 
@@ -448,7 +314,7 @@ Lower-case chat prompts only:
 
 ${table(results.sets.multiRegion.lowercaseCurve)}
 
-## CoNLL-2003 English test (${conll.length.toString()} sentences, local copy, research use only)
+## CoNLL-2003 English valid (${conll.length.toString()} sentences, local copy, research use only)
 
 ${table(conllCurve)}
 
@@ -476,8 +342,11 @@ ${Object.entries(misses)
   .join('\n')}
 `;
 mkdirSync(OUT, { recursive: true });
-writeFileSync(`${OUT}results.json`, `${JSON.stringify(results, null, 2)}\n`);
-writeFileSync(`${OUT}results.md`, md);
+writeFileSync(
+  `${OUT}${OUT_NAME}.json`,
+  `${JSON.stringify(results, null, 2)}\n`,
+);
+writeFileSync(`${OUT}${OUT_NAME}.md`, md);
 console.log(
   `chosen ${threshold.toFixed(2)}, possible from ${possibleFrom.toFixed(2)}; ${results.seconds.toString()} s`,
 );

@@ -3,7 +3,8 @@
     .venv/Scripts/python generate.py                     # defaults below
     .venv/Scripts/python generate.py --train-per-region 500 --out out-small
 
-Writes <out>/eval.jsonl, <out>/train.jsonl and <out>/manifest.json, and
+Writes <out>/eval.jsonl, <out>/validation.jsonl, <out>/train.jsonl and
+<out>/manifest.json, and
 rewrites DATA-CARD.md next to this file (counts, sources, licences, the
 split checks and one example per region). Same seed, same Python and the
 pinned packages: the same bytes (manifest SHA-256).
@@ -26,10 +27,14 @@ from promptgen.render import LABELS, NER_LABELS, render
 from promptgen.templates import skeleton
 from promptgen.templates_eval import TEMPLATES as EVAL_TEMPLATES
 from promptgen.templates_train import TEMPLATES as TRAIN_TEMPLATES
+from promptgen.templates_validation import TEMPLATES as VALIDATION_TEMPLATES
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_SEED = 20261228
-TEMPLATES = {"eval": EVAL_TEMPLATES, "train": TRAIN_TEMPLATES}
+TEMPLATES = {"eval": EVAL_TEMPLATES, "validation": VALIDATION_TEMPLATES, "train": TRAIN_TEMPLATES}
+
+
+PAIRS = (("eval", "train"), ("eval", "validation"), ("validation", "train"))  # template skeletons
 
 
 class CheckError(RuntimeError):
@@ -65,11 +70,11 @@ def generate_split(split: str, per_region: int, seed: int) -> list[dict]:
 
 def check(records: dict[str, list[dict]]) -> dict:
     """The dataset's invariants; raises CheckError when one fails."""
-    eval_sk = {skeleton(t.text) for t in EVAL_TEMPLATES}
-    train_sk = {skeleton(t.text) for t in TRAIN_TEMPLATES}
-    shared_templates = eval_sk & train_sk
-    if shared_templates:
-        raise CheckError(f"templates shared: {sorted(shared_templates)}")
+    sk = {split: {skeleton(t.text) for t in templates} for split, templates in TEMPLATES.items()}
+    for a, b in PAIRS:
+        shared_templates = sk[a] & sk[b]
+        if shared_templates:
+            raise CheckError(f"templates shared by {a} and {b}: {sorted(shared_templates)}")
     words: dict[str, set[str]] = {}
     for split, items in records.items():
         found: set[str] = set()
@@ -86,12 +91,21 @@ def check(records: dict[str, list[dict]]) -> dict:
                 if span["label"] in ("PERSON", "ORG"):
                     found.update(splits.fold(w) for w in splits.name_words(record["text"][span["start"] : span["end"]]))
         words[split] = found
-    shared_words = words["eval"] & words["train"]
-    if shared_words:
-        raise CheckError(f"PERSON/ORG name words in both splits: {sorted(shared_words)[:20]}")
+    # Evaluation shares no name word with either split; validation may take
+    # training words where a locale's list has none of its own (counted).
+    for other in ("train", "validation"):
+        if "eval" not in words or other not in words:
+            continue
+        shared_words = words["eval"] & words[other]
+        if shared_words:
+            raise CheckError(f"PERSON/ORG name words in eval and {other}: {sorted(shared_words)[:20]}")
     return {
-        "templates": {"eval": len(EVAL_TEMPLATES), "train": len(TRAIN_TEMPLATES), "shared": 0},
-        "nameWords": {"eval": len(words["eval"]), "train": len(words["train"]), "shared": 0},
+        "templates": {**{split: len(templates) for split, templates in TEMPLATES.items()}, "shared": 0},
+        "nameWords": {
+            **{split: len(found) for split, found in words.items()},
+            "shared": 0,
+            "validationAlsoTrain": len(words.get("validation", set()) & words.get("train", set())),
+        },
     }
 
 
@@ -134,11 +148,11 @@ def table(header: list[str], rows: list[list[str]]) -> str:
 
 
 def card(manifest: dict, examples: dict[str, dict]) -> str:
-    ev, tr = manifest["stats"]["eval"], manifest["stats"]["train"]
+    ev, va, tr = manifest["stats"]["eval"], manifest["stats"]["validation"], manifest["stats"]["train"]
     regions = [region.key for region in R.REGIONS]
     names = {region.key: region.name for region in R.REGIONS}
     region_rows = [
-        [names[k], str(ev["byRegion"].get(k, 0)), str(tr["byRegion"].get(k, 0))] for k in regions
+        [names[k], str(ev["byRegion"].get(k, 0)), str(va["byRegion"].get(k, 0)), str(tr["byRegion"].get(k, 0))] for k in regions
     ]
     label_rows = [[names[k]] + [str(ev["labelsByRegion"].get(k, {}).get(label, 0)) for label in LABELS] for k in regions]
     train_label_totals = Counter()
@@ -147,10 +161,18 @@ def card(manifest: dict, examples: dict[str, dict]) -> str:
     eval_label_totals = Counter()
     for counts in ev["labelsByRegion"].values():
         eval_label_totals.update(counts)
-    totals_rows = [[label, str(eval_label_totals[label]), str(train_label_totals[label])] for label in LABELS]
-    hard_rows = [[h, str(ev["hard"].get(h, 0)), str(tr["hard"].get(h, 0))] for h in sorted(set(ev["hard"]) | set(tr["hard"]))]
-    cat_rows = [[c, str(ev["categories"].get(c, 0)), str(tr["categories"].get(c, 0))] for c in sorted(set(ev["categories"]) | set(tr["categories"]))]
-    locale_rows = [[loc, str(ev["locales"].get(loc, 0)), str(tr["locales"].get(loc, 0))] for loc in sorted(set(ev["locales"]) | set(tr["locales"]))]
+    validation_label_totals = Counter()
+    for counts in va["labelsByRegion"].values():
+        validation_label_totals.update(counts)
+    totals_rows = [[label, str(eval_label_totals[label]), str(validation_label_totals[label]), str(train_label_totals[label])] for label in LABELS]
+
+    def three(key: str) -> list[list[str]]:
+        keys = sorted(set(ev[key]) | set(va[key]) | set(tr[key]))
+        return [[k, str(ev[key].get(k, 0)), str(va[key].get(k, 0)), str(tr[key].get(k, 0))] for k in keys]
+
+    hard_rows = three("hard")
+    cat_rows = three("categories")
+    locale_rows = three("locales")
     example_blocks = []
     for k in regions:
         record = examples[k]
@@ -169,20 +191,21 @@ The generated files are not in git: run the generator to rebuild them
 
 Evaluation of PromptVeil's on-device detection (PERSON, ORG, ADDRESS from the
 model; the rule types for the end-to-end benchmark) across regions, and a
-separate, larger training split for fine-tuning (P12). Prompts are English
+separate, larger training split for fine-tuning (P12) with a validation
+split for choosing checkpoints and calibrating thresholds. Prompts are English
 chatbot requests with names, organisations and addresses from 14 regions.
 
 ## Build
 
 - Python {manifest['python']}, Faker {manifest['packages']['Faker']}, phonenumbers {manifest['packages']['phonenumbers']}.
-- Split sizes: {manifest['perRegion']['eval']} evaluation and {manifest['perRegion']['train']} training prompts per region.
-- Files: eval.jsonl (SHA-256 `{manifest['files']['eval.jsonl']}`), train.jsonl (`{manifest['files']['train.jsonl']}`).
-- Record fields: id, split, region, locale, script, category, template, hard (hard-case tags), text, spans (start, end, label, subtype, public), tokens, offsets, tags (BIO over every label; for NER training map labels other than {', '.join(NER_LABELS)} to O).
+- Split sizes: {manifest['perRegion']['eval']} evaluation, {manifest['perRegion']['validation']} validation and {manifest['perRegion']['train']} training prompts per region.
+- Files: eval.jsonl (SHA-256 `{manifest['files']['eval.jsonl']}`), validation.jsonl (`{manifest['files']['validation.jsonl']}`), train.jsonl (`{manifest['files']['train.jsonl']}`).
+- Record fields: id, split, region, locale, script, category, template, hard (hard-case tags), text, spans (start, end, label, subtype, public), places (unlabelled cities on their own: start, end), tokens, offsets, tags (BIO over every label; for NER training map labels other than {', '.join(NER_LABELS)} to O).
 
 ## Separation of the splits
 
-- Templates: {checks['templates']['eval']} evaluation and {checks['templates']['train']} training templates, written separately; shared skeletons: {checks['templates']['shared']}.
-- Names: every word of a PERSON or ORG value, and every word of an address's street, belongs to one split by a hash of its folded form (one word in four to evaluation). Structural words (street types, legal forms, kind words, titles, particles) are shared. Checked: PERSON/ORG name words {checks['nameWords']['eval']} (evaluation) and {checks['nameWords']['train']} (training), shared {checks['nameWords']['shared']}.
+- Templates: {checks['templates']['eval']} evaluation, {checks['templates']['validation']} validation and {checks['templates']['train']} training templates, written separately; skeletons shared by any two splits: {checks['templates']['shared']}.
+- Names: every word of a PERSON or ORG value, and every word of an address's street, belongs to one split by a hash of its folded form (one word in four to evaluation, one in eight to validation, the rest to training; the evaluation share is the same as before the validation split was added). Structural words (street types, legal forms, kind words, titles, particles) are shared. Checked: PERSON/ORG name words {checks['nameWords']['eval']} (evaluation), {checks['nameWords']['validation']} (validation) and {checks['nameWords']['train']} (training), shared between evaluation and the others {checks['nameWords']['shared']}. Validation draws training words where a locale's list has none in its own share: {checks['nameWords']['validationAlsoTrain']} of its words also occur in training (it chooses checkpoints and thresholds, never reports results).
 - Not separated: cities and postcodes inside addresses, the rule-type values (few published examples per type), and the structural words.
 
 ## Balance
@@ -193,7 +216,7 @@ so the label mix is the same across regions; differences come only from how
 a region's locales write a value (a value split by a line break, a name
 with one part).
 
-{table(['Region', 'Evaluation', 'Training'], region_rows)}
+{table(['Region', 'Evaluation', 'Validation', 'Training'], region_rows)}
 
 ### Labels per region (evaluation)
 
@@ -201,11 +224,11 @@ with one part).
 
 ### Labels in total
 
-{table(['Label', 'Evaluation', 'Training'], totals_rows)}
+{table(['Label', 'Evaluation', 'Validation', 'Training'], totals_rows)}
 
 ### Hard cases (prompts)
 
-{table(['Tag', 'Evaluation', 'Training'], hard_rows)}
+{table(['Tag', 'Evaluation', 'Validation', 'Training'], hard_rows)}
 
 - lowercase: names written in lower case (chat style).
 - script: names in Han, Devanagari, Arabic or Thai script inside English prompts.
@@ -215,11 +238,11 @@ with one part).
 
 ### Categories
 
-{table(['Category', 'Evaluation', 'Training'], cat_rows)}
+{table(['Category', 'Evaluation', 'Validation', 'Training'], cat_rows)}
 
 ### Locales
 
-{table(['Locale', 'Evaluation', 'Training'], locale_rows)}
+{table(['Locale', 'Evaluation', 'Validation', 'Training'], locale_rows)}
 
 ## Sources and licences
 
@@ -232,6 +255,24 @@ with one part).
 | SWIFT IBAN Registry examples | IBANs | published examples |
 | Published national ID examples (extension/tests/fixtures/identities.json, python-stdnum documentation, the issuers' own examples) | national IDs | published examples |
 | Generated in memory | cards (Luhn-valid, not published test numbers), secrets in vendor formats, public IPv4 addresses, dates of birth, example-domain emails | — |
+
+## Training use (P12) and other datasets considered
+
+The NER model of P12 (ml/train) trains on this dataset's training split and
+CoNLL-2003; it chooses checkpoints and calibrates thresholds on the
+validation split and CoNLL-2003 valid; the evaluation split is never
+uploaded or trained on and is read only to report results. For NER training (ml/train/kaggle/train.py) PERSON maps to PER, ORG to
+ORG, and the words of ADDRESS spans and of unlabelled cities to LOC
+(CoNLL's convention for addresses), except words with digits or without
+letters (house numbers, postcodes), which are O; rule types are O.
+
+| Dataset | Use | Licence and terms | Decision |
+|---|---|---|---|
+| This dataset (training and validation splits) | training, checkpoint choice, calibration | generated here; sources above | used |
+| CoNLL-2003 English (Tjong Kim Sang and De Meulder 2003; https://data.deepai.org/conll2003.zip, SHA-256 96a104d1…78a2c3) | training (train), checkpoint choice and calibration (valid), reporting (test) | Reuters Corpus (RCV1) texts, copyright Reuters / Thomson Reuters, available for research under the Reuters Corpus agreements (NIST); the shared task distributes the annotations; results are published widely | used: research use and publication of results allowed. Shipping a model trained on it in a commercial product is a separate question for the store submission (the interim model's base was trained on it too) |
+| ai4privacy pii-masking-300k / 400k | — | "AI4Privacy Dataset and Derivative Products License": academic and non-commercial use only; derivative works, redistribution and uploads need written permission | not used (a shipped model is a derivative work) |
+| ai4privacy open-pii-masking-500k | — | card metadata says CC BY 4.0, but its licensing section puts use and derivative works under the Llama 3.1 / 3.3 Community Licence (models trained on it must carry "Llama" in their name, "Built with Llama" notices) and says commercial use may need written permission | not used (terms conflict; obligations on any model trained on it) |
+| Tatoeba sentences, 29 languages (ml/train/corpus-sources.json) | choosing the pruned model's vocabulary only (never trained on) | CC BY 2.0 FR | used for vocabulary selection |
 
 ## Known limits
 
@@ -267,12 +308,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--eval-per-region", type=int, default=120)
+    parser.add_argument("--validation-per-region", type=int, default=200)
     parser.add_argument("--train-per-region", type=int, default=3000)
     parser.add_argument("--out", type=Path, default=HERE / "out")
     parser.add_argument("--no-card", action="store_true", help="do not rewrite DATA-CARD.md")
     args = parser.parse_args(argv)
     records = {
         "eval": generate_split("eval", args.eval_per_region, args.seed),
+        "validation": generate_split("validation", args.validation_per_region, args.seed),
         "train": generate_split("train", args.train_per_region, args.seed),
     }
     checks = check(records)
@@ -282,7 +325,7 @@ def main(argv: list[str] | None = None) -> int:
         "seed": args.seed,
         "python": platform.python_version(),
         "packages": {name: version(name) for name in ("Faker", "phonenumbers")},
-        "perRegion": {"eval": args.eval_per_region, "train": args.train_per_region},
+        "perRegion": {"eval": args.eval_per_region, "validation": args.validation_per_region, "train": args.train_per_region},
         "files": files,
         "checks": checks,
         "stats": {split: stats(items) for split, items in records.items()},
@@ -290,7 +333,7 @@ def main(argv: list[str] | None = None) -> int:
     (args.out / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     if not args.no_card:
         (HERE / "DATA-CARD.md").write_text(card(manifest, pick_examples(records["eval"])), encoding="utf-8", newline="\n")
-    print(f"eval {len(records['eval'])}, train {len(records['train'])}; checks passed; {args.out}")
+    print(f"eval {len(records['eval'])}, validation {len(records['validation'])}, train {len(records['train'])}; checks passed; {args.out}")
     return 0
 
 

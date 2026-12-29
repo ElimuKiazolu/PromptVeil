@@ -9,9 +9,13 @@
  * far more to evaluate than the same data as JSON text; it is emitted as
  * JSON.parse("…") instead, keeping the module cheap to import.
  */
+import { selectNerModel } from '../src/shared/ner-model.ts';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { build, type Plugin } from 'vite';
+
+/** The model this build ships (src/shared/ner-model.ts). */
+const BUILD_NER_MODEL = selectNerModel(process.env.PROMPTVEIL_NER_MODEL);
 
 const ENTRY = fileURLToPath(
   new URL('../src/core/detect/bundle.ts', import.meta.url),
@@ -60,7 +64,10 @@ export async function buildDetectionModule(mode: string): Promise<string> {
     logLevel: 'warn',
     mode,
     plugins: [phoneMetadataAsJson()],
-    define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+    define: {
+      'process.env.NODE_ENV': JSON.stringify('production'),
+      __PROMPTVEIL_NER_MODEL__: JSON.stringify(BUILD_NER_MODEL),
+    },
     build: {
       write: false,
       target: 'esnext',

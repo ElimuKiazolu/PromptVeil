@@ -2,7 +2,7 @@
 
 Every word of a PERSON or ORG value, and every word of an ADDRESS's street,
 belongs to exactly one split by a keyed hash of its folded form, so no name
-word of one split appears in the other. Structural words (street types,
+word of one split appears in another. Structural words (street types,
 legal forms, kind words, titles, particles) are shared on purpose: they are
 the same in every real prompt.
 """
@@ -12,10 +12,14 @@ import hashlib
 import re
 import unicodedata
 
-SPLITS = ("eval", "train")
+SPLITS = ("eval", "validation", "train")
 
-# One word in four goes to the evaluation split.
-EVAL_SHARE = 4
+# Of the hash's first byte modulo 8: 0 and 4 evaluation (one word in four,
+# as before the validation split existed, so the evaluation split did not
+# change), 1 validation (one in eight), the rest training.
+SHARES = 8
+EVAL_BUCKETS = (0, 4)
+VALIDATION_BUCKETS = (1,)
 
 _WORD = re.compile(r"[^\W\d_]+(?:['\N{RIGHT SINGLE QUOTATION MARK}][^\W\d_]+)*")
 
@@ -28,7 +32,12 @@ def fold(word: str) -> str:
 
 def bucket(word: str) -> str:
     digest = hashlib.sha256(("pv-split/1\0" + fold(word)).encode("utf-8")).digest()
-    return "eval" if digest[0] % EVAL_SHARE == 0 else "train"
+    share = digest[0] % SHARES
+    if share in EVAL_BUCKETS:
+        return "eval"
+    if share in VALIDATION_BUCKETS:
+        return "validation"
+    return "train"
 
 
 def words(value: str) -> list[str]:
@@ -42,6 +51,10 @@ def name_words(value: str) -> list[str]:
 
 def fits(value: str, split: str) -> bool:
     return all(bucket(w) == split for w in name_words(value))
+
+
+def fits_any(value: str, allowed: tuple[str, ...]) -> bool:
+    return all(bucket(w) in allowed for w in name_words(value))
 
 
 def add_structural(items: object) -> None:

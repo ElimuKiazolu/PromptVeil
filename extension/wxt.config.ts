@@ -11,7 +11,7 @@ import {
   NER_ORT_FILES,
   NER_WORKER_FILE,
 } from './scripts/build-ner.ts';
-import { NER_MODEL_ID, NER_OFFSCREEN_PAGE } from './src/shared/ner-model.ts';
+import { NER_OFFSCREEN_PAGE, selectNerModel } from './src/shared/ner-model.ts';
 
 /**
  * The detection module, loaded by the ChatGPT content script after the page
@@ -64,6 +64,9 @@ const BENCH_MODES: Partial<Record<string, { crossOriginIsolated: boolean }>> = {
   bench: { crossOriginIsolated: true },
   'bench-nocoi': { crossOriginIsolated: false },
 };
+
+/** The NER model this build ships (src/shared/ner-model.ts). */
+const NER_MODEL_ID = selectNerModel(process.env.PROMPTVEIL_NER_MODEL);
 
 /** NFR4: the package, and the model in it, stay under these sizes. */
 const MAX_PACKAGE_BYTES = 100 * 1000 * 1000;
@@ -118,6 +121,7 @@ export default defineConfig({
   webExt: { disabled: true },
   vite: () => ({
     plugins: [tailwindcss()],
+    define: { __PROMPTVEIL_NER_MODEL__: JSON.stringify(NER_MODEL_ID) },
     // ONNX Runtime in its WASM-only, external-WASM form (see
     // scripts/build-ner.ts): the benchmark worker gets the same build, so no
     // bundler emits a second copy of the wasm.

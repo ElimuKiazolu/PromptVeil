@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { NER_POSSIBLE_FROM } from '@/src/core/detect/ner/labels.ts';
 import { mergeNer } from '@/src/core/detect/ner/merge.ts';
 import type { NerSpan } from '@/src/core/detect/ner/run.ts';
 import {
@@ -72,10 +73,10 @@ describe('mergeNer', () => {
       text,
       [],
       [
-        span(text, 'Dana Whitfield', 'person', 0.35),
-        span(text, 'Ola Brennan', 'person', 0.29),
+        span(text, 'Dana Whitfield', 'person', NER_POSSIBLE_FROM + 0.05),
+        span(text, 'Ola Brennan', 'person', NER_POSSIBLE_FROM - 0.01),
       ],
-      { threshold: 0.4, entityTypes: ALL, publicNames: null },
+      { threshold: 0.9, entityTypes: ALL, publicNames: null },
     );
     expect(summary(found)).toEqual(['PERSON:possible:Dana Whitfield']);
   });
