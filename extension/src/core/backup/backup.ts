@@ -1,6 +1,6 @@
 /**
  * The settings backup (P10.2): settings, per-type policies, profiles, value
- * lists, custom terms and own stand-ins in one file, encrypted with a
+ * lists, custom terms, own stand-ins and concepts (FB-1.4) in one file, encrypted with a
  * passphrase the user chooses, since the lists hold real values. The key
  * comes from PBKDF2-SHA-256 (600,000 iterations, a random 16-byte salt);
  * the content is AES-GCM 256 with a random 96-bit IV, and the format and
@@ -22,6 +22,11 @@ export interface BackupContent {
   readonly settings: Record<string, unknown>;
   /** The user's rules, as policy.save requests (validated again). */
   readonly rules: readonly Record<string, unknown>[];
+  /**
+   * The user's concepts (FB-1.4), as concept.save contents (validated
+   * again); absent in backups made before concepts existed.
+   */
+  readonly concepts?: readonly Record<string, unknown>[];
 }
 
 export type BackupProblem =
@@ -200,7 +205,11 @@ export async function decryptBackup(
     content === null ||
     (content as Record<string, unknown>).format !== CONTENT_FORMAT ||
     typeof (content as Record<string, unknown>).settings !== 'object' ||
-    !Array.isArray((content as Record<string, unknown>).rules)
+    !Array.isArray((content as Record<string, unknown>).rules) ||
+    !(
+      (content as Record<string, unknown>).concepts === undefined ||
+      Array.isArray((content as Record<string, unknown>).concepts)
+    )
   ) {
     throw new BackupError('invalid');
   }

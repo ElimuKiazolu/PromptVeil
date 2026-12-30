@@ -21,6 +21,7 @@ export const ENTITY_TYPES = [
   'PASSPORT',
   'POSTCODE',
   'CUSTOM',
+  'CONCEPT',
 ] as const;
 
 export type EntityType = (typeof ENTITY_TYPES)[number];
@@ -79,7 +80,9 @@ export type DetectionSource =
   | 'custom'
   | 'manual'
   /** A name part the site's vault knows as one person's (P8.4). */
-  | 'site';
+  | 'site'
+  /** A sentence about one of the user's concepts (FB-1.4). */
+  | 'concept';
 
 /**
  * confirmed: masked automatically. possible: the kind of value is unclear
@@ -125,6 +128,8 @@ export interface Detection {
    * conversation.
    */
   kept?: KeptReason;
+  /** CONCEPT detections: the id of the user's concept the sentence is about. */
+  concept?: string;
 }
 
 export type KeptReason = 'public-name' | 'short-text';

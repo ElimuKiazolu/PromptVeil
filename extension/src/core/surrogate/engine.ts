@@ -35,6 +35,10 @@ import {
 import { cardStandIn } from './card.ts';
 import { cryptoStandIn, isWellFormedCryptoStandIn } from './crypto.ts';
 import { dobStandIn, isWellFormedDobStandIn } from './dob.ts';
+import {
+  conceptSentenceStandIn,
+  isWellFormedConceptStandIn,
+} from './concept.ts';
 import { customStandIn, isWellFormedCustomStandIn } from './custom.ts';
 import {
   emailLocale,
@@ -161,6 +165,8 @@ function generatorFor(request: StandInRequest): Generator {
       return dobStandIn;
     case 'CUSTOM':
       return customStandIn;
+    case 'CONCEPT':
+      return conceptSentenceStandIn;
     case 'NATIONAL_ID':
       if (request.subtype !== null && SPECS.has(request.subtype)) {
         return nationalIdStandIn;
@@ -219,6 +225,8 @@ export function isWellFormedStandIn(
       return isWellFormedDobStandIn(standIn, request);
     case 'CUSTOM':
       return isWellFormedCustomStandIn(standIn, request.value);
+    case 'CONCEPT':
+      return isWellFormedConceptStandIn(standIn, request.value);
     case 'NATIONAL_ID': {
       const spec =
         request.subtype === null ? undefined : SPECS.get(request.subtype);

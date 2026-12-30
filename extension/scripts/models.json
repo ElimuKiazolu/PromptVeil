@@ -111,8 +111,66 @@
         {
           "path": "MODEL_CARD.md",
           "asset": "MODEL_CARD.md",
-          "size": 15315,
-          "sha256": "1b6605f3141391e08143a0e8be61a9c9a6e3204e2123cc529d9a5de77c130721"
+          "size": 15511,
+          "sha256": "a543b4710a2755ba0ce9f80294c100f194ac7bcd70740d14f0f9e2f02dfee30a"
+        }
+      ]
+    },
+    {
+      "id": "promptveil-embed-minilm-1",
+      "release": {
+        "repo": "ElimuKiazolu/PromptVeil",
+        "tag": "embed-minilm-1"
+      },
+      "note": "Sentence-embedding model for private topics (FB-1.4 concept masking): sentence-transformers/all-MiniLM-L6-v2 (Apache-2.0), ONNX int8 by ml/embed/convert.py. Shipped in every build; loaded only when the user defines a topic.",
+      "files": [
+        {
+          "path": "onnx/model_quantized.onnx",
+          "asset": "model_quantized.onnx",
+          "size": 22996637,
+          "sha256": "fc7c73420b5779036577931d35af1983423fa2fce30b0c25fa26661b966f30e4"
+        },
+        {
+          "path": "config.json",
+          "asset": "config.json",
+          "size": 636,
+          "sha256": "038a9fbf343363a7b9f8296a0a8402375e8e4e24f612ee4d7f1ec6fa67548508"
+        },
+        {
+          "path": "tokenizer.json",
+          "asset": "tokenizer.json",
+          "size": 711661,
+          "sha256": "da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "asset": "tokenizer_config.json",
+          "size": 1529,
+          "sha256": "46ac231e9b955a8af80fc7f23a0ecc65b524f1df84a02c2c82cbca354fb207b4"
+        },
+        {
+          "path": "special_tokens_map.json",
+          "asset": "special_tokens_map.json",
+          "size": 732,
+          "sha256": "5aa43c2f985a25296d5a5ce621c2f77376ca8091a47993c492fd5460b895b140"
+        },
+        {
+          "path": "LICENSE",
+          "asset": "LICENSE",
+          "size": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        },
+        {
+          "path": "NOTICE",
+          "asset": "NOTICE",
+          "size": 709,
+          "sha256": "befb09f8f831478ff5a07de571bce6f34a032c9027fde0b996385c465858b711"
+        },
+        {
+          "path": "MODEL_CARD.md",
+          "asset": "MODEL_CARD.md",
+          "size": 3913,
+          "sha256": "6706036d8ec251367b7e4480d60c3cd871d1f390672f0624a3840d8ed06d63d6"
         }
       ]
     }

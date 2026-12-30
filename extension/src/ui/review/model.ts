@@ -27,6 +27,17 @@ export const CHOICES: readonly Choice[] = [
   'own',
 ];
 
+/**
+ * The choices offered for a value: a sentence about a concept (FB-1.4) is
+ * masked or sent as written (its rules live on the options page); a date
+ * of birth takes no own stand-in.
+ */
+export function choicesFor(item: ReviewItem): readonly Choice[] {
+  if (item.item.type === 'CONCEPT') return ['mask', 'release'];
+  if (item.item.type === 'DOB') return CHOICES.filter((c) => c !== 'own');
+  return CHOICES;
+}
+
 export function choiceLabel(choice: Choice, item: ReviewItem): string {
   switch (choice) {
     case 'mask':
@@ -157,18 +168,17 @@ export function previewPieces(
     if (span.start < cursor) continue;
     const row = rows.get(span.key);
     if (row === undefined) continue;
+    // Sent as written: nothing to mark; values inside it (a sentence about
+    // a concept holds an email, say) still are.
+    if (!isMasked(row.choice)) continue;
     if (span.start > cursor) {
       pieces.push({ text: text.slice(cursor, span.start), standIn: false });
     }
-    if (isMasked(row.choice)) {
-      const own = row.choice === 'own' ? row.own.trim() : '';
-      pieces.push({
-        text: own !== '' && !row.item.existing ? own : row.item.standIn,
-        standIn: true,
-      });
-    } else {
-      pieces.push({ text: text.slice(span.start, span.end), standIn: false });
-    }
+    const own = row.choice === 'own' ? row.own.trim() : '';
+    pieces.push({
+      text: own !== '' && !row.item.existing ? own : row.item.standIn,
+      standIn: true,
+    });
     cursor = span.end;
   }
   if (cursor < text.length) {

@@ -4,13 +4,16 @@
  * Loads the tokenizer and the int8 model from the extension's own files
  * (`allowRemoteModels = false`, ONNX Runtime's WASM from `ort/`; nothing is
  * fetched from the network), then answers detect requests one at a time with
- * spans in the text it was given. Text and spans exist only in memory; the
- * worker never logs them.
+ * spans in the text it was given. Embed requests (FB-1.4 concept masking)
+ * load the sentence-embedding model the same way, on the first one only, so
+ * a user without concepts never loads it. Text, spans and embeddings exist
+ * only in memory; the worker never logs them.
  *
  * Messages in: `NerWorkerInit` once, then `NerWorkerRequest`s. Messages out:
  * `NerWorkerEvent`s (see ner-worker-protocol.ts).
  */
 import {
+  AutoModel,
   AutoModelForTokenClassification,
   AutoTokenizer,
   env,
@@ -26,6 +29,7 @@ import {
   type NerSpan,
 } from '../core/detect/ner/run.ts';
 import type { NerErrorCode } from '../shared/ner-protocol.ts';
+import { createEmbedModel, type EmbedModel } from './embed-model.ts';
 import { createNerModel, NerLoadError } from './ner-model.ts';
 import {
   isNerWorkerInit,
@@ -50,7 +54,8 @@ interface Loaded {
   readonly model: NerModel;
 }
 
-async function load(init: NerWorkerInit): Promise<Loaded> {
+/** The runtime's settings: the extension's own files only. */
+function configure(init: NerWorkerInit): void {
   env.allowRemoteModels = false;
   env.allowLocalModels = true;
   env.localModelPath = init.modelBase;
@@ -63,6 +68,10 @@ async function load(init: NerWorkerInit): Promise<Loaded> {
   // the extension's CSP refuses for workers).
   wasm.wasmPaths = init.wasmBase;
   wasm.numThreads = init.threads;
+}
+
+async function load(init: NerWorkerInit): Promise<Loaded> {
+  configure(init);
   let tokenizer: PreTrainedTokenizer;
   let model: PreTrainedModel;
   try {
@@ -80,8 +89,23 @@ async function load(init: NerWorkerInit): Promise<Loaded> {
   return { model: createNerModel(tokenizer, model) };
 }
 
+async function loadEmbed(init: NerWorkerInit): Promise<EmbedModel> {
+  configure(init);
+  try {
+    const tokenizer = await AutoTokenizer.from_pretrained(init.embedModelId);
+    const model = await AutoModel.from_pretrained(init.embedModelId, {
+      dtype: 'q8',
+      device: 'wasm',
+    });
+    return createEmbedModel(tokenizer, model);
+  } catch (error) {
+    throw new NerLoadError(error instanceof Error ? error.name : 'load failed');
+  }
+}
+
 let init: NerWorkerInit | null = null;
 let loading: Promise<Loaded> | null = null;
+let embedLoading: Promise<EmbedModel> | null = null;
 /** Requests run one at a time, in arrival order. */
 let queue: Promise<void> = Promise.resolve();
 
@@ -95,6 +119,27 @@ function loaded(): { promise: Promise<Loaded>; fresh: boolean } {
     if (loading === promise) loading = null;
   });
   return { promise, fresh: true };
+}
+
+async function timedEmbedLoad(): Promise<{
+  model: EmbedModel;
+  loadMs: number;
+}> {
+  const start = performance.now();
+  let fresh = false;
+  if (!embedLoading) {
+    if (!init) throw new NerLoadError('worker not initialised');
+    const promise = loadEmbed(init);
+    embedLoading = promise;
+    fresh = true;
+    // A failed load is not kept: the next request tries again.
+    promise.catch(() => {
+      if (embedLoading === promise) embedLoading = null;
+    });
+  }
+  const model = await embedLoading;
+  if (fresh) post({ type: 'progress', loaded: true });
+  return { model, loadMs: fresh ? performance.now() - start : 0 };
 }
 
 async function timedLoad(): Promise<{ loaded: Loaded; loadMs: number }> {
@@ -118,6 +163,22 @@ self.addEventListener('message', (event: MessageEvent<unknown>) => {
       if (data.type === 'warm') {
         const { loadMs } = await timedLoad();
         post({ type: 'warmed', id: data.id, loadMs });
+        return;
+      }
+      if (data.type === 'embed') {
+        const { model, loadMs } = await timedEmbedLoad();
+        const start = performance.now();
+        const vectors: number[][] = [];
+        for (const text of data.texts) {
+          vectors.push(Array.from(await model.embed(text)));
+          post({ type: 'progress', loaded: true });
+        }
+        post({
+          type: 'embedded',
+          id: data.id,
+          vectors,
+          timings: { loadMs, inferMs: performance.now() - start },
+        });
         return;
       }
       const { loaded: ready, loadMs } = await timedLoad();

@@ -4,6 +4,7 @@
  * model and ONNX Runtime files.
  */
 import { browser } from 'wxt/browser';
+import { EMBED_MODEL_ID } from '../shared/embed-model.ts';
 import { NER_MODEL_ID } from '../shared/ner-model.ts';
 import { nerThreads, startNerDocument } from './ner-document.ts';
 
@@ -25,6 +26,7 @@ startNerDocument({
     modelBase: inExtension('models/'),
     wasmBase: inExtension('ort/'),
     modelId: NER_MODEL_ID,
+    embedModelId: EMBED_MODEL_ID,
     threads: nerThreads(
       navigator.hardwareConcurrency,
       isolated,

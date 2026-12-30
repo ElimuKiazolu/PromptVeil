@@ -141,13 +141,32 @@ describe('NER port and worker messages', () => {
       modelBase: 'x/',
       wasmBase: 'y/',
       modelId: 'm',
+      embedModelId: 'e',
       threads: 1,
     };
     expect(isNerWorkerInit(init)).toBe(true);
+    expect(isNerWorkerInit({ ...init, embedModelId: 3 })).toBe(false);
     expect(isNerWorkerInit({ ...init, modelBase: 'x' })).toBe(false);
     expect(isNerWorkerInit({ ...init, threads: 0 })).toBe(false);
     expect(isNerWorkerRequest({ type: 'warm', id: 0 })).toBe(true);
     expect(isNerWorkerEvent({ type: 'crashed' })).toBe(true);
     expect(isNerWorkerEvent({ type: 'warmed', id: 1, loadMs: -1 })).toBe(false);
+    // Sentence embeddings (FB-1.4): one vector of the model's size per text.
+    expect(isNerWorkerRequest({ type: 'embed', id: 2, texts: ['a b c'] })).toBe(
+      true,
+    );
+    const vector = Array.from({ length: 384 }, () => 0.05);
+    const timings = { loadMs: 0, inferMs: 1 };
+    expect(
+      isNerWorkerEvent({ type: 'embedded', id: 2, vectors: [vector], timings }),
+    ).toBe(true);
+    expect(
+      isNerWorkerEvent({
+        type: 'embedded',
+        id: 2,
+        vectors: [vector.slice(1)],
+        timings,
+      }),
+    ).toBe(false);
   });
 });

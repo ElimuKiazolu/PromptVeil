@@ -69,11 +69,21 @@ import type {
   StandInRequest,
 } from '../surrogate/types.ts';
 import { checkOwnStandIn, type StandInCheck } from '../surrogate/own.ts';
+import { createEmbedCache, type EmbedBatch } from '../concepts/cache.ts';
+import {
+  anchorTexts,
+  conceptDetections,
+  indexConcept,
+  isMeaningUnit,
+  matchUnits,
+  type ConceptHit,
+} from '../concepts/match.ts';
+import type { Concept } from '../concepts/types.ts';
 import { localeForRegion, type LocaleId } from '../surrogate/words/locales.ts';
 import { createWordStore, type WordLoader } from '../surrogate/words/store.ts';
 
 /** Changes whenever the module's exports change shape. */
-export const DETECTION_API_VERSION = 14;
+export const DETECTION_API_VERSION = 15;
 
 export interface DetectionConfig {
   readonly homeRegions: readonly CountryCode[];
@@ -101,6 +111,19 @@ export interface NerAccess {
   readonly loadCommonWords: () => Promise<unknown>;
   /** Reads the ordinary-word list (public/lists/ordinary-words.json). */
   readonly loadOrdinaryWords: () => Promise<unknown>;
+  /** Sentence embeddings for concept masking (FB-1.4). */
+  readonly embed?: EmbedBatch;
+}
+
+/** The user's concepts found in a text (FB-1.4). */
+export interface ConceptsFound {
+  /** Sentences to mask (confirmed) or to review (possible). */
+  readonly detections: Detection[];
+  /**
+   * Sentences about a concept the user blocks (the send must stop), with
+   * their vault normal form (for the request net's forms).
+   */
+  readonly blocked: (ConceptHit & { readonly normalised: string })[];
 }
 
 /** One replacement the send pipeline made: [start, end) of the original became `text`. */
@@ -163,6 +186,21 @@ export interface DetectionRuntime {
   scan(text: string, urgency: ScanUrgency): Promise<Detection[]>;
   /** Forgets cached results (they hold real values). */
   clear(): void;
+  /**
+   * The user's concepts in this text (FB-1.4): each sentence matched by
+   * keywords and by meaning (`threshold`, the calibrated cosine). Nothing is
+   * embedded without concepts. `standIns` (those the chat issued) are left
+   * out of the text first: a topic's own stand-in phrase reads like the
+   * topic. Remembers each matched sentence's stand-in phrase for
+   * standIn(). Rejects when embeddings cannot be had (the Send waiting for
+   * them fails closed).
+   */
+  concepts(
+    text: string,
+    concepts: readonly Concept[],
+    threshold: number,
+    standIns?: readonly string[],
+  ): Promise<ConceptsFound>;
   /**
    * Single capitalised name words outside `detections` that may be a name
    * part the site's vault knows (P8.4; names/site-parts.ts guards).
@@ -360,10 +398,16 @@ export function createDetection(
     );
   };
   let current = config;
+  const embeddings =
+    ner?.embed === undefined ? null : createEmbedCache(ner.embed);
+  /** Stand-in phrases of the sentences concepts matched, by normal form. */
+  const conceptPhrases = new Map<string, string>();
+  const PHRASES_KEPT = 500;
   const env = (): StandInEnvironment => ({
     words,
     preferredLocales: preferredLocales(current),
     keepCity: current.keepCity,
+    conceptPhrase: (normalised) => conceptPhrases.get(normalised),
   });
   /**
    * The model's names repaired (names/fix-spans.ts, P8.4): a given and a
@@ -527,7 +571,67 @@ export function createDetection(
       urgency === 'message'
         ? messageScanner.analyse(text)
         : scanner.analyse(text),
+    concepts: async (text, concepts, threshold, standIns = []) => {
+      if (concepts.length === 0) return { detections: [], blocked: [] };
+      const units = nerUnits(withoutStandIns(text, standIns));
+      const meaning = units.filter((unit) => isMeaningUnit(unit.text));
+      const anchorsOf = concepts.map(anchorTexts);
+      const wanted = [...anchorsOf.flat(), ...meaning.map((u) => u.text)];
+      if (wanted.length > 0 && embeddings === null) {
+        throw new Error('no embedding model');
+      }
+      const vectors =
+        embeddings === null || wanted.length === 0
+          ? []
+          : await embeddings.vectors(wanted);
+      const byText = new Map<string, Float32Array>();
+      for (const [i, value] of wanted.entries()) {
+        const vector = vectors[i];
+        if (vector !== undefined) byText.set(value, vector);
+      }
+      const index = concepts.map((concept, i) =>
+        indexConcept(
+          concept,
+          (anchorsOf[i] ?? []).flatMap((anchor) => {
+            const vector = byText.get(anchor);
+            return vector === undefined ? [] : [vector];
+          }),
+        ),
+      );
+      const hits = matchUnits(
+        units,
+        units.map((unit) =>
+          isMeaningUnit(unit.text) ? (byText.get(unit.text) ?? null) : null,
+        ),
+        index,
+        threshold,
+      );
+      const detections = conceptDetections(hits);
+      for (const detection of detections) {
+        const concept = concepts.find((c) => c.id === detection.concept);
+        if (concept === undefined) continue;
+        const key = normaliseReal('CONCEPT', null, null, detection.value);
+        conceptPhrases.delete(key);
+        conceptPhrases.set(key, concept.standIn);
+      }
+      while (conceptPhrases.size > PHRASES_KEPT) {
+        const oldest = conceptPhrases.keys().next();
+        if (oldest.done === true) break;
+        conceptPhrases.delete(oldest.value);
+      }
+      return {
+        detections,
+        blocked: hits
+          .filter((hit) => hit.action === 'block')
+          .map((hit) => ({
+            ...hit,
+            normalised: normaliseReal('CONCEPT', null, null, hit.text),
+          })),
+      };
+    },
     clear: () => {
+      embeddings?.clear();
+      conceptPhrases.clear();
       analyzer.clear();
       scanner.clear();
       messageScanner.clear();
@@ -651,6 +755,31 @@ export function createDetection(
       previousMessageScanner.clear();
     },
   };
+}
+
+/**
+ * `text` with every occurrence of the stand-ins blanked (spaces, so offsets
+ * stay): what is left is the user's own text.
+ */
+export function withoutStandIns(
+  text: string,
+  standIns: readonly string[],
+): string {
+  let out = text;
+  for (const standIn of standIns) {
+    if (standIn === '') continue;
+    let from = 0;
+    for (;;) {
+      const at = out.indexOf(standIn, from);
+      if (at === -1) break;
+      out =
+        out.slice(0, at) +
+        ' '.repeat(standIn.length) +
+        out.slice(at + standIn.length);
+      from = at + standIn.length;
+    }
+  }
+  return out;
 }
 
 /**

@@ -50,6 +50,8 @@ export interface InPageUiOptions {
   readonly check: (item: ReviewItem, standIn: string) => StandInCheck;
   /** Stores the rules a Review send makes. */
   readonly save: (rules: readonly PolicySaveRequest[]) => Promise<void>;
+  /** The label of the user's concept a sentence is about (FB-1.4). */
+  readonly conceptLabel?: (id: string) => string | undefined;
   /** chrome.runtime.getURL, for the bundled font. */
   readonly urlOf: (path: string) => string;
   /** Tooltips on restored values switched on (settings). */
@@ -102,6 +104,8 @@ export function blockCause(reason: DevReason): BlockCause {
       return 'handoff';
     case 'policy-failed':
       return 'rules';
+    case 'concept-blocked':
+      return 'topic';
     default:
       return 'check';
   }
@@ -297,6 +301,9 @@ export function startInPageUi(options: InPageUiOptions): InPageUi {
           }),
         check: options.check,
         save: options.save,
+        ...(options.conceptLabel === undefined
+          ? {}
+          : { conceptLabel: options.conceptLabel }),
       });
       devlog(answer === null ? 'review.cancelled' : 'review.sent');
       if (answer !== null) setMark({ kind: 'checking' });

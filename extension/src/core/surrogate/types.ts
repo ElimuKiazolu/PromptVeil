@@ -44,6 +44,11 @@ export interface StandInEnvironment {
   readonly preferredLocales: readonly LocaleId[];
   /** ADDRESS: keep the city (settings.keepCity). */
   readonly keepCity: boolean;
+  /**
+   * CONCEPT: the stand-in phrase of the concept a sentence (by its normal
+   * form) is about, as the detection module found it (FB-1.4).
+   */
+  readonly conceptPhrase?: (normalised: string) => string | undefined;
 }
 
 export interface StandIn {

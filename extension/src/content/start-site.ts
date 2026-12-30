@@ -78,6 +78,8 @@ import {
 } from '@/src/core/policy/apply.ts';
 import { policyKey } from '@/src/core/policy/types.ts';
 import { withTerms } from '@/src/core/policy/terms.ts';
+import { ConceptBlockedError } from '@/src/core/concepts/types.ts';
+import { CONCEPT_THRESHOLD } from '@/src/shared/embed-model.ts';
 import {
   MAX_LOG_STAND_INS,
   type LogAction,
@@ -93,6 +95,7 @@ import { promptKey } from '@/src/core/net/prompt-field.ts';
 import { SITE_NAMES } from '@/src/core/notice/text.ts';
 import type { StandInProblem } from '@/src/core/surrogate/own.ts';
 import { createPolicyClient } from './policies.ts';
+import { createConceptClient } from './concepts.ts';
 import { startCopyRestore } from './copy-restore.ts';
 import { startRenameBox } from './rename-box.ts';
 import {
@@ -232,6 +235,13 @@ export function startSite(
     profile: () => current.profile.id,
   });
   void policies.ready().catch(() => undefined);
+  // The user's concepts (FB-1.4; options page): inert while there are none.
+  const concepts = createConceptClient({
+    messenger,
+    runtime: browser.runtime,
+    profile: () => current.profile.id,
+  });
+  void concepts.ready().catch(() => undefined);
   const detection = createLazyDetection({
     // The module is set up with the stored settings, so it waits for them.
     load: async () => {
@@ -248,6 +258,7 @@ export function startSite(
           loadPublicNames,
           loadCommonWords,
           loadOrdinaryWords,
+          embed: ner.embed,
         },
       ),
   });
@@ -309,10 +320,29 @@ export function startSite(
       (value) => runtime.normalise(value),
       modeOf,
     );
-    return withoutIssued(
+    const detections = withoutIssued(
       text,
       applied.detections,
       session.issued().map((value) => value.standIn),
+    );
+    // The user's concepts (FB-1.4): a list that cannot be read blocks.
+    const inForce = await concepts.ready();
+    if (inForce.length === 0) return detections;
+    const about = await runtime.concepts(
+      text,
+      inForce,
+      CONCEPT_THRESHOLD,
+      session.issued().map((value) => value.standIn),
+    );
+    if (about.blocked.length > 0) {
+      devlog('concept.blocked', { count: about.blocked.length });
+      throw new ConceptBlockedError(about.blocked.length);
+    }
+    const sentences = about.detections.filter(
+      (sentence) => !session.isIssued(sentence.value),
+    );
+    return [...detections, ...sentences].sort(
+      (a, b) => a.start - b.start || b.end - a.end,
     );
   };
   /**
@@ -847,6 +877,8 @@ export function startSite(
     tooltips: () => current.restoreTooltips,
     profileName: () => current.profile.name,
     urlOf: (path) => browser.runtime.getURL(path as '/'),
+    conceptLabel: (id) =>
+      concepts.current().find((concept) => concept.id === id)?.label,
     save: async (rules) => {
       // Rules the panel saves belong to the active work profile (FB-1.3),
       // so a never-mask choice in one profile never weakens another.
@@ -1132,7 +1164,15 @@ export function startSite(
     onStatus: (status) => {
       ui.status(status);
       if (status.kind === 'cancelled') logEvent('cancelled', [], []);
-      if (status.kind === 'blocked') logEvent('blocked', [], []);
+      if (status.kind === 'blocked') {
+        // A send stopped for a topic the user blocks (FB-1.4) is logged as
+        // one; no text of it is.
+        logEvent(
+          'blocked',
+          status.reason === 'concept-blocked' ? ['CONCEPT'] : [],
+          [],
+        );
+      }
     },
     onInterceptor: (interceptor) => {
       ui.useInterceptor(interceptor);
@@ -1140,6 +1180,7 @@ export function startSite(
     onStopped: () => {
       ui.stopped();
       policies.dispose();
+      concepts.dispose();
     },
     onRestorer: (restored) => {
       ui.useRestored(restored, session.source);
@@ -1219,6 +1260,31 @@ export function startSite(
           publishDrafts();
         }
         await runtime.prepare(text);
+        // A sentence about a concept the user blocks (FB-1.4): its forms
+        // reach the net at once; a Send of this draft will be stopped.
+        const inForce = concepts.current();
+        if (inForce.length > 0) {
+          const about = await runtime.concepts(
+            text,
+            inForce,
+            CONCEPT_THRESHOLD,
+            session.issued().map((value) => value.standIn),
+          );
+          if (about.blocked.length > 0) {
+            if (draftValues.get(editor)?.run !== run) return;
+            draftValues.set(editor, {
+              run,
+              forms: [
+                ...(draftValues.get(editor)?.forms ?? []),
+                ...about.blocked.flatMap((hit) =>
+                  netForms('CONCEPT', hit.text, hit.normalised),
+                ),
+              ],
+            });
+            publishDrafts();
+            return;
+          }
+        }
         // The vault lookup a Send of this draft needs, done ahead.
         await pipeline.prepare(text, (items) => {
           // A newer analysis of this editor, or a clear, came first.

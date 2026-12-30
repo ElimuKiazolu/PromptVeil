@@ -102,5 +102,8 @@ export function normaliseReal(
     case 'DATE':
     case 'CUSTOM':
       return value.normalize('NFC').trim();
+    // A sentence about one of the user's concepts (FB-1.4), spaces folded.
+    case 'CONCEPT':
+      return value.normalize('NFC').replace(/\s+/gu, ' ').trim();
   }
 }

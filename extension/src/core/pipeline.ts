@@ -93,6 +93,8 @@ export const MASKABLE_TYPES: ReadonlySet<EntityType> = new Set<EntityType>([
   'CRYPTO',
   /** The user's custom terms (F6). */
   'CUSTOM',
+  /** Sentences about the user's concepts (FB-1.4). */
+  'CONCEPT',
 ]);
 
 export type PreparedValue =
@@ -1137,7 +1139,10 @@ export function createPipeline(options: PipelineOptions): Pipeline {
       if (isIssued(detection.value) || isSpikeStandIn(detection.value)) {
         continue;
       }
+      // A sentence about a concept (FB-1.4) holds the values masked inside
+      // it: listed all the same (masked whole, or sent with them masked).
       if (
+        detection.type !== 'CONCEPT' &&
         masked.some(
           (span) =>
             span.detection.start < detection.end &&
@@ -1314,6 +1319,9 @@ export function createPipeline(options: PipelineOptions): Pipeline {
           standIn,
           existing: standIn !== '' && isIssued(standIn),
           count: candidate.count,
+          ...(candidate.detection.concept === undefined
+            ? {}
+            : { concept: candidate.detection.concept }),
         };
       });
       const reviewSpans = [
@@ -1434,6 +1442,27 @@ export function createPipeline(options: PipelineOptions): Pipeline {
       return sent;
     };
     let nextReadings = 0;
+    // A sentence about one of the user's concepts that is masked (FB-1.4)
+    // takes the values inside it along: their spans go, and so do their
+    // items unless the value appears outside such a sentence too. A
+    // sentence sent as written keeps them (masked as usual).
+    const sentences = spans.filter((span) => span.detection.type === 'CONCEPT');
+    if (sentences.length > 0) {
+      const inside = (span: { detection: Detection }): boolean =>
+        span.detection.type !== 'CONCEPT' &&
+        sentences.some(
+          (outer) =>
+            outer.detection.start <= span.detection.start &&
+            span.detection.end <= outer.detection.end,
+        );
+      const dropped = new Set(
+        spans.filter((span) => inside(span)).map((span) => span.key),
+      );
+      spans = spans.filter((span) => !inside(span));
+      for (const key of dropped) {
+        if (!spans.some((span) => span.key === key)) items.delete(key);
+      }
+    }
     if (spans.length === 0) return finish(text, 0);
 
     const masked = now();

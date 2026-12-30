@@ -1,12 +1,14 @@
 /**
  * The content script's side of NER: sends sentences to the extension's NER
  * service (`ner.detect`, service worker → offscreen document → worker) and
- * warms the model up when the user starts writing.
+ * warms the model up when the user starts writing; for concept masking
+ * (FB-1.4) it asks for sentence embeddings (`ner.embed`) the same way.
  *
  * The text goes only to the extension's own service worker; replies carry
  * offsets, kinds and scores. A failure rejects with its code, so the Send or
  * write check waiting for it fails closed.
  */
+import type { EmbedBatch } from '@/src/core/concepts/cache.ts';
 import type { NerBatch } from '@/src/core/detect/ner/cache.ts';
 import type { NerSpan } from '@/src/core/detect/ner/run.ts';
 import { devlog } from '@/src/shared/devlog.ts';
@@ -50,6 +52,8 @@ function codeOf(error: MessagingError): NerErrorCode {
 
 export interface NerClient {
   readonly batch: NerBatch;
+  /** Sentence embeddings (FB-1.4), one per text. */
+  readonly embed: EmbedBatch;
   /** Loads the model ahead of the first Send (once while it stays loaded). */
   warm(): void;
 }
@@ -84,6 +88,30 @@ export function createNerClient(
       }
       devlog('ner.batch', { count: texts.length, ms: clock() - started });
       return results.map((entry): readonly NerSpan[] => entry.spans);
+    },
+    embed: async (texts) => {
+      const started = clock();
+      const result = await messenger.send(
+        'ner.embed',
+        { texts },
+        { timeoutMs: NER_REPLY_TIMEOUT_MS },
+      );
+      if (!result.ok || result.value.status !== 'ok') {
+        const failure = !result.ok
+          ? codeOf(result.error)
+          : result.value.status === 'error'
+            ? result.value.code
+            : 'inference-failed';
+        devlog('ner.failed', { reason: failure });
+        throw new NerServiceError(failure);
+      }
+      const { vectors } = result.value;
+      if (vectors.length !== texts.length) {
+        devlog('ner.failed', { reason: 'inference-failed' });
+        throw new NerServiceError('inference-failed');
+      }
+      devlog('ner.embed', { count: texts.length, ms: clock() - started });
+      return vectors.map((vector) => Float32Array.from(vector));
     },
     warm() {
       warming ??= messenger

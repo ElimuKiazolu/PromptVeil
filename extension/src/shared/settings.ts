@@ -26,7 +26,7 @@ export type TypePolicyMode = 'all' | 'only' | 'except' | 'off';
 export type PolicyTarget =
   | Exclude<
       EntityType,
-      'NATIONAL_ID' | 'DATE' | 'PASSPORT' | 'POSTCODE' | 'CUSTOM'
+      'NATIONAL_ID' | 'DATE' | 'PASSPORT' | 'POSTCODE' | 'CUSTOM' | 'CONCEPT'
     >
   | `NATIONAL_ID:${NationalIdSubtype}`;
 

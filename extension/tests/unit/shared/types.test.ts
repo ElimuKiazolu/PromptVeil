@@ -57,6 +57,8 @@ describe('entity types', () => {
       'PASSPORT',
       'POSTCODE',
       'CUSTOM',
+      // Sentences about the user's concepts (FB-1.4).
+      'CONCEPT',
     ]);
   });
 
@@ -76,7 +78,14 @@ describe('entity types', () => {
     };
     expect(detection.subtype).toBe('UK_NINO');
     expectTypeOf<Detection['source']>().toEqualTypeOf<
-      'rule' | 'ner' | 'dictionary' | 'carried' | 'custom' | 'manual' | 'site'
+      | 'rule'
+      | 'ner'
+      | 'dictionary'
+      | 'carried'
+      | 'custom'
+      | 'manual'
+      | 'site'
+      | 'concept'
     >();
   });
 });

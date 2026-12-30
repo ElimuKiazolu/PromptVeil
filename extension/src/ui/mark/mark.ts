@@ -14,7 +14,14 @@ import type { UiHost } from '../layer/host.ts';
  * the protected text could not be handed to the site, the user's rules
  * could not be read, or the check itself failed.
  */
-export type BlockCause = 'busy' | 'changed' | 'handoff' | 'rules' | 'check';
+export type BlockCause =
+  | 'busy'
+  | 'changed'
+  | 'handoff'
+  | 'rules'
+  /** The message is about a topic the user chose to block (FB-1.4). */
+  | 'topic'
+  | 'check';
 
 export type MarkState =
   | { readonly kind: 'protecting' }
@@ -84,6 +91,8 @@ export function markText(state: MarkState, siteName: string): string {
           return `PromptVeil couldn't hand the protected message to ${siteName}. Nothing was sent.`;
         case 'rules':
           return "PromptVeil couldn't read your rules, so nothing was sent. Try again.";
+        case 'topic':
+          return 'This message is about a topic you chose to block, so nothing was sent. Edit it and send again.';
         default:
           return "PromptVeil couldn't check this message. Nothing was sent.";
       }

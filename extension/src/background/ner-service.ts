@@ -108,6 +108,20 @@ export function startNerService(
       devlog('ner.failed', { reason: result.code });
     return result;
   });
+  messenger.handle('ner.embed', async (request, sender) => {
+    if (!allowed(sender)) {
+      devlog('ner.forbidden');
+      return FORBIDDEN;
+    }
+    const forced = options.forcedFailure?.() ?? null;
+    const result =
+      forced === null
+        ? await host.embed(request.texts)
+        : ({ status: 'error', code: forced } satisfies NerFailure);
+    if (result.status === 'error')
+      devlog('ner.failed', { reason: result.code });
+    return result;
+  });
   messenger.handle('ner.warm', async (_request, sender) => {
     if (!allowed(sender)) {
       devlog('ner.forbidden');

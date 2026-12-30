@@ -25,6 +25,7 @@ import {
   answerOf,
   CHOICES,
   choiceLabel,
+  choicesFor,
   initialModel,
   isMasked,
   partlyHidden,
@@ -49,6 +50,8 @@ export interface ReviewPanelOptions {
   readonly check: (item: ReviewItem, standIn: string) => StandInCheck;
   /** Stores the rules the send makes; rejects when they cannot be saved. */
   readonly save: (rules: readonly PolicySaveRequest[]) => Promise<void>;
+  /** The label of the user's concept a sentence is about (FB-1.4). */
+  readonly conceptLabel?: (id: string) => string | undefined;
 }
 
 const REASONS: Readonly<Record<ReviewReason, string>> = {
@@ -58,6 +61,7 @@ const REASONS: Readonly<Record<ReviewReason, string>> = {
   'carry-over': 'Protected earlier in this tab',
   'site-record': 'Known from your other chats here',
   'your-list': 'On your always-mask list',
+  concept: 'About a topic you protect',
 };
 
 const CLUE_WORDS: Readonly<Record<RiskClue, string>> = {
@@ -367,8 +371,13 @@ export function openReviewPanel(
         type.textContent = options.typeLabel(item);
         const why = doc.createElement('span');
         why.className = 'why';
+        const topic =
+          item.concept === undefined
+            ? undefined
+            : options.conceptLabel?.(item.concept);
         why.textContent =
           REASONS[item.reason] +
+          (topic === undefined ? '' : `: ${topic}`) +
           (item.count > 1 ? ` · ${item.count.toString()} times` : '');
         type.append(why);
 
@@ -413,8 +422,7 @@ export function openReviewPanel(
           `What to do with this ${options.typeLabel(item).toLowerCase()}`,
         );
         select.setAttribute('data-key', item.key);
-        for (const choice of CHOICES) {
-          if (choice === 'own' && item.item.type === 'DOB') continue;
+        for (const choice of choicesFor(item)) {
           const option = doc.createElement('option');
           option.value = choice;
           option.textContent = choiceLabel(choice, item);

@@ -97,13 +97,16 @@ Known limits (measured; see "Results"):
   aimed for, and 76.6 through the extension's decoding at its thresholds
   (the figure that ships). Per-region figures come from 120 prompts per
   region and carry sampling error of a few points.
-- A multilingual base (distilbert-base-multilingual-cased with its
-  vocabulary pruned to 32,000 tokens) was trained on the same data and
-  measured: far better on names inside native-script sentences (64–100 %
-  exact) but with more false alarms on name-free Arabic and Devanagari
-  prompts (6 and 9 of 42, which no threshold chosen on the validation split
-  removes) and lower F1 on lower-case names (72.9 against 89.8). It was not
-  released (`ml/evaluation/candidates.md`).
+- Future work: a multilingual base. distilbert-base-multilingual-cased
+  with its vocabulary pruned to 32,000 tokens was trained on the same data
+  and measured (`ml/evaluation/candidates.md`): names inside native-script
+  sentences found 64–100 % exactly (Arabic 64, Thai 76, Devanagari 93.3,
+  Han 100; this model 16–44), but lower-case names only 72.9 in the
+  extension (this model 89.8), and ordinary words masked in 9 of 42
+  name-free Hindi probe prompts and 6 of 42 Arabic ones, false alarms that
+  no threshold removes (they score up to 1.0; 5 remain at 0.99). This model
+  stays the shipped one; a multilingual one replaces it only when it meets
+  every target.
 - The generated prompts are templated, so the figures below measure names
   in prompt-like text, not every writing style; scripts the data does not
   hold (Cyrillic, Hangul, Japanese kana) are not measured.

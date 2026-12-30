@@ -10,7 +10,14 @@ import type { RiskResult } from '../risk/score.ts';
 
 /** Why a value is in the list (shown to the user). */
 export type ReviewReason =
-  'rule' | 'model' | 'name-list' | 'carry-over' | 'site-record' | 'your-list';
+  | 'rule'
+  | 'model'
+  | 'name-list'
+  | 'carry-over'
+  | 'site-record'
+  | 'your-list'
+  /** A sentence about one of the user's concepts (FB-1.4). */
+  | 'concept';
 
 export function reasonFor(source: DetectionSource): ReviewReason {
   switch (source) {
@@ -27,6 +34,8 @@ export function reasonFor(source: DetectionSource): ReviewReason {
     case 'custom':
     case 'manual':
       return 'your-list';
+    case 'concept':
+      return 'concept';
   }
 }
 
@@ -50,6 +59,8 @@ export interface ReviewItem {
   readonly existing: boolean;
   /** How often the value appears in the prompt. */
   readonly count: number;
+  /** CONCEPT items: the id of the concept the sentence is about. */
+  readonly concept?: string;
 }
 
 /** Where a listed value appears in the prompt. */

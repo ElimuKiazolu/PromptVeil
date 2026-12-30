@@ -436,6 +436,82 @@ async function measure(): Promise<void> {
     await sleep(500);
     console.log('rules-only done');
 
+    // Private topics (FB-1.4): two topics defined; the sentence-embedding
+    // model loads with the first draft that needs it. 300-word sends after
+    // a typing pause (embeddings cached) and sent at once.
+    const topics = (add: boolean) =>
+      worker.evaluate(async (adding) => {
+        const dev = Reflect.get(globalThis, 'promptveilDev') as {
+          addConcept(topic: Record<string, unknown>): Promise<string>;
+          removeConcepts(): Promise<number>;
+        };
+        if (!adding) {
+          await dev.removeConcepts();
+          return;
+        }
+        for (const label of ['health', 'the merger']) {
+          await dev.addConcept({
+            label,
+            description:
+              label === 'health'
+                ? 'My own health: conditions, treatment and doctors.'
+                : 'Our planned acquisition of a competitor.',
+            keywords: label === 'health' ? ['biopsy'] : ['Falcon deal'],
+            examples: [],
+            action: 'mask',
+            standIn: `[a private ${label} matter]`,
+            profile: null,
+          });
+        }
+      }, add);
+    await topics(true);
+    await sleep(1000);
+    await freshChat(h, tab);
+    mark = h.logs.mark();
+    await insert(tab.page, fictionalText(300, (seed += 1)));
+    const firstEmbed = await h.logs.waitFor(
+      / ner\.embed /u,
+      mark,
+      180_000,
+      'page',
+    );
+    const embedFirstMs = field(firstEmbed.text, 'ms');
+    await sleep(500);
+    await pressSend(h, tab, h.logs.mark());
+    const topicPause: number[] = [];
+    const topicWarm: number[] = [];
+    const topicCold: number[] = [];
+    for (let run = 0; run < RUNS; run += 1) {
+      await freshChat(h, tab);
+      mark = h.logs.mark();
+      await insert(tab.page, fictionalText(300, (seed += 1)));
+      const embedded = await h.logs.waitFor(
+        / ner\.embed /u,
+        mark,
+        120_000,
+        'page',
+      );
+      topicPause.push(field(embedded.text, 'ms'));
+      await h.logs.waitFor(/ ner\.batch /u, mark, 120_000, 'page');
+      await sleep(400);
+      topicWarm.push(field(await pressSend(h, tab, h.logs.mark()), 'total'));
+      await freshChat(h, tab);
+      mark = h.logs.mark();
+      await insert(tab.page, fictionalText(300, (seed += 1)));
+      topicCold.push(field(await pressSend(h, tab, mark), 'total'));
+      process.stdout.write('.');
+    }
+    const afterTopics = tree();
+    await topics(false);
+    await sleep(500);
+    console.log(' topics done');
+    const topicStats = {
+      embedFirstMs,
+      pause: stat(topicPause),
+      warm: stat(topicWarm),
+      cold: stat(topicCold),
+    };
+
     // Thread counts: the model restarted with each count, then a cold load,
     // 300-word NER runs and the memory after them.
     const cores = cpus().length;
@@ -515,6 +591,8 @@ async function measure(): Promise<void> {
       nfr2Rules: percentile(rules, 0.95) <= NFR2_RULES_MS,
       nfr3Ram: (ram(afterLoad) ?? Infinity) <= NFR3_RAM_MB * 2 ** 20,
       nfr3Load: coldLoadMs <= NFR3_LOAD_MS,
+      topicsWarm300: topicStats.warm.p95 <= NFR2_NER_MS,
+      topicsCold300: topicStats.cold.p95 <= NFR2_NER_MS,
     };
     const timeouts = [
       suggest(
@@ -560,6 +638,10 @@ async function measure(): Promise<void> {
       },
       sizes,
       rulesOnly: stat(rules),
+      topics: {
+        ...topicStats,
+        treePrivateAfter: afterTopics?.private ?? null,
+      },
       threads,
       verdicts,
       timeouts,
@@ -589,6 +671,8 @@ NER model: \`${NER_MODEL_ID}\`. Review mode off for the run (possible spans mask
 | NFR2: rules-only pipeline p95 ≤ ${NFR2_RULES_MS.toString()} ms | ${ms(percentile(rules, 0.95))} ms | ${pass(verdicts.nfr2Rules)} |
 | NFR3: extra RAM ≤ ${NFR3_RAM_MB.toString()} MB (browser process tree, private bytes, after the model loaded) | ${mb(ram(afterLoad))} MB | ${pass(verdicts.nfr3Ram)} |
 | NFR3: first model load ≤ ${NFR3_LOAD_MS.toString()} ms | ${ms(coldLoadMs)} ms | ${pass(verdicts.nfr3Load)} |
+| NFR2 with two private topics (FB-1.4): Send p95 ≤ ${NFR2_NER_MS.toString()} ms, 300 words, after a typing pause | ${ms(topicStats.warm.p95)} ms | ${pass(verdicts.topicsWarm300)} |
+| NFR2 with two private topics: Send p95 ≤ ${NFR2_NER_MS.toString()} ms, 300 words sent at once | ${ms(topicStats.cold.p95)} ms | ${pass(verdicts.topicsCold300)} |
 
 NER timeouts (src/shared/ner-constants.ts; slowest load ${ms(slowestLoad)} ms × ${LOAD_MARGIN.toString()}, slowest NER request ${ms(slowestBatch)} ms × ${WINDOW_MARGIN.toString()}, a whole request taken as an upper bound for one window):
 
@@ -608,6 +692,16 @@ ${SIZES.map((w) => {
   ].join('\n');
 }).join('\n')}
 ${row('Rules only (email and phone, model not asked): pipeline', stat(rules))}
+
+## Private topics (FB-1.4; ms, ${RUNS.toString()} runs, 300 words, two topics)
+
+First embedding request (the sentence-embedding model loads in it): ${ms(topicStats.embedFirstMs)} ms. Extra private RAM of the browser process tree after these sends, against before the NER model loaded: ${mb(afterTopics === null || before === null ? null : afterTopics.private - before.private)} MB.
+
+| Case | p50 | p95 | max |
+| --- | ---: | ---: | ---: |
+${row('Embeddings at the typing pause (every sentence of the draft)', topicStats.pause)}
+${row('Send, sentences already checked', topicStats.warm)}
+${row('Send, sentences not seen before', topicStats.cold)}
 
 ## Model load and memory
 

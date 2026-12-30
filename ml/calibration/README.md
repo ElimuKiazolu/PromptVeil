@@ -33,3 +33,12 @@ only: `python -I ml/calibration/fetch_tatoeba.py` downloads the per-language
 exports listed with their SHA-256 in `tatoeba-sources.json` into `tatoeba/`
 (gitignored) and keeps the first 5,000 sentences per language. Exports change
 weekly; `--update` records new checksums after review.
+
+## Private topics (FB-1.4)
+
+`concepts-results.md` and `concepts-results.json` are written by
+`node scripts/calibrate-concepts.ts` in `extension/` (data: `eval/concepts`,
+`python generate.py` first): the sentence-embedding model
+(`promptveil-embed-minilm-1`) and the extension's concept matcher on six
+fictional topics; the similarity threshold is chosen on the validation
+split and precision, recall and F1 are reported on the evaluation split.

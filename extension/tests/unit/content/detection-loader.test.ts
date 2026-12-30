@@ -29,12 +29,13 @@ function fakeRuntime(): DetectionRuntime {
     carried: (_text, _values, detections) => Promise.resolve([...detections]),
     publicValues: (values) => Promise.resolve(values.map(() => false)),
     checkOwnStandIn: () => ({ errors: [], warnings: [] }),
+    concepts: () => Promise.resolve({ detections: [], blocked: [] }),
   };
 }
 
 function fakeModule(runtime: DetectionRuntime): DetectionModuleApi {
   return {
-    DETECTION_API_VERSION: 14,
+    DETECTION_API_VERSION: 15,
     createDetection: () => runtime,
   };
 }

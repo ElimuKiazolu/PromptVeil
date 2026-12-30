@@ -6,6 +6,9 @@
  *   or a failure code. The texts are sentences (core/detect/ner/units.ts);
  *   the reply never repeats them.
  * - `ner.warm {}` → the model is loaded (or why not).
+ * - `ner.embed {texts}` → for each text its sentence embedding (FB-1.4
+ *   concept masking; src/shared/embed-model.ts), or a failure code. The
+ *   embedding model is loaded on the first such request only.
  *
  * The service worker relays requests to the offscreen document over a port
  * (`NER_PORT`), never by runtime messages, so the offscreen document has no
@@ -13,6 +16,7 @@
  * Port messages are `NerPortRequest` (service worker → offscreen) and
  * `NerPortEvent` (offscreen → service worker).
  */
+import { EMBED_DIMENSIONS } from './embed-model.ts';
 import type { ProtocolSpec } from './messaging.ts';
 import {
   NER_KINDS,
@@ -88,6 +92,13 @@ export interface NerWarmed {
   readonly loadMs: number;
 }
 
+export interface Embedded {
+  readonly status: 'ok';
+  /** One per text, in order: EMBED_DIMENSIONS values, length 1. */
+  readonly vectors: readonly (readonly number[])[];
+  readonly timings: NerTimings;
+}
+
 export interface NerProtocol {
   'ner.detect': {
     request: { texts: readonly string[] };
@@ -96,6 +107,10 @@ export interface NerProtocol {
   'ner.warm': {
     request: Record<string, never>;
     response: NerWarmed | NerFailure;
+  };
+  'ner.embed': {
+    request: { texts: readonly string[] };
+    response: Embedded | NerFailure;
   };
 }
 
@@ -163,6 +178,24 @@ export function isNerTexts(value: unknown): value is readonly string[] {
   return chars <= NER_MAX_CHARS;
 }
 
+export function isEmbedding(value: unknown): value is readonly number[] {
+  return (
+    Array.isArray(value) &&
+    value.length === EMBED_DIMENSIONS &&
+    value.every((x) => typeof x === 'number' && Number.isFinite(x))
+  );
+}
+
+export function isEmbedded(value: unknown): value is Embedded {
+  return (
+    isRecord(value) &&
+    value.status === 'ok' &&
+    Array.isArray(value.vectors) &&
+    value.vectors.every(isEmbedding) &&
+    isNerTimings(value.timings)
+  );
+}
+
 export function isNerDetected(value: unknown): value is NerDetected {
   return (
     isRecord(value) &&
@@ -199,6 +232,12 @@ export const NER_PROTOCOL: ProtocolSpec<NerProtocol> = {
     response: (value): value is NerWarmed | NerFailure =>
       isWarmed(value) || isFailure(value),
   },
+  'ner.embed': {
+    request: (value): value is { texts: readonly string[] } =>
+      isRecord(value) && isNerTexts(value.texts),
+    response: (value): value is Embedded | NerFailure =>
+      isEmbedded(value) || isFailure(value),
+  },
 };
 
 /** Service worker → offscreen document. */
@@ -206,6 +245,11 @@ export type NerPortRequest =
   | { readonly type: 'warm'; readonly id: number }
   | {
       readonly type: 'detect';
+      readonly id: number;
+      readonly texts: readonly string[];
+    }
+  | {
+      readonly type: 'embed';
       readonly id: number;
       readonly texts: readonly string[];
     };
@@ -234,6 +278,12 @@ export type NerPortEvent =
       readonly timings: NerTimings;
     }
   | {
+      readonly type: 'embedded';
+      readonly id: number;
+      readonly vectors: readonly (readonly number[])[];
+      readonly timings: NerTimings;
+    }
+  | {
       readonly type: 'failed';
       readonly id: number;
       readonly code: NerErrorCode;
@@ -242,7 +292,10 @@ export type NerPortEvent =
 export function isNerPortRequest(value: unknown): value is NerPortRequest {
   if (!isRecord(value) || !isCount(value.id)) return false;
   if (value.type === 'warm') return true;
-  return value.type === 'detect' && isNerTexts(value.texts);
+  return (
+    (value.type === 'detect' || value.type === 'embed') &&
+    isNerTexts(value.texts)
+  );
 }
 
 export function isNerPortEvent(value: unknown): value is NerPortEvent {
@@ -265,6 +318,13 @@ export function isNerPortEvent(value: unknown): value is NerPortEvent {
         value.results.every(isNerTextResult) &&
         isCount(value.windows) &&
         isCount(value.tokens) &&
+        isNerTimings(value.timings)
+      );
+    case 'embedded':
+      return (
+        isCount(value.id) &&
+        Array.isArray(value.vectors) &&
+        value.vectors.every(isEmbedding) &&
         isNerTimings(value.timings)
       );
     case 'failed':

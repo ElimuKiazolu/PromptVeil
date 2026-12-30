@@ -95,6 +95,7 @@ const TYPE_LABELS: Readonly<Record<EntityType, Label>> = {
   PASSPORT: plural('passport number'),
   POSTCODE: plural('postcode'),
   CUSTOM: plural('protected term'),
+  CONCEPT: ['private topic', 'private topics'],
 };
 
 const NATIONAL_ID_LABELS: Readonly<Record<NationalIdSubtype, Label>> = {
@@ -255,4 +256,5 @@ const TYPE_ORDER: Readonly<Record<EntityType, true>> = {
   PASSPORT: true,
   POSTCODE: true,
   CUSTOM: true,
+  CONCEPT: true,
 };

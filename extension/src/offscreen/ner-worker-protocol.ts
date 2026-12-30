@@ -4,6 +4,7 @@
  * messages, so each side checks shapes.
  */
 import {
+  isEmbedding,
   isNerErrorCode,
   isNerTexts,
   isNerTextResult,
@@ -20,6 +21,8 @@ export interface NerWorkerInit {
   /** ONNX Runtime WASM folder (ends in "/"). */
   readonly wasmBase: string;
   readonly modelId: string;
+  /** The sentence-embedding model (FB-1.4), loaded on its first request. */
+  readonly embedModelId: string;
   readonly threads: number;
 }
 
@@ -27,6 +30,11 @@ export type NerWorkerRequest =
   | { readonly type: 'warm'; readonly id: number }
   | {
       readonly type: 'detect';
+      readonly id: number;
+      readonly texts: readonly string[];
+    }
+  | {
+      readonly type: 'embed';
       readonly id: number;
       readonly texts: readonly string[];
     };
@@ -40,6 +48,12 @@ export type NerWorkerEvent =
       readonly results: readonly NerTextResult[];
       readonly windows: number;
       readonly tokens: number;
+      readonly timings: NerTimings;
+    }
+  | {
+      readonly type: 'embedded';
+      readonly id: number;
+      readonly vectors: readonly (readonly number[])[];
       readonly timings: NerTimings;
     }
   | {
@@ -66,6 +80,7 @@ export function isNerWorkerInit(value: unknown): value is NerWorkerInit {
     typeof value.wasmBase === 'string' &&
     value.wasmBase.endsWith('/') &&
     typeof value.modelId === 'string' &&
+    typeof value.embedModelId === 'string' &&
     typeof value.threads === 'number' &&
     Number.isInteger(value.threads) &&
     value.threads >= 1
@@ -75,7 +90,10 @@ export function isNerWorkerInit(value: unknown): value is NerWorkerInit {
 export function isNerWorkerRequest(value: unknown): value is NerWorkerRequest {
   if (!isRecord(value) || !isId(value.id)) return false;
   if (value.type === 'warm') return true;
-  return value.type === 'detect' && isNerTexts(value.texts);
+  return (
+    (value.type === 'detect' || value.type === 'embed') &&
+    isNerTexts(value.texts)
+  );
 }
 
 export function isNerWorkerEvent(value: unknown): value is NerWorkerEvent {
@@ -94,6 +112,13 @@ export function isNerWorkerEvent(value: unknown): value is NerWorkerEvent {
         value.results.every(isNerTextResult) &&
         isId(value.windows) &&
         isId(value.tokens) &&
+        isNerTimings(value.timings)
+      );
+    case 'embedded':
+      return (
+        isId(value.id) &&
+        Array.isArray(value.vectors) &&
+        value.vectors.every(isEmbedding) &&
         isNerTimings(value.timings)
       );
     case 'failed':

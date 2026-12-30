@@ -1,0 +1,14 @@
+PromptVeil sentence-embedding model (embed-minilm-1)
+
+This model is "all-MiniLM-L6-v2" by the sentence-transformers project
+(https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2, revision
+1110a243fdf4706b3f48f1d95db1a4f5529b4d41), licensed under the Apache
+License, Version 2.0.
+
+Modifications by PromptVeil: the model was exported to ONNX (opset 14) and
+its weights were quantised to 8-bit integers (dynamic quantisation). Its
+weights were not trained further. The conversion script is ml/embed in the
+PromptVeil repository (https://github.com/ElimuKiazolu/PromptVeil).
+
+The original model repository carries no NOTICE file. The full licence text
+is in the LICENSE file distributed with this model.

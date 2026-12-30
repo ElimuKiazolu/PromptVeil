@@ -100,6 +100,7 @@ export type DevEvent =
   | 'ner.forbidden'
   | 'ner.failed'
   | 'ner.batch'
+  | 'ner.embed'
   | 'ner.warmed'
   | 'ner.warm-failed'
   | 'pipeline.kept'
@@ -115,6 +116,9 @@ export type DevEvent =
   | 'policy.saved'
   | 'policy.loaded'
   | 'policy.failed'
+  | 'concept.loaded'
+  | 'concept.failed'
+  | 'concept.blocked'
   /** The Review panel: shown, sent from, cancelled (counts only). */
   | 'review.shown'
   | 'review.sent'
@@ -177,6 +181,8 @@ export type DevReason =
   | 'paused'
   /** The user's rules could not be read or saved. */
   | 'policy-failed'
+  /** The prompt is about a concept the user blocks (FB-1.4). */
+  | 'concept-blocked'
   | NerErrorCode;
 
 /** The in-page status mark's states (ui.mark). */

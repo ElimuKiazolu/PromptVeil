@@ -1,0 +1,1460 @@
+{
+  "model": "promptveil-embed-minilm-1",
+  "runtime": "onnxruntime-node (CPU), same weights, tokenizer and pooling as the extension",
+  "cpu": "13th Gen Intel(R) Core(TM) i7-13620H",
+  "seconds": 2,
+  "precisionFloor": 0.8,
+  "chosenThreshold": 0.25,
+  "sizes": {
+    "validation": {
+      "about": 63,
+      "plain": 34,
+      "general": 12
+    },
+    "evaluation": {
+      "about": 55,
+      "plain": 35,
+      "general": 12
+    }
+  },
+  "validation": {
+    "curve": [
+      {
+        "threshold": 0.2,
+        "precision": 74.7,
+        "recall": 98.41,
+        "f1": 84.93,
+        "tp": 62,
+        "fp": 21,
+        "fn": 1,
+        "alarms": {
+          "about": 0,
+          "plain": 10,
+          "general": 11
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.225,
+        "precision": 79.22,
+        "recall": 96.83,
+        "f1": 87.14,
+        "tp": 61,
+        "fp": 16,
+        "fn": 2,
+        "alarms": {
+          "about": 0,
+          "plain": 5,
+          "general": 11
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.25,
+        "precision": 82.19,
+        "recall": 95.24,
+        "f1": 88.24,
+        "tp": 60,
+        "fp": 13,
+        "fn": 3,
+        "alarms": {
+          "about": 0,
+          "plain": 2,
+          "general": 11
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.275,
+        "precision": 83.1,
+        "recall": 93.65,
+        "f1": 88.06,
+        "tp": 59,
+        "fp": 12,
+        "fn": 4,
+        "alarms": {
+          "about": 0,
+          "plain": 2,
+          "general": 10
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.3,
+        "precision": 84.85,
+        "recall": 88.89,
+        "f1": 86.82,
+        "tp": 56,
+        "fp": 10,
+        "fn": 7,
+        "alarms": {
+          "about": 0,
+          "plain": 1,
+          "general": 9
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.325,
+        "precision": 83.87,
+        "recall": 82.54,
+        "f1": 83.2,
+        "tp": 52,
+        "fp": 10,
+        "fn": 11,
+        "alarms": {
+          "about": 0,
+          "plain": 1,
+          "general": 9
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.35,
+        "precision": 84.48,
+        "recall": 77.78,
+        "f1": 80.99,
+        "tp": 49,
+        "fp": 9,
+        "fn": 14,
+        "alarms": {
+          "about": 0,
+          "plain": 1,
+          "general": 8
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.375,
+        "precision": 84.31,
+        "recall": 68.25,
+        "f1": 75.44,
+        "tp": 43,
+        "fp": 8,
+        "fn": 20,
+        "alarms": {
+          "about": 0,
+          "plain": 1,
+          "general": 7
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.4,
+        "precision": 84.44,
+        "recall": 60.32,
+        "f1": 70.37,
+        "tp": 38,
+        "fp": 7,
+        "fn": 25,
+        "alarms": {
+          "about": 0,
+          "plain": 1,
+          "general": 6
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.425,
+        "precision": 85,
+        "recall": 53.97,
+        "f1": 66.02,
+        "tp": 34,
+        "fp": 6,
+        "fn": 29,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 6
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.45,
+        "precision": 88.57,
+        "recall": 49.21,
+        "f1": 63.27,
+        "tp": 31,
+        "fp": 4,
+        "fn": 32,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 4
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.475,
+        "precision": 86.21,
+        "recall": 39.68,
+        "f1": 54.35,
+        "tp": 25,
+        "fp": 4,
+        "fn": 38,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 4
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.5,
+        "precision": 90.48,
+        "recall": 30.16,
+        "f1": 45.24,
+        "tp": 19,
+        "fp": 2,
+        "fn": 44,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.525,
+        "precision": 86.67,
+        "recall": 20.63,
+        "f1": 33.33,
+        "tp": 13,
+        "fp": 2,
+        "fn": 50,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.55,
+        "precision": 85.71,
+        "recall": 19.05,
+        "f1": 31.17,
+        "tp": 12,
+        "fp": 2,
+        "fn": 51,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.575,
+        "precision": 85.71,
+        "recall": 19.05,
+        "f1": 31.17,
+        "tp": 12,
+        "fp": 2,
+        "fn": 51,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.6,
+        "precision": 85.71,
+        "recall": 19.05,
+        "f1": 31.17,
+        "tp": 12,
+        "fp": 2,
+        "fn": 51,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.625,
+        "precision": 85.71,
+        "recall": 19.05,
+        "f1": 31.17,
+        "tp": 12,
+        "fp": 2,
+        "fn": 51,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.65,
+        "precision": 85.71,
+        "recall": 19.05,
+        "f1": 31.17,
+        "tp": 12,
+        "fp": 2,
+        "fn": 51,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.675,
+        "precision": 85.71,
+        "recall": 19.05,
+        "f1": 31.17,
+        "tp": 12,
+        "fp": 2,
+        "fn": 51,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.7,
+        "precision": 85.71,
+        "recall": 19.05,
+        "f1": 31.17,
+        "tp": 12,
+        "fp": 2,
+        "fn": 51,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.725,
+        "precision": 85.71,
+        "recall": 19.05,
+        "f1": 31.17,
+        "tp": 12,
+        "fp": 2,
+        "fn": 51,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.75,
+        "precision": 85.71,
+        "recall": 19.05,
+        "f1": 31.17,
+        "tp": 12,
+        "fp": 2,
+        "fn": 51,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.775,
+        "precision": 85.71,
+        "recall": 19.05,
+        "f1": 31.17,
+        "tp": 12,
+        "fp": 2,
+        "fn": 51,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.8,
+        "precision": 85.71,
+        "recall": 19.05,
+        "f1": 31.17,
+        "tp": 12,
+        "fp": 2,
+        "fn": 51,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.825,
+        "precision": 85.71,
+        "recall": 19.05,
+        "f1": 31.17,
+        "tp": 12,
+        "fp": 2,
+        "fn": 51,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.85,
+        "precision": 85.71,
+        "recall": 19.05,
+        "f1": 31.17,
+        "tp": 12,
+        "fp": 2,
+        "fn": 51,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.875,
+        "precision": 85.71,
+        "recall": 19.05,
+        "f1": 31.17,
+        "tp": 12,
+        "fp": 2,
+        "fn": 51,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.9,
+        "precision": 85.71,
+        "recall": 19.05,
+        "f1": 31.17,
+        "tp": 12,
+        "fp": 2,
+        "fn": 51,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      }
+    ],
+    "meaningCurve": [
+      {
+        "threshold": 0.2,
+        "precision": 72.29,
+        "recall": 95.24,
+        "f1": 82.19,
+        "tp": 60,
+        "fp": 23,
+        "fn": 3,
+        "alarms": {
+          "about": 2,
+          "plain": 10,
+          "general": 11
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.225,
+        "precision": 77.63,
+        "recall": 93.65,
+        "f1": 84.89,
+        "tp": 59,
+        "fp": 17,
+        "fn": 4,
+        "alarms": {
+          "about": 2,
+          "plain": 5,
+          "general": 10
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.25,
+        "precision": 80.56,
+        "recall": 92.06,
+        "f1": 85.93,
+        "tp": 58,
+        "fp": 14,
+        "fn": 5,
+        "alarms": {
+          "about": 2,
+          "plain": 2,
+          "general": 10
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.275,
+        "precision": 81.43,
+        "recall": 90.48,
+        "f1": 85.71,
+        "tp": 57,
+        "fp": 13,
+        "fn": 6,
+        "alarms": {
+          "about": 2,
+          "plain": 2,
+          "general": 9
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.3,
+        "precision": 83.08,
+        "recall": 85.71,
+        "f1": 84.38,
+        "tp": 54,
+        "fp": 11,
+        "fn": 9,
+        "alarms": {
+          "about": 2,
+          "plain": 1,
+          "general": 8
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.325,
+        "precision": 81.97,
+        "recall": 79.37,
+        "f1": 80.65,
+        "tp": 50,
+        "fp": 11,
+        "fn": 13,
+        "alarms": {
+          "about": 2,
+          "plain": 1,
+          "general": 8
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.35,
+        "precision": 82.46,
+        "recall": 74.6,
+        "f1": 78.33,
+        "tp": 47,
+        "fp": 10,
+        "fn": 16,
+        "alarms": {
+          "about": 2,
+          "plain": 1,
+          "general": 7
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.375,
+        "precision": 80.85,
+        "recall": 60.32,
+        "f1": 69.09,
+        "tp": 38,
+        "fp": 9,
+        "fn": 25,
+        "alarms": {
+          "about": 2,
+          "plain": 1,
+          "general": 6
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.4,
+        "precision": 80.49,
+        "recall": 52.38,
+        "f1": 63.46,
+        "tp": 33,
+        "fp": 8,
+        "fn": 30,
+        "alarms": {
+          "about": 2,
+          "plain": 1,
+          "general": 5
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.425,
+        "precision": 84.38,
+        "recall": 42.86,
+        "f1": 56.84,
+        "tp": 27,
+        "fp": 5,
+        "fn": 36,
+        "alarms": {
+          "about": 1,
+          "plain": 0,
+          "general": 4
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.45,
+        "precision": 88.46,
+        "recall": 36.51,
+        "f1": 51.69,
+        "tp": 23,
+        "fp": 3,
+        "fn": 40,
+        "alarms": {
+          "about": 1,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.475,
+        "precision": 84.21,
+        "recall": 25.4,
+        "f1": 39.02,
+        "tp": 16,
+        "fp": 3,
+        "fn": 47,
+        "alarms": {
+          "about": 1,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.5,
+        "precision": 90.91,
+        "recall": 15.87,
+        "f1": 27.03,
+        "tp": 10,
+        "fp": 1,
+        "fn": 53,
+        "alarms": {
+          "about": 1,
+          "plain": 0,
+          "general": 0
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.525,
+        "precision": 80,
+        "recall": 6.35,
+        "f1": 11.76,
+        "tp": 4,
+        "fp": 1,
+        "fn": 59,
+        "alarms": {
+          "about": 1,
+          "plain": 0,
+          "general": 0
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.55,
+        "precision": 100,
+        "recall": 1.59,
+        "f1": 3.13,
+        "tp": 1,
+        "fp": 0,
+        "fn": 62,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 0
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.575,
+        "precision": 100,
+        "recall": 1.59,
+        "f1": 3.13,
+        "tp": 1,
+        "fp": 0,
+        "fn": 62,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 0
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.6,
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 63,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 0
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.625,
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 63,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 0
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.65,
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 63,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 0
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.675,
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 63,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 0
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.7,
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 63,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 0
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.725,
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 63,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 0
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.75,
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 63,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 0
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.775,
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 63,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 0
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.8,
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 63,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 0
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.825,
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 63,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 0
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.85,
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 63,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 0
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.875,
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 63,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 0
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      {
+        "threshold": 0.9,
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 63,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 0
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      }
+    ],
+    "atThreshold": {
+      "combined": {
+        "precision": 82.19,
+        "recall": 95.24,
+        "f1": 88.24,
+        "tp": 60,
+        "fp": 13,
+        "fn": 3,
+        "alarms": {
+          "about": 0,
+          "plain": 2,
+          "general": 11
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      "meaningOnly": {
+        "precision": 80.56,
+        "recall": 92.06,
+        "f1": 85.93,
+        "tp": 58,
+        "fp": 14,
+        "fn": 5,
+        "alarms": {
+          "about": 2,
+          "plain": 2,
+          "general": 10
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      "keywordsOnly": {
+        "precision": 85.71,
+        "recall": 19.05,
+        "f1": 31.17,
+        "tp": 12,
+        "fp": 2,
+        "fn": 51,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 63,
+          "plain": 34,
+          "general": 12
+        }
+      },
+      "byConcept": {
+        "health": {
+          "precision": 90,
+          "recall": 81.82,
+          "f1": 85.71,
+          "tp": 9,
+          "fp": 1,
+          "fn": 2,
+          "alarms": {
+            "about": 0,
+            "plain": 0,
+            "general": 1
+          },
+          "sizes": {
+            "about": 11,
+            "plain": 34,
+            "general": 12
+          }
+        },
+        "legal": {
+          "precision": 83.33,
+          "recall": 100,
+          "f1": 90.91,
+          "tp": 10,
+          "fp": 2,
+          "fn": 0,
+          "alarms": {
+            "about": 0,
+            "plain": 0,
+            "general": 2
+          },
+          "sizes": {
+            "about": 10,
+            "plain": 34,
+            "general": 12
+          }
+        },
+        "money": {
+          "precision": 78.57,
+          "recall": 100,
+          "f1": 88,
+          "tp": 11,
+          "fp": 3,
+          "fn": 0,
+          "alarms": {
+            "about": 0,
+            "plain": 1,
+            "general": 2
+          },
+          "sizes": {
+            "about": 11,
+            "plain": 34,
+            "general": 12
+          }
+        },
+        "falcon": {
+          "precision": 78.57,
+          "recall": 100,
+          "f1": 88,
+          "tp": 11,
+          "fp": 3,
+          "fn": 0,
+          "alarms": {
+            "about": 0,
+            "plain": 0,
+            "general": 3
+          },
+          "sizes": {
+            "about": 11,
+            "plain": 34,
+            "general": 12
+          }
+        },
+        "jobsearch": {
+          "precision": 85.71,
+          "recall": 100,
+          "f1": 92.31,
+          "tp": 12,
+          "fp": 2,
+          "fn": 0,
+          "alarms": {
+            "about": 0,
+            "plain": 1,
+            "general": 1
+          },
+          "sizes": {
+            "about": 12,
+            "plain": 34,
+            "general": 12
+          }
+        },
+        "family": {
+          "precision": 77.78,
+          "recall": 87.5,
+          "f1": 82.35,
+          "tp": 7,
+          "fp": 2,
+          "fn": 1,
+          "alarms": {
+            "about": 0,
+            "plain": 0,
+            "general": 2
+          },
+          "sizes": {
+            "about": 8,
+            "plain": 34,
+            "general": 12
+          }
+        }
+      }
+    }
+  },
+  "evaluation": {
+    "combined": {
+      "precision": 76.56,
+      "recall": 89.09,
+      "f1": 82.35,
+      "tp": 49,
+      "fp": 15,
+      "fn": 6,
+      "alarms": {
+        "about": 4,
+        "plain": 1,
+        "general": 10
+      },
+      "sizes": {
+        "about": 55,
+        "plain": 35,
+        "general": 12
+      }
+    },
+    "meaningOnly": {
+      "precision": 75.81,
+      "recall": 85.45,
+      "f1": 80.34,
+      "tp": 47,
+      "fp": 15,
+      "fn": 8,
+      "alarms": {
+        "about": 5,
+        "plain": 1,
+        "general": 9
+      },
+      "sizes": {
+        "about": 55,
+        "plain": 35,
+        "general": 12
+      }
+    },
+    "keywordsOnly": {
+      "precision": 81.25,
+      "recall": 23.64,
+      "f1": 36.62,
+      "tp": 13,
+      "fp": 3,
+      "fn": 42,
+      "alarms": {
+        "about": 0,
+        "plain": 0,
+        "general": 3
+      },
+      "sizes": {
+        "about": 55,
+        "plain": 35,
+        "general": 12
+      }
+    },
+    "byConcept": {
+      "health": {
+        "precision": 88.89,
+        "recall": 88.89,
+        "f1": 88.89,
+        "tp": 8,
+        "fp": 1,
+        "fn": 1,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 1
+        },
+        "sizes": {
+          "about": 9,
+          "plain": 35,
+          "general": 12
+        }
+      },
+      "legal": {
+        "precision": 81.82,
+        "recall": 90,
+        "f1": 85.71,
+        "tp": 9,
+        "fp": 2,
+        "fn": 1,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 10,
+          "plain": 35,
+          "general": 12
+        }
+      },
+      "money": {
+        "precision": 80,
+        "recall": 88.89,
+        "f1": 84.21,
+        "tp": 8,
+        "fp": 2,
+        "fn": 1,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 9,
+          "plain": 35,
+          "general": 12
+        }
+      },
+      "falcon": {
+        "precision": 81.82,
+        "recall": 100,
+        "f1": 90,
+        "tp": 9,
+        "fp": 2,
+        "fn": 0,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 9,
+          "plain": 35,
+          "general": 12
+        }
+      },
+      "jobsearch": {
+        "precision": 83.33,
+        "recall": 100,
+        "f1": 90.91,
+        "tp": 10,
+        "fp": 2,
+        "fn": 0,
+        "alarms": {
+          "about": 0,
+          "plain": 1,
+          "general": 1
+        },
+        "sizes": {
+          "about": 10,
+          "plain": 35,
+          "general": 12
+        }
+      },
+      "family": {
+        "precision": 71.43,
+        "recall": 62.5,
+        "f1": 66.67,
+        "tp": 5,
+        "fp": 2,
+        "fn": 3,
+        "alarms": {
+          "about": 0,
+          "plain": 0,
+          "general": 2
+        },
+        "sizes": {
+          "about": 8,
+          "plain": 35,
+          "general": 12
+        }
+      }
+    }
+  }
+}

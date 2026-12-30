@@ -94,6 +94,7 @@ export function startNerDocument(deps: NerDocumentDeps): NerDocument {
         return;
       case 'warmed':
       case 'detected':
+      case 'embedded':
       case 'failed':
         if (!inFlight.delete(event.id)) return;
         send(event);

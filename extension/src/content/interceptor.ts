@@ -159,9 +159,14 @@ export function installInterceptor({
         // Names the cause in dev logs (error names only), then blocks.
         devlog('transform.failed', { error });
         throw new SendAbort(
-          error instanceof Error && error.name === 'PolicyError'
-            ? 'policy-failed'
-            : 'transform-failed',
+          !(error instanceof Error)
+            ? 'transform-failed'
+            : error.name === 'ConceptBlockedError'
+              ? 'concept-blocked'
+              : error.name === 'PolicyError' ||
+                  error.name === 'ConceptListError'
+                ? 'policy-failed'
+                : 'transform-failed',
         );
       }
       if (composer.readPrompt() !== original) {

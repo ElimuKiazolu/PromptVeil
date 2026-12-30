@@ -47,6 +47,13 @@ import {
   type LoadedPolicies,
 } from './policies.ts';
 import type { NewValuePolicy } from '../policy/types.ts';
+import type { NewConcept } from '../concepts/types.ts';
+import {
+  listConcepts,
+  removeConcept,
+  saveConcept,
+  type LoadedConcepts,
+} from './concepts.ts';
 import {
   addLog,
   clearLogs,
@@ -107,6 +114,12 @@ export interface VaultService {
   savePolicy(input: NewValuePolicy): Promise<string>;
   /** Deletes a rule; true when it existed. */
   removePolicy(id: string): Promise<boolean>;
+  /** The user's concepts (FB-1.4), decrypted (see concepts.ts). */
+  listConcepts(): Promise<LoadedConcepts>;
+  /** Stores a new concept, or with `id` changes that one; its id. */
+  saveConcept(input: NewConcept, id?: string): Promise<string>;
+  /** Deletes a concept; true when it existed. */
+  removeConcept(id: string): Promise<boolean>;
   /** The privacy log (see log.ts). */
   addLog(entry: LogEntry): Promise<void>;
   listLogs(filter?: LogFilter): Promise<LogRow[]>;
@@ -238,6 +251,9 @@ export function createVaultService(deps: VaultDeps): VaultService {
     listPolicies: async () => listPolicies(await context()),
     savePolicy: async (input) => savePolicy(await context(), input),
     removePolicy: async (id) => removePolicy(await context(), id),
+    listConcepts: async () => listConcepts(await context()),
+    saveConcept: async (input, id) => saveConcept(await context(), input, id),
+    removeConcept: async (id) => removeConcept(await context(), id),
     addLog: async (entry) => addLog(await context(), entry),
     listLogs: async (filter) => listLogs(await context(), filter),
     clearLogs: async () => clearLogs(await context()),

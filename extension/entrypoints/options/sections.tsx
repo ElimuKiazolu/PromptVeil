@@ -23,6 +23,8 @@ import { logCsv, type LogRow } from '@/src/core/vault/log.ts';
 import type { EntityType } from '@/src/shared/entities.ts';
 import { createMessenger, PROTOCOL } from '@/src/shared/messaging.ts';
 import type { PolicySaveRequest } from '@/src/shared/policy-protocol.ts';
+import { isNewConcept } from '@/src/shared/concept-protocol.ts';
+import type { Concept } from '@/src/core/concepts/types.ts';
 import { PERSONAL, type Settings, type SiteId } from '@/src/shared/settings.ts';
 import {
   parseSettings,
@@ -870,9 +872,11 @@ export function PrivacyLog() {
 /** Settings backup: export and import, encrypted with a passphrase. */
 export function Backup({
   rules,
+  concepts,
   reload,
 }: {
   rules: readonly ValuePolicy[];
+  concepts: readonly Concept[];
   reload: () => Promise<void>;
 }) {
   const [passphrase, setPassphrase] = useState('');
@@ -900,6 +904,15 @@ export function Backup({
           match: rule.match,
           profile: rule.profile,
         })),
+        concepts: concepts.map((concept) => ({
+          label: concept.label,
+          description: concept.description,
+          keywords: [...concept.keywords],
+          examples: [...concept.examples],
+          action: concept.action,
+          standIn: concept.standIn,
+          profile: concept.profile,
+        })),
       },
       passphrase,
     );
@@ -920,6 +933,23 @@ export function Backup({
         'policy.save',
         rule as unknown as PolicySaveRequest,
       );
+      if (!result.ok || result.value.status !== 'ok') failed += 1;
+    }
+    for (const concept of content.concepts ?? []) {
+      if (!isNewConcept(concept)) {
+        failed += 1;
+        continue;
+      }
+      // A topic of the same name and profile is replaced, not doubled.
+      const same = concepts.find(
+        (known) =>
+          known.profile === concept.profile &&
+          known.label.toLowerCase() === concept.label.trim().toLowerCase(),
+      );
+      const result = await messenger.send('concept.save', {
+        concept,
+        ...(same === undefined ? {} : { id: same.id }),
+      });
       if (!result.ok || result.value.status !== 'ok') failed += 1;
     }
     await reload();
@@ -949,8 +979,9 @@ export function Backup({
   return (
     <div>
       <p className="text-sm">
-        Saves your settings, profiles, lists, custom terms and stand-ins in a
-        file encrypted with a passphrase you choose (it holds real values).
+        Saves your settings, profiles, lists, custom terms, stand-ins and
+        private topics in a file encrypted with a passphrase you choose (it
+        holds real values).
       </p>
       <label htmlFor={ids.pass} className="mt-2 block text-sm">
         Passphrase

@@ -31,6 +31,7 @@ import { requestResult, withTransaction } from './db.ts';
 import { encodeFields, toBase64 } from './encoding.ts';
 import { VaultError } from './errors.ts';
 import type { VaultContext } from './mappings.ts';
+import { isConceptKind } from './concepts.ts';
 import { INDEX, STORE } from './schema.ts';
 
 const TERM_TAG = 'pv-term/1';
@@ -132,6 +133,8 @@ export async function listPolicies(
   const policies: ValuePolicy[] = [];
   let failed = 0;
   for (const record of records) {
+    // Concepts (FB-1.4) share the store; listConcepts reads them.
+    if (isConceptKind(record)) continue;
     if (!isCustomTermRecord(record)) {
       failed += 1;
       continue;
@@ -251,7 +254,8 @@ export async function removePolicy(
     async (transaction) => {
       const store = transaction.objectStore(STORE.customTerms);
       const existing: unknown = await requestResult(store.get(id));
-      if (existing === undefined) return false;
+      // A concept (FB-1.4) shares the store; only removeConcept deletes it.
+      if (existing === undefined || isConceptKind(existing)) return false;
       await requestResult(store.delete(id));
       return true;
     },

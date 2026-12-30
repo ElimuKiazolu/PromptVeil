@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { deflateRawSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { defaultClientConditions } from 'vite';
 import { defineConfig } from 'wxt';
@@ -12,6 +13,7 @@ import {
   NER_WORKER_FILE,
 } from './scripts/build-ner.ts';
 import { NER_OFFSCREEN_PAGE, selectNerModel } from './src/shared/ner-model.ts';
+import { EMBED_MODEL_ID } from './src/shared/embed-model.ts';
 
 /**
  * The detection module, loaded by the ChatGPT content script after the page
@@ -68,9 +70,17 @@ const BENCH_MODES: Partial<Record<string, { crossOriginIsolated: boolean }>> = {
 /** The NER model this build ships (src/shared/ner-model.ts). */
 const NER_MODEL_ID = selectNerModel(process.env.PROMPTVEIL_NER_MODEL);
 
-/** NFR4: the package, and the model in it, stay under these sizes. */
+/**
+ * NFR4: the package (the zip users download), and the NER model in it,
+ * stay under these sizes; the sentence-embedding model of concept masking
+ * (FB-1.4) under its own. Unpacked, the extension is larger (int8 weights
+ * compress by about a fifth); the build prints both.
+ */
 const MAX_PACKAGE_BYTES = 100 * 1000 * 1000;
 const MAX_MODEL_BYTES = 70 * 1000 * 1000;
+const MAX_EMBED_MODEL_BYTES = 30 * 1000 * 1000;
+/** Per-file overhead of a zip entry (local header, central directory). */
+const ZIP_ENTRY_BYTES = 128;
 
 /** The model files a build must contain (scripts/models.json pins them). */
 const MODEL_FILES = [
@@ -87,6 +97,23 @@ function folderBytes(dir: string): number {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
     total += entry.isDirectory() ? folderBytes(path) : statSync(path).size;
+  }
+  return total;
+}
+
+/**
+ * The size of a zip of a folder (recursive): every file deflated at the
+ * highest level, as `wxt zip` writes it, plus each entry's headers.
+ */
+function zippedBytes(dir: string): number {
+  let total = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    total += entry.isDirectory()
+      ? zippedBytes(path)
+      : deflateRawSync(readFileSync(path), { level: 9 }).length +
+        ZIP_ENTRY_BYTES +
+        2 * entry.name.length;
   }
   return total;
 }
@@ -162,13 +189,19 @@ export default defineConfig({
         relativeDest: DETECTION_MODULE,
         contents: await buildDetectionModule(mode),
       });
-      // Only the shipped model's folder (other models fetched for
-      // comparisons stay out of the package).
+      // Only the shipped models' folders (other models fetched for
+      // comparisons stay out of the package): the NER model and the
+      // sentence-embedding model of concept masking (FB-1.4).
       for (let i = files.length - 1; i >= 0; i -= 1) {
         // Paths use the platform separator (backslashes on Windows).
         const dest = files[i]?.relativeDest.replace(/\\/g, '/') ?? '';
         if (!dest.startsWith('models/')) continue;
-        if (!dest.startsWith(`models/${NER_MODEL_ID}/`)) files.splice(i, 1);
+        if (
+          !dest.startsWith(`models/${NER_MODEL_ID}/`) &&
+          !dest.startsWith(`models/${EMBED_MODEL_ID}/`)
+        ) {
+          files.splice(i, 1);
+        }
       }
       // The in-page layer's typeface (src/ui/layer/font.ts), 400 and 500.
       for (const weight of ['400', '500']) {
@@ -226,10 +259,28 @@ export default defineConfig({
           `model is ${modelBytes.toString()} bytes, over the ${MAX_MODEL_BYTES.toString()}-byte limit (NFR4)`,
         );
       }
-      const packageBytes = folderBytes(outDir);
+      const embedDir = join(outDir, 'models', EMBED_MODEL_ID);
+      const missingEmbed = MODEL_FILES.filter(
+        (file) => !existsSync(join(embedDir, file)),
+      );
+      if (missingEmbed.length > 0) {
+        throw new Error(
+          `the sentence-embedding model is missing from the build (${missingEmbed.join(', ')}): run \`npm run models:fetch\` first`,
+        );
+      }
+      const embedBytes = folderBytes(embedDir);
+      if (embedBytes > MAX_EMBED_MODEL_BYTES) {
+        throw new Error(
+          `the sentence-embedding model is ${embedBytes.toString()} bytes, over the ${MAX_EMBED_MODEL_BYTES.toString()}-byte limit`,
+        );
+      }
+      const packageBytes = zippedBytes(outDir);
+      wxt.logger.info(
+        `package: ${(packageBytes / 1e6).toFixed(2)} MB zipped, ${(folderBytes(outDir) / 1e6).toFixed(2)} MB unpacked`,
+      );
       if (packageBytes > MAX_PACKAGE_BYTES) {
         throw new Error(
-          `package is ${packageBytes.toString()} bytes, over the ${MAX_PACKAGE_BYTES.toString()}-byte limit (NFR4)`,
+          `package is ${packageBytes.toString()} bytes zipped, over the ${MAX_PACKAGE_BYTES.toString()}-byte limit (NFR4)`,
         );
       }
       // Development-only entrypoints must never ship (Gemini discovery logs

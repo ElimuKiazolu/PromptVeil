@@ -24,6 +24,7 @@ import { devlog } from './devlog.ts';
 import { NER_PROTOCOL, type NerProtocol } from './ner-protocol.ts';
 import { POLICY_PROTOCOL, type PolicyProtocol } from './policy-protocol.ts';
 import { ADMIN_PROTOCOL, type AdminProtocol } from './admin-protocol.ts';
+import { CONCEPT_PROTOCOL, type ConceptProtocol } from './concept-protocol.ts';
 import { LOG_PROTOCOL, type LogProtocol } from './log-protocol.ts';
 import { VAULT_PROTOCOL, type VaultProtocol } from './vault-protocol.ts';
 
@@ -52,7 +53,8 @@ export type Protocol = VaultProtocol &
   NerProtocol &
   PolicyProtocol &
   AdminProtocol &
-  LogProtocol;
+  LogProtocol &
+  ConceptProtocol;
 
 export const PROTOCOL: ProtocolSpec<Protocol> = {
   ...VAULT_PROTOCOL,
@@ -60,6 +62,7 @@ export const PROTOCOL: ProtocolSpec<Protocol> = {
   ...POLICY_PROTOCOL,
   ...ADMIN_PROTOCOL,
   ...LOG_PROTOCOL,
+  ...CONCEPT_PROTOCOL,
 };
 
 export type MessagingError =

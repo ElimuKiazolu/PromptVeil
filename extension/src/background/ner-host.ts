@@ -20,6 +20,7 @@ import {
 import {
   NER_PORT,
   isNerPortEvent,
+  type Embedded,
   type NerDetected,
   type NerErrorCode,
   type NerFailure,
@@ -59,6 +60,8 @@ export interface NerHostDeps {
 
 export interface NerHost {
   detect(texts: readonly string[]): Promise<NerDetected | NerFailure>;
+  /** Sentence embeddings (FB-1.4), one per text. */
+  embed(texts: readonly string[]): Promise<Embedded | NerFailure>;
   warm(): Promise<NerWarmed | NerFailure>;
   /** Called on the idle alarm. */
   checkIdle(): Promise<void>;
@@ -68,7 +71,7 @@ export interface NerHost {
 
 type Settled = Extract<
   NerPortEvent,
-  { type: 'warmed' | 'detected' | 'failed' }
+  { type: 'warmed' | 'detected' | 'embedded' | 'failed' }
 >;
 
 interface Pending {
@@ -245,6 +248,19 @@ export function createNerHost(deps: NerHostDeps): NerHost {
           tokens: event.tokens,
           timings: event.timings,
         };
+      }
+      return {
+        status: 'error',
+        code: event.type === 'failed' ? event.code : 'inference-failed',
+      };
+    },
+    embed: async (texts) => {
+      const event = await request((id) => ({ type: 'embed', id, texts }));
+      if (event.type === 'embedded') {
+        if (event.vectors.length !== texts.length) {
+          return { status: 'error', code: 'inference-failed' };
+        }
+        return { status: 'ok', vectors: event.vectors, timings: event.timings };
       }
       return {
         status: 'error',

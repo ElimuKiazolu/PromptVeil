@@ -26,6 +26,8 @@ import { Button, Notice, Switch } from '@/src/ui/pages/controls.tsx';
 import { useSettings } from '@/src/ui/pages/use-settings.ts';
 import { profileNames } from '@/src/ui/pages/profile-choice.tsx';
 import { Backup, PrivacyLog, Profiles, StandIns, Terms } from './sections.tsx';
+import { Concepts, loadConcepts } from './concepts.tsx';
+import type { Concept } from '@/src/core/concepts/types.ts';
 
 const messenger = createMessenger(PROTOCOL, browser.runtime);
 const regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
@@ -43,6 +45,7 @@ type Section =
   | 'types'
   | 'terms'
   | 'standins'
+  | 'concepts'
   | 'regions'
   | 'sites'
   | 'log'
@@ -53,6 +56,7 @@ const SECTIONS: readonly { id: Section; name: string }[] = [
   { id: 'types', name: 'Data types' },
   { id: 'terms', name: 'Custom terms' },
   { id: 'standins', name: 'Your stand-ins' },
+  { id: 'concepts', name: 'Private topics' },
   { id: 'regions', name: 'Your regions' },
   { id: 'sites', name: 'Sites' },
   { id: 'log', name: 'Privacy log' },
@@ -249,6 +253,7 @@ export default function App() {
   const { settings, change, failed } = useSettings();
   const [section, setSection] = useState<Section>('general');
   const [rules, setRules] = useState<readonly ValuePolicy[]>([]);
+  const [concepts, setConcepts] = useState<readonly Concept[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [usage, setUsage] = useState<number | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -265,8 +270,19 @@ export default function App() {
     }
   }, []);
 
+  const reloadConcepts = useCallback(async () => {
+    const loaded = await loadConcepts();
+    if (loaded === null) setError('Your private topics could not be read.');
+    else setConcepts(loaded);
+  }, []);
+
   useEffect(() => {
     const run = { live: true };
+    void loadConcepts().then((loaded) => {
+      if (!run.live) return;
+      if (loaded === null) setError('Your private topics could not be read.');
+      else setConcepts(loaded);
+    });
     void messenger.send('policy.list', {}).then((result) => {
       if (!run.live) return;
       if (result.ok && result.value.status === 'ok') {
@@ -537,6 +553,15 @@ export default function App() {
               <StandIns settings={settings} rules={rules} reload={loadRules} />
             </Panel>
           ) : null}
+          {section === 'concepts' ? (
+            <Panel title="Private topics">
+              <Concepts
+                settings={settings}
+                concepts={concepts}
+                reload={reloadConcepts}
+              />
+            </Panel>
+          ) : null}
           {section === 'log' ? (
             <Panel title="Privacy log">
               <PrivacyLog />
@@ -545,7 +570,14 @@ export default function App() {
           {section === 'privacy' ? (
             <>
               <Panel title="Backup">
-                <Backup rules={rules} reload={loadRules} />
+                <Backup
+                  rules={rules}
+                  concepts={concepts}
+                  reload={async () => {
+                    await loadRules();
+                    await reloadConcepts();
+                  }}
+                />
               </Panel>
               <Panel title="Privacy & data">
                 <Select<string>

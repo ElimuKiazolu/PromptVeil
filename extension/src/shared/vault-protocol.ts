@@ -57,8 +57,12 @@ export interface MaskItem {
 export type VaultFailure =
   { status: 'keys-lost' } | { status: 'error'; code: VaultFailureCode };
 
-/** A vault error, or `forbidden` when the sender may not use the conversation. */
-export type VaultFailureCode = VaultErrorCode | 'forbidden';
+/**
+ * A vault error, `forbidden` when the sender may not use the conversation,
+ * or `invalid` when the service worker refuses a request's content (a
+ * concept that fails its checks, one concept too many).
+ */
+export type VaultFailureCode = VaultErrorCode | 'forbidden' | 'invalid';
 
 export interface PrepareRequest {
   conversationId: string;
@@ -243,6 +247,7 @@ const FAILURE_CODES: Record<VaultFailureCode, true> = {
   aborted: true,
   closed: true,
   forbidden: true,
+  invalid: true,
 };
 
 function isFailure(value: Fields): boolean {

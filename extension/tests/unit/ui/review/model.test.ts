@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { ReviewItem, ReviewRequest } from '@/src/core/review/types.ts';
 import {
   answerOf,
+  choicesFor,
+  CHOICES,
   initialModel,
   partlyHidden,
   previewPieces,
@@ -130,5 +132,60 @@ describe('the Review panel model', () => {
 
   it('offers every site or this one', () => {
     expect(scopesFor('gemini')).toEqual(['everywhere', 'gemini']);
+  });
+});
+
+describe('sentences about a concept in the panel (FB-1.4)', () => {
+  const sentence = 'Mail robin_hale@example.com about my scan.';
+  const concept: ReviewItem = {
+    key: 'c',
+    item: {
+      type: 'CONCEPT',
+      subtype: null,
+      country: null,
+      value: sentence,
+      normalised: sentence,
+    },
+    status: 'possible',
+    reason: 'concept',
+    standIn: '[a private health matter]',
+    existing: false,
+    count: 1,
+    concept: 'c-health',
+  };
+  const email = item(
+    'e',
+    'robin_hale@example.com',
+    'confirmed',
+    'kai.ross@example.net',
+  );
+  const request: ReviewRequest = {
+    text: sentence,
+    items: [concept, email],
+    spans: [
+      { start: 0, end: sentence.length, key: 'c' },
+      { start: 5, end: 27, key: 'e' },
+    ],
+    requested: false,
+  };
+
+  it('offers only masking or sending as written', () => {
+    expect(choicesFor(concept)).toEqual(['mask', 'release']);
+    expect(choicesFor(email)).toEqual(CHOICES);
+  });
+
+  it('previews the sentence masked whole, or its values masked inside it', () => {
+    const model = initialModel(request);
+    expect(
+      previewPieces(model)
+        .map((piece) => piece.text)
+        .join(''),
+    ).toBe('[a private health matter]');
+    const released = withRow(model, 'c', { choice: 'release' });
+    expect(
+      previewPieces(released)
+        .map((piece) => piece.text)
+        .join(''),
+    ).toBe('Mail kai.ross@example.net about my scan.');
   });
 });
