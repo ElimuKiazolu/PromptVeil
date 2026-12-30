@@ -1,5 +1,14 @@
-import { describe, expect, it } from 'vitest';
-import { FEEDBACK_URL, siteList, sitesIn } from '@/src/ui/pages/sites.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  FEEDBACK_URL,
+  openFeedback,
+  siteList,
+  sitesIn,
+} from '@/src/ui/pages/sites.ts';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('the sites a build runs on', () => {
   it('reads them from the host permissions, in a fixed order', () => {
@@ -34,5 +43,19 @@ describe('the sites a build runs on', () => {
 
   it('sends feedback to the owner’s form only', () => {
     expect(FEEDBACK_URL).toBe('https://forms.gle/CPUmRJCjJdMHKvqR8');
+  });
+
+  it('opens the feedback form in a new tab and nothing else', () => {
+    const opened: unknown[] = [];
+    vi.stubGlobal('browser', {
+      tabs: {
+        create: (props: unknown) => {
+          opened.push(props);
+          return Promise.resolve({});
+        },
+      },
+    });
+    openFeedback();
+    expect(opened).toEqual([{ url: 'https://forms.gle/CPUmRJCjJdMHKvqR8' }]);
   });
 });
