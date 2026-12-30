@@ -191,7 +191,10 @@ export interface DetectionRuntime {
    * keywords and by meaning (`threshold`, the calibrated cosine). Nothing is
    * embedded without concepts. `standIns` (those the chat issued) are left
    * out of the text first: a topic's own stand-in phrase reads like the
-   * topic. Remembers each matched sentence's stand-in phrase for
+   * topic. A sentence that held one is matched by keywords only: its
+   * meaning was judged as the user wrote it, before masking, and a name
+   * replaced inside it would move its score (the request net's check of
+   * the masked message must agree with the send). Remembers each matched sentence's stand-in phrase for
    * standIn(). Rejects when embeddings cannot be had (the Send waiting for
    * them fails closed).
    */
@@ -200,6 +203,8 @@ export interface DetectionRuntime {
     concepts: readonly Concept[],
     threshold: number,
     standIns?: readonly string[],
+    /** False: keywords only (the text's meaning was judged at its send). */
+    byMeaning?: boolean,
   ): Promise<ConceptsFound>;
   /**
    * Single capitalised name words outside `detections` that may be a name
@@ -571,10 +576,23 @@ export function createDetection(
       urgency === 'message'
         ? messageScanner.analyse(text)
         : scanner.analyse(text),
-    concepts: async (text, concepts, threshold, standIns = []) => {
+    concepts: async (
+      text,
+      concepts,
+      threshold,
+      standIns = [],
+      byMeaningAtAll = true,
+    ) => {
       if (concepts.length === 0) return { detections: [], blocked: [] };
-      const units = nerUnits(withoutStandIns(text, standIns));
-      const meaning = units.filter((unit) => isMeaningUnit(unit.text));
+      const blanked = withoutStandIns(text, standIns);
+      // Units that held a stand-in: keywords only (see above).
+      const units = nerUnits(blanked);
+      const rewritten = (unit: { start: number; end: number }): boolean =>
+        blanked.slice(unit.start, unit.end) !==
+        text.slice(unit.start, unit.end);
+      const byMeaning = (unit: { start: number; end: number; text: string }) =>
+        byMeaningAtAll && !rewritten(unit) && isMeaningUnit(unit.text);
+      const meaning = units.filter(byMeaning);
       const anchorsOf = concepts.map(anchorTexts);
       const wanted = [...anchorsOf.flat(), ...meaning.map((u) => u.text)];
       if (wanted.length > 0 && embeddings === null) {
@@ -601,7 +619,7 @@ export function createDetection(
       const hits = matchUnits(
         units,
         units.map((unit) =>
-          isMeaningUnit(unit.text) ? (byText.get(unit.text) ?? null) : null,
+          byMeaning(unit) ? (byText.get(unit.text) ?? null) : null,
         ),
         index,
         threshold,

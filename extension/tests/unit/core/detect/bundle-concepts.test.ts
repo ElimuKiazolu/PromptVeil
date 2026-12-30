@@ -127,4 +127,58 @@ describe('private topics in the detection module (FB-1.4)', () => {
       runtime.concepts('My doctor called again today.', [HEALTH], 0.25),
     ).rejects.toThrow('down');
   });
+
+  it('matches a sentence holding a stand-in by keywords only', async () => {
+    // Everything is "close" by meaning here.
+    const near = (texts: readonly string[]) =>
+      Promise.resolve(
+        texts.map(() => {
+          const v = new Float32Array(384);
+          v[0] = 1;
+          return v;
+        }),
+      );
+    const embed = vi.fn(near);
+    const topic = { ...HEALTH, keywords: [], examples: ['My doctor called.'] };
+    const found = await runtimeWith(embed).concepts(
+      'Ask Dana Whitfield about the clinic visit. Then book the doctor visit.',
+      [topic],
+      0.25,
+      ['Dana Whitfield'],
+    );
+    expect(found.detections.map((d) => d.value)).toEqual([
+      'Then book the doctor visit.',
+    ]);
+    expect(embed.mock.calls.flat(2)).not.toContain(
+      'Ask                about the clinic visit.',
+    );
+  });
+
+  it('matches by keywords only when asked (a prompt judged at its send)', async () => {
+    const near = (texts: readonly string[]) =>
+      Promise.resolve(
+        texts.map(() => {
+          const v = new Float32Array(384);
+          v[0] = 1;
+          return v;
+        }),
+      );
+    const embed = vi.fn(near);
+    const runtime = runtimeWith(embed);
+    const topic = { ...HEALTH, examples: ['My doctor called.'] };
+    const found = await runtime.concepts(
+      'Book the doctor visit for Friday. My biopsy is on Monday.',
+      [topic],
+      0.25,
+      [],
+      false,
+    );
+    expect(found.detections.map((d) => d.value)).toEqual([
+      'My biopsy is on Monday.',
+    ]);
+    // Only the topic's own anchor texts were embedded, no sentence.
+    expect(embed.mock.calls.flat(2)).not.toContain(
+      'Book the doctor visit for Friday.',
+    );
+  });
 });

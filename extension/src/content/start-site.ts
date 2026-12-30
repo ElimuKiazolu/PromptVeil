@@ -280,6 +280,8 @@ export function startSite(
   const detectWithCarry = async (
     text: string,
     analyse: (runtime: DetectionRuntime) => Promise<Detection[]>,
+    /** False: private topics by keywords only (judged at the send). */
+    topicsByMeaning = true,
   ): Promise<Detection[]> => {
     const runtime = await detection.ready();
     // The user's rules: a list that cannot be read blocks (fail closed).
@@ -333,6 +335,7 @@ export function startSite(
       inForce,
       CONCEPT_THRESHOLD,
       session.issued().map((value) => value.standIn),
+      topicsByMeaning,
     );
     if (about.blocked.length > 0) {
       devlog('concept.blocked', { count: about.blocked.length });
@@ -358,6 +361,22 @@ export function startSite(
       if (entry.until < now) releases.delete(key);
     }
     return releases.get(promptKey(text))?.keys ?? null;
+  };
+  /**
+   * Prompts this tab's pipeline produced (by key), for RELEASE_MS: the
+   * message check of exactly such a prompt matches private topics by
+   * keywords only. Their meaning was judged on the text as the user wrote
+   * it; the masked text reads differently (names replaced, sentences
+   * joined as the site serialises them), and judging it again by meaning
+   * could stop the very message the send approved.
+   */
+  const judged = new Map<string, number>();
+  const isJudged = (text: string): boolean => {
+    const now = performance.now();
+    for (const [key, until] of judged) {
+      if (until < now) judged.delete(key);
+    }
+    return judged.has(promptKey(text));
   };
   const site = adapter.id;
   const session = createVaultSession({
@@ -602,8 +621,10 @@ export function startSite(
     const runtime = await detection.ready();
     return {
       scan: async (text) => {
-        const found = await detectWithCarry(text, () =>
-          runtime.scan(text, urgency),
+        const found = await detectWithCarry(
+          text,
+          () => runtime.scan(text, urgency),
+          !isJudged(text),
         );
         // A prompt the user sent with values as written (Review panel).
         const released = releasedFor(text);
@@ -1153,13 +1174,16 @@ export function startSite(
   startInstance({
     adapter,
     // "Review every send" (settings mode 'review', off by default).
-    transform: (text, request) =>
-      pipeline.transform(text, {
+    transform: async (text, request) => {
+      const sent = await pipeline.transform(text, {
         ...request,
         reviewIfMasked: current.reviewEverySend,
         // Review off: possible values are masked without asking.
         reviewPossible: !current.reviewOff,
-      }),
+      });
+      judged.set(promptKey(sent), performance.now() + RELEASE_MS);
+      return sent;
+    },
     isPaused: () => pausedNow,
     onStatus: (status) => {
       ui.status(status);
