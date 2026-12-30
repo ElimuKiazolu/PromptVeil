@@ -21,6 +21,7 @@ export interface LogListRequest {
 }
 
 export type LogListResponse = { status: 'ok'; rows: LogRow[] } | VaultFailure;
+export type LogCountResponse = { status: 'ok'; rows: number } | VaultFailure;
 export type LogDoneResponse = { status: 'ok' } | VaultFailure;
 export type LogRevealResponse =
   { status: 'ok'; values: { standIn: string; real: string }[] } | VaultFailure;
@@ -29,6 +30,7 @@ export interface LogProtocol {
   'log.add': { request: LogEntry; response: LogDoneResponse };
   'log.list': { request: LogListRequest; response: LogListResponse };
   'log.clear': { request: Record<string, never>; response: LogDoneResponse };
+  'log.count': { request: Record<string, never>; response: LogCountResponse };
   'log.reveal': { request: { id: number }; response: LogRevealResponse };
 }
 
@@ -63,6 +65,15 @@ export const LOG_PROTOCOL: ProtocolSpec<LogProtocol> = {
     request: (value): value is Record<string, never> =>
       isObject(value) && Object.keys(value).length === 0,
     response: isDone,
+  },
+  'log.count': {
+    request: (value): value is Record<string, never> =>
+      isObject(value) && Object.keys(value).length === 0,
+    response: (value): value is LogCountResponse =>
+      isObject(value) &&
+      (value.status === 'ok'
+        ? Number.isSafeInteger(value.rows) && Number(value.rows) >= 0
+        : isVaultFailure(value)),
   },
   'log.reveal': {
     request: (value): value is { id: number } =>

@@ -64,6 +64,14 @@ export function registerLogHandlers({
         return failure(error);
       }
     }),
+    messenger.handle('log.count', async (_request, sender) => {
+      if (!options(sender)) return FORBIDDEN;
+      try {
+        return { status: 'ok', rows: await vault.countLogs() };
+      } catch (error) {
+        return failure(error);
+      }
+    }),
     messenger.handle('log.reveal', async ({ id }, sender) => {
       if (!options(sender)) return FORBIDDEN;
       try {

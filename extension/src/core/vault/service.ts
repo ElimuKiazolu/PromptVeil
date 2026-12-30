@@ -57,6 +57,7 @@ import {
 import {
   addLog,
   clearLogs,
+  countLogs,
   listLogs,
   revealLog,
   type LogEntry,
@@ -124,6 +125,7 @@ export interface VaultService {
   addLog(entry: LogEntry): Promise<void>;
   listLogs(filter?: LogFilter): Promise<LogRow[]>;
   clearLogs(): Promise<void>;
+  countLogs(): Promise<number>;
   revealLog(id: number): Promise<{ standIn: string; real: string }[]>;
   /** Auto-delete (see cleanup.ts); works without keys. */
   deleteExpired(options: CleanupOptions): Promise<CleanupResult>;
@@ -257,6 +259,7 @@ export function createVaultService(deps: VaultDeps): VaultService {
     addLog: async (entry) => addLog(await context(), entry),
     listLogs: async (filter) => listLogs(await context(), filter),
     clearLogs: async () => clearLogs(await context()),
+    countLogs: async () => countLogs(await context()),
     revealLog: async (id) => revealLog(await context(), id),
     deleteExpired: async (options) =>
       deleteExpired(await database(), now(), options),

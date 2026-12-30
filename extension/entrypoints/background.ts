@@ -19,6 +19,9 @@ import { tidyConcept, type NewConcept } from '@/src/core/concepts/types.ts';
 import { createVaultService } from '@/src/core/vault/service.ts';
 import { devlog } from '@/src/shared/devlog.ts';
 import type { EntityType } from '@/src/shared/entities.ts';
+import type { SiteId } from '@/src/shared/settings.ts';
+import { redact } from '@/src/dev/live/redact.ts';
+import { SITE_ORIGINS } from '@/src/ui/pages/sites.ts';
 import { createMessenger, PROTOCOL } from '@/src/shared/messaging.ts';
 import type { NerErrorCode } from '@/src/shared/ner-protocol.ts';
 
@@ -174,6 +177,29 @@ export default defineBackground(() => {
     Object.assign(globalThis, {
       promptveilDev: {
         deleteAll: () => deleteEverything(deps).then((state) => state.status),
+        /**
+         * The structure of a site's writing cards and its recent requests,
+         * from every open tab of the site (src/content/capture.ts: no user
+         * text). `copy(await promptveilDev.capture('claude'))` puts the JSON
+         * on the clipboard for the site's snapshot notes.
+         */
+        capture: async (site: SiteId) => {
+          const tabs = await browser.tabs.query({
+            url: `${SITE_ORIGINS[site]}/*`,
+          });
+          const results: unknown[] = [];
+          for (const tab of tabs) {
+            if (tab.id === undefined) continue;
+            results.push(
+              await browser.tabs
+                .sendMessage(tab.id, { promptveilAssist: { capture: true } })
+                .catch((error: unknown) => ({
+                  failed: error instanceof Error ? error.name : 'unknown',
+                })),
+            );
+          }
+          return redact(JSON.stringify(results, null, 1));
+        },
         /**
          * Holds every vault prepare and commit until called with false
          * (browser checks of a stalled masking).

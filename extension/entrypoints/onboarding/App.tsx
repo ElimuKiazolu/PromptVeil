@@ -18,23 +18,7 @@ import {
   SITE_LABELS,
   SITE_ORIGINS,
 } from '@/src/ui/pages/sites.ts';
-
-/** A fictional prompt (spec examples and reserved values only). */
-export const TEST_PROMPT =
-  'Please draft a short note to Priya Venkataraman (priya.v@example.com, +44 20 7946 0958) confirming our meeting on Friday at Corvane Logistics.';
-
-/** What the AI sees instead, piece by piece (stand-ins marked). */
-const BEFORE_AFTER: readonly { text: string; real?: string }[] = [
-  { text: 'Please draft a short note to ' },
-  { text: 'Dana Whitfield', real: 'Priya Venkataraman' },
-  { text: ' (' },
-  { text: 'dana.w@example.net', real: 'priya.v@example.com' },
-  { text: ', ' },
-  { text: '+44 20 7946 0321', real: '+44 20 7946 0958' },
-  { text: ') confirming our meeting on Friday at ' },
-  { text: 'Harlow Freight', real: 'Corvane Logistics' },
-  { text: '.' },
-];
+import { DEMO_PIECES, TEST_PROMPT } from '@/src/ui/pages/demo.ts';
 
 const MODES: readonly { value: Mode; title: string; detail: string }[] = [
   {
@@ -152,7 +136,7 @@ export default function App() {
             <p className="mt-1">{TEST_PROMPT}</p>
             <p className="mt-3 font-medium">The AI sees (for example)</p>
             <p className="mt-1 leading-7">
-              {BEFORE_AFTER.map((piece, index) =>
+              {DEMO_PIECES.map((piece, index) =>
                 piece.real === undefined ? (
                   <span key={index}>{piece.text}</span>
                 ) : (

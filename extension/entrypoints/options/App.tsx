@@ -12,6 +12,7 @@ import type { ValuePolicy } from '@/src/core/policy/types.ts';
 import { COUNTRY_CODES, type CountryCode } from '@/src/shared/country.ts';
 import type { EntitySubtype, EntityType } from '@/src/shared/entities.ts';
 import { createMessenger, PROTOCOL } from '@/src/shared/messaging.ts';
+import { MAX_LOG_ROWS } from '@/src/core/vault/log.ts';
 import {
   DEFAULT_SETTINGS,
   PERSONAL,
@@ -257,6 +258,7 @@ export default function App() {
   const [concepts, setConcepts] = useState<readonly Concept[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [usage, setUsage] = useState<number | null>(null);
+  const [logRows, setLogRows] = useState<number | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleted, setDeleted] = useState(false);
   /** The profile whose data types the Data types section edits. */
@@ -299,6 +301,21 @@ export default function App() {
       run.live = false;
     };
   }, []);
+
+  // The log's size, read each time Privacy & data opens.
+  useEffect(() => {
+    if (section !== 'privacy') return;
+    const run = { live: true };
+    void messenger.send('log.count', {}).then((result) => {
+      if (!run.live) return;
+      setLogRows(
+        result.ok && result.value.status === 'ok' ? result.value.rows : null,
+      );
+    });
+    return () => {
+      run.live = false;
+    };
+  }, [section, deleted]);
 
   const apply = (next: Partial<Settings>): void => {
     change(next).then(
@@ -621,6 +638,14 @@ export default function App() {
                     ? 'unknown'
                     : `${(usage / 1_048_576).toFixed(1)} MB`}{' '}
                   (encrypted values, settings and the bundled files' cache).
+                </p>
+                <p className="py-2 text-sm">
+                  Privacy log:{' '}
+                  {logRows === null
+                    ? 'unknown'
+                    : `${logRows.toLocaleString('en')} ${logRows === 1 ? 'row' : 'rows'}`}{' '}
+                  (at most {MAX_LOG_ROWS.toLocaleString('en')}; the oldest go
+                  first. Restores are one row per chat, type and day.)
                 </p>
                 <div className="py-2">
                   <Button

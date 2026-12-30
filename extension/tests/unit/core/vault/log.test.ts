@@ -4,9 +4,11 @@ import { deleteExpired } from '@/src/core/vault/cleanup.ts';
 import {
   addLog,
   clearLogs,
+  countLogs,
   isLogEntry,
   listLogs,
   logCsv,
+  MAX_LOG_ROWS,
   revealLog,
   type LogEntry,
 } from '@/src/core/vault/log.ts';
@@ -140,4 +142,90 @@ describe('privacy log', () => {
       false,
     );
   });
+});
+
+describe('privacy log size', () => {
+  /** Noon of day `n` in device time (merges go by the device's day). */
+  const noon = (n: number): number => new Date(2027, 0, n, 12).getTime();
+  const restored = (fields: Partial<LogEntry> = {}): LogEntry =>
+    entry({
+      action: 'restored',
+      riskLevel: null,
+      counts: { EMAIL: 1 },
+      standIns: ['robin.e@example.org'],
+      timestamp: noon(5),
+      ...fields,
+    });
+
+  it('merges restores into one row per chat, type and day', async () => {
+    const context = await readyContext(new IDBFactory(), () => noon(5));
+    await addLog(context, restored());
+    await addLog(
+      context,
+      restored({
+        timestamp: noon(5) + 60_000,
+        standIns: ['robin.e@example.org', 'sam.k@example.org'],
+      }),
+    );
+    // Another type, chat, day, profile or site: rows of their own.
+    await addLog(
+      context,
+      restored({ counts: { PERSON: 1 }, standIns: ['Robin Example'] }),
+    );
+    await addLog(context, restored({ conversationId: 'chatgpt:conv-log-2' }));
+    await addLog(context, restored({ timestamp: noon(6) }));
+    await addLog(context, restored({ profile: 'work-acme' }));
+    await addLog(
+      context,
+      restored({ site: 'claude', conversationId: 'claude:conv-log-1' }),
+    );
+    // Outside a known chat, and other actions: never merged.
+    await addLog(context, restored({ conversationId: null }));
+    await addLog(context, restored({ conversationId: null }));
+    await addLog(context, entry({ timestamp: noon(5) }));
+    await addLog(context, entry({ timestamp: noon(5) }));
+    const rows = await listLogs(context);
+    expect(rows).toHaveLength(10);
+    const merged = rows.filter(
+      (row) =>
+        row.action === 'restored' &&
+        row.conversationId === 'chatgpt:conv-log-1' &&
+        row.profile === 'personal' &&
+        row.counts.EMAIL !== undefined &&
+        row.timestamp < noon(6),
+    );
+    expect(merged).toHaveLength(1);
+    expect(merged[0]).toMatchObject({
+      counts: { EMAIL: 2 },
+      standIns: ['robin.e@example.org', 'sam.k@example.org'],
+      timestamp: noon(5) + 60_000,
+    });
+    expect(await countLogs(context)).toBe(10);
+  });
+
+  it('splits a restore of several types into one row per type', async () => {
+    const context = await readyContext(new IDBFactory(), () => noon(5));
+    await addLog(context, restored({ counts: { EMAIL: 2, PERSON: 1 } }));
+    await addLog(context, restored({ counts: { PERSON: 3 } }));
+    const rows = await listLogs(context);
+    expect(
+      rows
+        .map((row) => row.counts)
+        .sort(
+          (a, b) =>
+            Object.keys(a)[0]?.localeCompare(Object.keys(b)[0] ?? '') ?? 0,
+        ),
+    ).toEqual([{ EMAIL: 2 }, { PERSON: 4 }]);
+  });
+
+  it('keeps at most MAX_LOG_ROWS rows, removing the oldest first', async () => {
+    const context = await readyContext(new IDBFactory(), () => 5 * DAY);
+    for (let i = 0; i < MAX_LOG_ROWS + 3; i += 1) {
+      await addLog(context, entry({ timestamp: 1 * DAY + i }));
+    }
+    expect(await countLogs(context)).toBe(MAX_LOG_ROWS);
+    const rows = await listLogs(context, {}, MAX_LOG_ROWS + 10);
+    expect(rows.at(-1)?.timestamp).toBe(1 * DAY + 3);
+    expect(rows[0]?.timestamp).toBe(1 * DAY + MAX_LOG_ROWS + 2);
+  }, 120_000);
 });

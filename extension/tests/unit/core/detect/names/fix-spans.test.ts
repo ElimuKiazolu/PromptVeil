@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   extendNameSpans,
+  joinSurnames,
   personsReadAsOrgs,
 } from '@/src/core/detect/names/fix-spans.ts';
 import type { Detection } from '@/src/shared/entities.ts';
@@ -202,5 +203,118 @@ describe('a partial name (C)', () => {
       names,
     );
     expect(fixed?.value).toBe('imogen thackeray');
+  });
+});
+
+describe('a first name and a surname found apart (F)', () => {
+  const ONBOARDING =
+    'Please draft a short note to Priya Venkataraman (priya.v@example.com) about Friday.';
+
+  it('joins a given name and the surname the model read as an organisation', () => {
+    const fixed = joinSurnames(
+      ONBOARDING,
+      [
+        found(ONBOARDING, 'Priya', 'PERSON'),
+        found(ONBOARDING, 'Venkataraman', 'ORG'),
+      ],
+      names,
+      orgs,
+    );
+    expect(fixed).toHaveLength(1);
+    expect(fixed[0]).toMatchObject({
+      type: 'PERSON',
+      value: 'Priya Venkataraman',
+      start: ONBOARDING.indexOf('Priya'),
+      end: ONBOARDING.indexOf(' (priya'),
+    });
+  });
+
+  it('takes a surname-like word no list knows, found or not', () => {
+    const text = 'Thank Imogen Pfannerwick for the plan.';
+    const fromOrg = joinSurnames(
+      text,
+      [found(text, 'Imogen', 'PERSON'), found(text, 'Pfannerwick', 'ORG')],
+      names,
+      orgs,
+    );
+    expect(fromOrg.map((d) => d.value)).toEqual(['Imogen Pfannerwick']);
+    const undetected = joinSurnames(
+      text,
+      [found(text, 'Imogen', 'PERSON', 'dictionary')],
+      names,
+      orgs,
+    );
+    expect(undetected.map((d) => [d.type, d.value])).toEqual([
+      ['PERSON', 'Imogen Pfannerwick'],
+    ]);
+  });
+
+  it('keeps an organisation, an ordinary word, another type and a lower-case word apart', () => {
+    const cases: [string, Detection[]][] = [
+      // An organisation word: a firm named after its founder.
+      [
+        'Ask Priya Venkataraman Ltd about it.',
+        [
+          found('Ask Priya Venkataraman Ltd about it.', 'Priya', 'PERSON'),
+          found(
+            'Ask Priya Venkataraman Ltd about it.',
+            'Venkataraman Ltd',
+            'ORG',
+          ),
+        ],
+      ],
+      // The public organisation list.
+      [
+        'Morgan Stanley called.',
+        [
+          found('Morgan Stanley called.', 'Morgan', 'PERSON'),
+          found('Morgan Stanley called.', 'Stanley', 'ORG'),
+        ],
+      ],
+      // An ordinary word after the name.
+      ['Tell Priya Plan B.', [found('Tell Priya Plan B.', 'Priya', 'PERSON')]],
+      // Another given name: two people, not one.
+      [
+        'Priya Imogen and Kai',
+        [found('Priya Imogen and Kai', 'Priya', 'PERSON')],
+      ],
+      // Not written like a name.
+      [
+        'Priya venkataraman and PFANNERWICK',
+        [found('Priya venkataraman and PFANNERWICK', 'Priya', 'PERSON')],
+      ],
+      // A word in capitals.
+      ['Priya PFANNERWICK', [found('Priya PFANNERWICK', 'Priya', 'PERSON')]],
+      // Punctuation between.
+      [
+        'Priya, Venkataraman',
+        [
+          found('Priya, Venkataraman', 'Priya', 'PERSON'),
+          found('Priya, Venkataraman', 'Venkataraman', 'ORG'),
+        ],
+      ],
+    ];
+    for (const [text, detections] of cases) {
+      expect(joinSurnames(text, detections, names, orgs)).toEqual(detections);
+    }
+  });
+
+  it('never takes over a detection of another type or source', () => {
+    const text = 'Priya Venkataraman';
+    const custom = found(text, 'Venkataraman', 'CUSTOM', 'custom');
+    const fromRules = found(text, 'Venkataraman', 'ORG', 'rule');
+    for (const other of [custom, fromRules]) {
+      const detections = [found(text, 'Priya', 'PERSON'), other];
+      expect(joinSurnames(text, detections, names, orgs)).toEqual(detections);
+    }
+  });
+
+  it('needs a given name as the last word of the person', () => {
+    const text = 'Thackeray Venkataraman';
+    const detections = [
+      found(text, 'Thackeray', 'PERSON'),
+      found(text, 'Venkataraman', 'ORG'),
+    ];
+    expect(joinSurnames(text, detections, names, orgs)).toEqual(detections);
   });
 });

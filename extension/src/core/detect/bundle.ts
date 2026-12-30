@@ -32,7 +32,11 @@ import {
   nameWordCandidates,
   type NameWordCandidate,
 } from './names/site-parts.ts';
-import { extendNameSpans, personsReadAsOrgs } from './names/fix-spans.ts';
+import {
+  extendNameSpans,
+  joinSurnames,
+  personsReadAsOrgs,
+} from './names/fix-spans.ts';
 import { lookUpName } from '../names/parts.ts';
 import { hasOrgWords } from '../surrogate/org.ts';
 import type { NerSpan } from './ner/run.ts';
@@ -447,12 +451,19 @@ export function createDetection(
     // Read for classifying only (whatever keepPublicNames says): a listed
     // organisation named after people stays an organisation.
     const publicList = await publicNameList();
-    const persons = personsReadAsOrgs(text, detections, names, {
-      hasOrgWords: (value) => hasOrgWords(value, index),
+    const orgs = {
+      hasOrgWords: (value: string) => hasOrgWords(value, index),
       // Without the list (it could not load), such names read as persons
       // (masked either way).
-      isPublicOrg: (value) => publicList?.isPublic('ORG', value) ?? false,
-    });
+      isPublicOrg: (value: string) =>
+        publicList?.isPublic('ORG', value) ?? false,
+    };
+    const persons = personsReadAsOrgs(
+      text,
+      joinSurnames(text, detections, names, orgs),
+      names,
+      orgs,
+    );
     return extendNameSpans(text, persons, names);
   };
   /**

@@ -27,6 +27,17 @@
  *    name lists find only after a strong cue). It never grows into another
  *    detection. "Will" and "Rose" are ordinary words, so "Will Thackeray"
  *    stays "Thackeray" (counted by the measurement, not here).
+ * F. A first name and a surname found apart ("Priya Venkataraman" as PERSON
+ *    "Priya" and ORG "Venkataraman", owner's release-gating run, 31 Dec
+ *    2026): a PERSON span of the model or the name lists whose last word is
+ *    a capitalised given name of the index, followed after one space by one
+ *    capitalised word (not in capitals) that is a family name of the index
+ *    or a word no list knows (surname-like), not an ordinary word, becomes
+ *    one PERSON span over both. The word may be the model's one-word ORG
+ *    span (then dropped) or undetected; never another detection, and never
+ *    one with an organisation word or on the public organisation list.
+ *    Runs before D and C, which leave this case alone (each sees the other
+ *    span as taken).
  */
 import type { Detection } from '../../../shared/entities.ts';
 
@@ -51,6 +62,79 @@ const WORD = /^\p{L}[\p{L}\p{M}'’-]*$/u;
 const ORG_BEFORE = new Set(['at', 'the']);
 const isCapitalised = (word: string): boolean =>
   /^\p{Lu}\p{Ll}/u.test(word) && word !== word.toUpperCase();
+
+/** F: a given name and the surname right after it joined as one person. */
+export function joinSurnames(
+  text: string,
+  detections: readonly Detection[],
+  names: NameTests,
+  orgs: OrgTests,
+): Detection[] {
+  const dropped = new Set<Detection>();
+  const joined = detections.map((detection) => {
+    if (
+      detection.type !== 'PERSON' ||
+      (detection.source !== 'ner' && detection.source !== 'dictionary')
+    ) {
+      return detection;
+    }
+    const last = detection.value.split(' ').at(-1) ?? '';
+    if (!isCapitalised(last) || !names.isGiven(last.toLowerCase())) {
+      return detection;
+    }
+    const after = wordAfter(text, detection.end);
+    if (after === null) return detection;
+    const word = text.slice(detection.end + 1, after.end);
+    const lower = word.toLowerCase();
+    const surnameLike =
+      names.isFamily(lower) ||
+      (!names.isGiven(lower) && !names.isOrdinary(lower));
+    if (
+      !WORD.test(word) ||
+      !isCapitalised(word) ||
+      names.isOrdinary(lower) ||
+      !surnameLike
+    ) {
+      return detection;
+    }
+    const value = text.slice(detection.start, after.end);
+    if (
+      orgs.hasOrgWords(value) ||
+      orgs.isPublicOrg(value) ||
+      orgs.isPublicOrg(word)
+    ) {
+      return detection;
+    }
+    const overlapping = detections.filter(
+      (other) =>
+        other !== detection &&
+        other.start < after.end &&
+        detection.end + 1 < other.end,
+    );
+    // Only the model's one-word ORG span of exactly this word is taken over.
+    const org = overlapping[0];
+    if (overlapping.length > 1) return detection;
+    if (org !== undefined) {
+      if (
+        org.type !== 'ORG' ||
+        org.source !== 'ner' ||
+        org.start !== detection.end + 1 ||
+        org.end !== after.end
+      ) {
+        return detection;
+      }
+      dropped.add(org);
+    }
+    return {
+      ...detection,
+      end: after.end,
+      value,
+      confidence: Math.max(detection.confidence, org?.confidence ?? 0),
+      status: org?.status === 'confirmed' ? 'confirmed' : detection.status,
+    };
+  });
+  return joined.filter((detection) => !dropped.has(detection));
+}
 
 /** D: the model's ORG spans that are a person's given and family name. */
 export function personsReadAsOrgs(

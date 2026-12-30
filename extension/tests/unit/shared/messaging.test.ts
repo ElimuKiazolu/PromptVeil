@@ -369,6 +369,7 @@ describe('production protocol', () => {
       'concept.save',
       'log.add',
       'log.clear',
+      'log.count',
       'log.list',
       'log.reveal',
       'ner.detect',

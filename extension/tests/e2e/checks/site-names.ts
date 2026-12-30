@@ -38,7 +38,10 @@ const isGivenName = ((): ((word: string) => boolean) => {
 })();
 
 /** The types of the vault's mappings with this stand-in (plain fields). */
-async function storedTypes(h: Harness, standIn: string): Promise<string[]> {
+export async function storedTypes(
+  h: Harness,
+  standIn: string,
+): Promise<string[]> {
   const worker = await h.worker();
   return worker.evaluate(
     (surrogate: string) =>
@@ -64,7 +67,11 @@ async function storedTypes(h: Harness, standIn: string): Promise<string[]> {
           };
         };
       }),
-    standIn.toLowerCase(),
+    // The index holds the stand-in's normal form (src/core/vault/normalise.ts).
+    standIn
+      .normalize('NFC')
+      .toLowerCase()
+      .replace(/[\s./()-]/gu, ''),
   );
 }
 

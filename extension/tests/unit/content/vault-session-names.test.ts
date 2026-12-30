@@ -425,6 +425,42 @@ describe('names derived from email stand-ins (P6.5)', () => {
     expect(restorer(second)('Dear Hale')).toBe('Dear Park');
   });
 
+  it('restore a first name in its own spelling when the email has the same piece (release-gating run, 31 Dec)', async () => {
+    const { open } = setUp();
+    const session = open();
+    await settle();
+    // The onboarding's name and address, in the order of its prompt.
+    const items = [
+      person('Priya Venkataraman'),
+      emailItem('priya.v@example.com'),
+    ];
+    const standIns = ['Cerys Montagu', 'cerys.m@example.org'];
+    await session.mask(items, (vault) =>
+      issueStandIns(items, vault, {
+        standIn: (request) => {
+          const value =
+            standIns[items.findIndex((i) => i.value === request.value)] ?? '';
+          return {
+            value,
+            normalised: value.toLowerCase(),
+            reserved: false,
+            locale: 'en_GB',
+            parts: value.includes('@')
+              ? emailNameParts(value)
+              : nameParts(value),
+          };
+        },
+        fits: () => true,
+        now: 0,
+      }),
+    );
+    const restore = restorer(session);
+    expect(restore('Hi Cerys, thanks.')).toBe('Hi Priya, thanks.');
+    expect(restore('Best wishes to Cerys Montagu (cerys.m@example.org).')).toBe(
+      'Best wishes to Priya Venkataraman (priya.v@example.com).',
+    );
+  });
+
   it('never restore a piece that is a real name piece in the conversation', async () => {
     const { open } = setUp();
     const session = open();

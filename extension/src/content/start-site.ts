@@ -1220,11 +1220,19 @@ export function startSite(
       const types = new Map(
         session.source.mappings().map((m) => [m.standIn, m.entity ?? 'CUSTOM']),
       );
-      logEvent(
-        'restored',
-        found.map((r) => types.get(r.standIn) ?? 'CUSTOM'),
-        found.map((r) => r.standIn),
-      );
+      // One entry per type: the log merges restores by chat, type and day.
+      const byType = new Map<EntityType, typeof found>();
+      for (const restored of found) {
+        const type = types.get(restored.standIn) ?? 'CUSTOM';
+        byType.set(type, [...(byType.get(type) ?? []), restored]);
+      }
+      for (const [type, restores] of byType) {
+        logEvent(
+          'restored',
+          restores.map(() => type),
+          restores.map((r) => r.standIn),
+        );
+      }
     },
     titles: {
       lookup: (texts) => session.lookupTitles(texts),

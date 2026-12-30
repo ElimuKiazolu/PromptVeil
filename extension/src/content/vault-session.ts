@@ -247,7 +247,10 @@ function partMappings(held: Iterable<Held>): StandInMapping[] {
   const note = (part: string, real: string, person: boolean): void => {
     const key = part.toLowerCase();
     const forms = reals.get(key) ?? new Map<string, string>();
-    forms.set(real.toLowerCase(), real);
+    // The same real part from a name and from an email's local part is
+    // one form; the name's spelling wins ("Priya", not "priya").
+    const form = real.toLowerCase();
+    if (person || !forms.has(form)) forms.set(form, real);
     reals.set(key, forms);
     if (person) {
       fromPerson.add(key);

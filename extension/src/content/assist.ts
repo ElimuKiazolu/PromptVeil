@@ -12,6 +12,7 @@ import type { SiteId } from '@/src/shared/settings.ts';
 import { compactForm } from '@/src/core/net/compact.ts';
 import { setDevlogTap } from '@/src/shared/devlog.ts';
 import { assistHooks } from './assist-hooks.ts';
+import { capturePage } from './capture.ts';
 import type { NetBridge } from './net-bridge.ts';
 
 /** The port the panel listens on. */
@@ -26,6 +27,7 @@ export type AssistCommand =
       };
     }
   | { readonly screen: readonly string[] }
+  | { readonly capture: true }
   | { readonly stop: true };
 
 const isStrings = (value: unknown): value is string[] =>
@@ -49,6 +51,7 @@ function parseCommand(message: unknown): AssistCommand | null {
   }
   const screen: unknown = Reflect.get(command, 'screen');
   if (isStrings(screen)) return { screen };
+  if (Reflect.get(command, 'capture') === true) return { capture: true };
   return Reflect.get(command, 'stop') === true ? { stop: true } : null;
 }
 
@@ -81,6 +84,16 @@ export function installAssist(site: SiteId, net: NetBridge): void {
     port = null;
     open?.disconnect();
   };
+
+  /** The net's recent writes (method, category, transport, path). */
+  const writes: string[] = [];
+  net.onReport((report) => {
+    if (report.event !== 'net.write') return;
+    writes.push(
+      `${report.method} ${report.category} ${report.transport} ${report.path} checked=${report.checked} result=${report.result}`,
+    );
+    if (writes.length > 40) writes.shift();
+  });
 
   net.onReport((report) => {
     if (run === null || report.event !== 'net.audit') return;
@@ -139,6 +152,10 @@ export function installAssist(site: SiteId, net: NetBridge): void {
       }
       arm(command.start.run, command.start.values);
       respond({ armed: true });
+      return undefined;
+    }
+    if ('capture' in command) {
+      respond({ site, page: capturePage(), writes: [...writes] });
       return undefined;
     }
     if ('screen' in command) {

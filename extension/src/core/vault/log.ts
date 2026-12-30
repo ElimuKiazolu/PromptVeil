@@ -78,6 +78,28 @@ export function isLogEntry(value: unknown): value is LogEntry {
   );
 }
 
+/** The log keeps at most this many rows; the oldest go first. */
+export const MAX_LOG_ROWS = 5_000;
+
+/** Midnight (device time) of the day `timestamp` falls on. */
+function dayStart(timestamp: number): number {
+  const day = new Date(timestamp);
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+}
+
+/** The one type of a row's counts, or null when it holds several or none. */
+function onlyType(counts: LogEntry['counts']): EntityType | null {
+  const types = Object.keys(counts).filter(isEntityType);
+  return types.length === 1 ? (types[0] ?? null) : null;
+}
+
+/**
+ * Adds a row. "Restored" rows are merged: one per chat, type and day
+ * (device time), counting every restore of that type in the chat that day,
+ * with its stand-ins (at most 50) and the latest time. A restore outside a
+ * known chat is a row of its own. Past MAX_LOG_ROWS the oldest rows are
+ * removed, in the same transaction.
+ */
 export async function addLog(
   context: VaultContext,
   entry: LogEntry,
@@ -87,8 +109,88 @@ export async function addLog(
     [STORE.log],
     'readwrite',
     async (transaction) => {
-      await requestResult(transaction.objectStore(STORE.log).add(entry));
+      const store = transaction.objectStore(STORE.log);
+      if (entry.action === 'restored' && entry.conversationId !== null) {
+        const byType = Object.entries(entry.counts).filter(
+          (pair): pair is [EntityType, number] =>
+            isEntityType(pair[0]) && typeof pair[1] === 'number',
+        );
+        for (const [type, count] of byType) {
+          await mergeRestored(store, entry, type, count);
+        }
+      } else {
+        await requestResult(store.add(entry));
+      }
+      await trimLog(store);
     },
+  );
+}
+
+/** Adds one type of a restore to that chat's row of the day, or a new row. */
+async function mergeRestored(
+  store: IDBObjectStore,
+  entry: LogEntry,
+  type: EntityType,
+  count: number,
+): Promise<void> {
+  // Set inside the cursor walk.
+  const found = { merged: false };
+  const day = dayStart(entry.timestamp);
+  // Newest first: today's rows are at the end, so the walk is short.
+  await forEachCursor(
+    store.index(INDEX.logByTimestamp).openCursor(null, 'prev'),
+    (cursor) => {
+      const row: unknown = cursor.value;
+      if (isLogEntry(row) && row.timestamp < day) return false;
+      if (
+        !isLogEntry(row) ||
+        row.action !== 'restored' ||
+        row.site !== entry.site ||
+        row.conversationId !== entry.conversationId ||
+        row.profile !== entry.profile ||
+        dayStart(row.timestamp) !== day ||
+        onlyType(row.counts) !== type
+      ) {
+        return true;
+      }
+      const standIns = [...row.standIns];
+      for (const standIn of entry.standIns) {
+        if (standIns.length >= MAX_LOG_STAND_INS) break;
+        if (!standIns.includes(standIn)) standIns.push(standIn);
+      }
+      cursor.update({
+        ...row,
+        timestamp: Math.max(row.timestamp, entry.timestamp),
+        counts: { [type]: (row.counts[type] ?? 0) + count },
+        standIns,
+      } satisfies LogEntry);
+      found.merged = true;
+      return false;
+    },
+  );
+  if (!found.merged) {
+    await requestResult(store.add({ ...entry, counts: { [type]: count } }));
+  }
+}
+
+/** Removes the oldest rows past MAX_LOG_ROWS. */
+async function trimLog(store: IDBObjectStore): Promise<void> {
+  let extra = (await requestResult(store.count())) - MAX_LOG_ROWS;
+  if (extra <= 0) return;
+  await forEachCursor(
+    store.index(INDEX.logByTimestamp).openCursor(),
+    (cursor) => {
+      cursor.delete();
+      extra -= 1;
+      return extra > 0;
+    },
+  );
+}
+
+/** How many rows the log holds. */
+export async function countLogs(context: VaultContext): Promise<number> {
+  return withTransaction(context.db, [STORE.log], 'readonly', (transaction) =>
+    requestResult(transaction.objectStore(STORE.log).count()),
   );
 }
 
