@@ -1,8 +1,9 @@
 /**
  * The toolbar popup (S5): the global switch, the current site's state with
  * its switch and pauses, the last send (types and stand-ins only), what the
- * page holds and stopped, and the way to the options page. Settings are
- * written only from the user's clicks, through the settings store.
+ * page holds and stopped, the way to the options page and the feedback
+ * form (opened in a new tab; PromptVeil sends nothing itself). Settings
+ * are written only from the user's clicks, through the settings store.
  */
 import { useEffect, useState } from 'react';
 import markUrl from '@/assets/brand/mark.svg';
@@ -20,12 +21,22 @@ import {
   ProfileChoice,
   rulesComparer,
 } from '@/src/ui/pages/profile-choice.tsx';
+import {
+  openFeedback,
+  shippedSites,
+  siteList,
+  SITE_LABELS,
+  SITE_ORIGINS,
+} from '@/src/ui/pages/sites.ts';
 
-const SITES: Readonly<Record<string, { id: SiteId; name: string }>> = {
-  'https://chatgpt.com': { id: 'chatgpt', name: 'ChatGPT' },
-  'https://claude.ai': { id: 'claude', name: 'Claude' },
-  'https://gemini.google.com': { id: 'gemini', name: 'Gemini' },
-};
+/** The sites this build runs on, by origin. */
+const SITES: Readonly<Record<string, { id: SiteId; name: string }>> =
+  Object.fromEntries(
+    shippedSites().map((id) => [
+      SITE_ORIGINS[id],
+      { id, name: SITE_LABELS[id] },
+    ]),
+  );
 
 interface ActiveTab {
   readonly id: number;
@@ -116,7 +127,8 @@ export default function App() {
 
   const status = (): string => {
     if (settings === null) return 'Loading…';
-    if (site === null) return 'PromptVeil works on ChatGPT, Gemini and Claude.';
+    if (site === null)
+      return `PromptVeil works on ${siteList(shippedSites())}. Open one of them to see this tab's protection.`;
     if (!settings.enabled) return 'PromptVeil is off everywhere.';
     if (!settings.sites[site.id].enabled) return `Off on ${site.name}.`;
     if (paused) {
@@ -264,14 +276,22 @@ export default function App() {
           {error}
         </p>
       )}
-      <footer className="mt-4 flex items-center justify-between">
-        <Button
-          onClick={() => {
-            void browser.runtime.openOptionsPage();
-          }}
-        >
-          Settings
-        </Button>
+      <footer className="mt-4 flex flex-wrap items-center justify-between gap-2">
+        <span className="flex gap-2">
+          <Button
+            onClick={() => {
+              void browser.runtime.openOptionsPage();
+            }}
+          >
+            Settings
+          </Button>
+          <Button
+            label="Give feedback (opens a form in a new tab)"
+            onClick={openFeedback}
+          >
+            Give feedback
+          </Button>
+        </span>
         <span className="text-[13px]">Runs entirely on your device</span>
       </footer>
     </main>

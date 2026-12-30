@@ -21,10 +21,11 @@ import {
   type SiteId,
   type TypePolicyMode,
 } from '@/src/shared/settings.ts';
-import { POLICY_TARGETS, SITE_IDS } from '@/src/shared/settings-store.ts';
+import { POLICY_TARGETS } from '@/src/shared/settings-store.ts';
 import { Button, Notice, Switch } from '@/src/ui/pages/controls.tsx';
 import { useSettings } from '@/src/ui/pages/use-settings.ts';
 import { profileNames } from '@/src/ui/pages/profile-choice.tsx';
+import { openFeedback, shippedSites, siteList } from '@/src/ui/pages/sites.ts';
 import { Backup, PrivacyLog, Profiles, StandIns, Terms } from './sections.tsx';
 import { Concepts, loadConcepts } from './concepts.tsx';
 import type { Concept } from '@/src/core/concepts/types.ts';
@@ -374,6 +375,23 @@ export default function App() {
       <header className="flex items-center gap-2 border-b border-spruce/15 px-6 py-4 dark:border-mist/20">
         <img src={markUrl} alt="" width={28} height={28} />
         <h1 className="text-xl font-medium">PromptVeil settings</h1>
+        <span className="ml-auto flex gap-2">
+          <Button
+            onClick={() => {
+              void browser.tabs.create({
+                url: browser.runtime.getURL('/onboarding.html'),
+              });
+            }}
+          >
+            Show the introduction
+          </Button>
+          <Button
+            label="Give feedback (opens a form in a new tab)"
+            onClick={openFeedback}
+          >
+            Give feedback
+          </Button>
+        </span>
       </header>
       <div className="mx-auto flex max-w-5xl gap-8 px-6 py-6">
         <nav aria-label="Settings sections" className="w-48 shrink-0">
@@ -526,7 +544,10 @@ export default function App() {
           ) : null}
           {section === 'sites' ? (
             <Panel title="Sites">
-              {SITE_IDS.map((site) => (
+              <p className="text-sm">
+                This version runs on {siteList(shippedSites())}.
+              </p>
+              {shippedSites().map((site) => (
                 <Switch
                   key={site}
                   label={SITE_NAMES[site]}

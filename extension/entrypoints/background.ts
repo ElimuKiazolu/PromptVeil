@@ -135,7 +135,13 @@ export default defineBackground(() => {
   });
 
   // Keys are created on install; operations also create them lazily if missing.
-  browser.runtime.onInstalled.addListener(() => {
+  browser.runtime.onInstalled.addListener((details) => {
+    // The onboarding page (S7) once, on a new install (not on updates).
+    if (details.reason === 'install') {
+      browser.tabs
+        .create({ url: browser.runtime.getURL('/onboarding.html') })
+        .catch(reportFailure);
+    }
     // Made afresh on every install or update.
     browser.contextMenus.removeAll().then(() => {
       browser.contextMenus.create({

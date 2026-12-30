@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <title>PromptVeil privacy policy</title>
+    <style>
+      body {
+        margin: 0 auto;
+        max-width: 42rem;
+        padding: 2rem 1.25rem 4rem;
+        font: 16px/1.6 system-ui, -apple-system, 'Segoe UI', sans-serif;
+        color: #3b3f45;
+        background: #f4f6f4;
+      }
+      h1,
+      h2 {
+        color: #17322b;
+        line-height: 1.25;
+      }
+      a {
+        color: #17322b;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          color: #e6ebe8;
+          background: #121614;
+        }
+        h1,
+        h2,
+        a {
+          color: #e6ebe8;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>PromptVeil privacy policy</h1>
+    <p>Last updated: 31 December 2026. Applies to the PromptVeil browser extension, version 1.0.0 and later, for Google Chrome and Microsoft Edge.</p>
+
+    <h2>In short</h2>
+    <p>PromptVeil collects nothing. It runs entirely on your device: what you type, the personal data it finds and the stand-ins it uses never leave your browser, and the extension makes no network requests of its own. There is no account, no analytics, no advertising and no server.</p>
+
+    <h2>What PromptVeil does with your data</h2>
+    <p>On the chat sites it supports (ChatGPT at chatgpt.com and Claude at claude.ai), PromptVeil reads the message you are about to send, finds personal data in it (for example names, email addresses, phone numbers and ID numbers) with format rules and small language models that run inside the extension, and replaces each item with a stand-in before the site receives the message. When the reply arrives, it shows your real values again on your screen. It also checks the page's other requests so that a value you masked is not sent by another route.</p>
+    <p>This processing happens on your device only. PromptVeil never sends your messages, the values it finds, or anything about your use to its developer or to anyone else.</p>
+
+    <h2>What is stored, and where</h2>
+    <ul>
+      <li><strong>Settings</strong> (on/off, data types, profiles, review mode) in your browser's extension storage.</li>
+      <li><strong>Real values and their stand-ins</strong>, so replies in your chats can be restored: in the browser's IndexedDB, encrypted with AES-GCM under keys kept on the device. They are deleted after the period you choose (30 days by default) or at once with "Delete all data" in the settings.</li>
+      <li><strong>Your lists</strong> (custom terms, your own stand-ins, private topics): encrypted in the same store.</li>
+      <li><strong>The privacy log</strong>: which kinds of data were replaced and their stand-ins, never the real values, on the device only; you can clear it at any time.</li>
+    </ul>
+    <p>An encrypted backup file is created only when you export one yourself, protected by a passphrase you choose.</p>
+
+    <h2>What is shared</h2>
+    <p>Nothing. PromptVeil does not sell, transfer or share any data, does not use it for any purpose other than protecting your messages, and does not use it to determine creditworthiness or for lending.</p>
+    <p>The chat sites themselves receive your messages with stand-ins in place of the personal data PromptVeil found; how those sites handle your messages is governed by their own privacy policies. PromptVeil cannot guarantee that it finds every item of personal data, so read what you send.</p>
+
+    <h2>Feedback</h2>
+    <p>The "Give feedback" button in the extension opens a Google Forms page in a new tab. PromptVeil sends nothing itself; what you write there is up to you and is handled under Google's terms.</p>
+
+    <h2>Removing your data</h2>
+    <p>Use "Delete all data" in PromptVeil's settings, or remove the extension: the browser then deletes its storage.</p>
+
+    <h2>Contact</h2>
+    <p>Questions and reports: <a href="https://github.com/ElimuKiazolu/PromptVeil/issues">github.com/ElimuKiazolu/PromptVeil/issues</a>.</p>
+  </body>
+</html>
