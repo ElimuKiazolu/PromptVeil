@@ -48,7 +48,10 @@ PRESIDIO_PACKAGES = [
     "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl",
 ]
 LLMGUARD_TORCH = "torch==2.0.1"
-LLMGUARD_PACKAGES = ["llm-guard==0.3.10", "numpy==1.26.4"]
+LLMGUARD_PACKAGES = ["llm-guard==0.3.10"]
+# LLM Guard 0.3.10 (14 Mar 2024) pins torch 2.0.1 but leaves most of its
+# dependencies open; resolved as of its release, as its users installed it.
+LLMGUARD_RESOLVED_AS_OF = "2024-03-15T00:00:00Z"
 
 WORK = Path("/kaggle/working")
 TMP = Path("/tmp/pv")
@@ -157,7 +160,7 @@ def main() -> int:
     # LLM Guard (CPU-only PyTorch first, so the pinned torch is not a CUDA build).
     guard = venv(uv, LLMGUARD_PYTHON, "llmguard")
     run([uv, "pip", "install", "--python", guard, LLMGUARD_TORCH, "--index-url", "https://download.pytorch.org/whl/cpu"])
-    run([uv, "pip", "install", "--python", guard, *LLMGUARD_PACKAGES])
+    run([uv, "pip", "install", "--python", guard, "--exclude-newer", LLMGUARD_RESOLVED_AS_OF, *LLMGUARD_PACKAGES])
     run([guard, "-X", "utf8", "run_llmguard.py", "--inputs", INPUTS, "--out", PRED], cwd=SRC / "eval" / "benchmark")
     environment["llmguard"] = {"python": LLMGUARD_PYTHON, "packages": freeze(uv, guard)}
 
