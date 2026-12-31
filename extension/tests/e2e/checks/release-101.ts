@@ -150,7 +150,11 @@ const draftEveryChat: Check = {
         timeout: 10_000,
       });
       await tab.page.waitForSelector(DRAFT_NOTE, { timeout: 5_000 });
-      await open?.click();
+      // The button follows the card (fixed position, placed every second):
+      // activated as a keyboard user would, not at a point that may move.
+      assert(open !== null, 'no Show real values button');
+      await open.focus();
+      await tab.page.keyboard.press('Enter');
       const view = await textOf(
         await tab.page.waitForSelector(
           '::-p-aria([name="The card with real values"])',
@@ -386,13 +390,26 @@ const chatgptRecipient: Check = {
         { timeout: 10_000 },
       );
       assert(note !== null, 'no Stand-in recipient note');
-      const words = await textOf(note);
-      assert(
-        words.includes(
-          'The recipient is shown with its real value; the card holds a stand-in',
-        ),
-        `the note does not say the line is shown real: ${words}`,
-      );
+      // The view reads the page every second: the note may first be drawn
+      // before the line is restored, and its words follow on the next pass.
+      const shownReal =
+        'The recipient is shown with its real value; the card holds a stand-in';
+      let words = '';
+      try {
+        await waitFor(
+          async () => {
+            words = await textOf(note);
+            return words.includes(shownReal);
+          },
+          3_000,
+          'the note to say the line is shown real',
+        );
+      } catch (error) {
+        throw new Error(
+          `the note does not say the line is shown real: ${words}`,
+          { cause: error },
+        );
+      }
       assert(
         words.includes('Connect email'),
         'the note does not name Connect email',

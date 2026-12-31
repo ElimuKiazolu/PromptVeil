@@ -162,6 +162,28 @@ describe('the warning on a draft the site can send elsewhere', () => {
     );
     view.dispose();
   });
+
+  it('names the button after what the card is now, when its send control is drawn later', () => {
+    const card = document.createElement('div');
+    const view = createCardView({
+      host,
+      realText: () => 'Hi Dana',
+      copy: () => Promise.resolve(),
+    });
+    const rect = new DOMRect(10, 10, 300, 200);
+    view.place([{ key: card, rect, viewable: true }]);
+    const open = (): HTMLElement | null =>
+      root().querySelector<HTMLElement>('.card-open');
+    expect(open()?.getAttribute('aria-label')).toBe(
+      'Show this card with real values (view only)',
+    );
+    view.place([{ key: card, rect, viewable: true, sendVia: 'Gmail' }]);
+    expect(root().querySelectorAll('.card-open')).toHaveLength(1);
+    expect(open()?.getAttribute('aria-label')).toBe(
+      'Show this draft with real values (view only)',
+    );
+    view.dispose();
+  });
 });
 
 describe('the last-send summary', () => {

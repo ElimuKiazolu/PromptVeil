@@ -267,12 +267,6 @@ export function createCardView(options: CardViewOptions): CardView {
           made.type = 'button';
           made.className = 'card-open';
           made.textContent = 'Show real values';
-          made.setAttribute(
-            'aria-label',
-            cards.find((entry) => entry.key === key)?.sendVia === undefined
-              ? 'Show this card with real values (view only)'
-              : 'Show this draft with real values (view only)',
-          );
           made.addEventListener('click', () => {
             open(key, made);
           });
@@ -286,6 +280,15 @@ export function createCardView(options: CardViewOptions): CardView {
           rect.bottom > 0 &&
           rect.top < (view?.innerHeight ?? 0);
         const card = cards.find((entry) => entry.key === key);
+        // A draft's send control can be drawn after its text: the name
+        // follows what the card is now, not what it was when first seen.
+        const label =
+          card?.sendVia === undefined
+            ? 'Show this card with real values (view only)'
+            : 'Show this draft with real values (view only)';
+        if (button.getAttribute('aria-label') !== label) {
+          button.setAttribute('aria-label', label);
+        }
         button.hidden = !visible || card?.viewable !== true;
         if (!visible) {
           const hiddenWarning = warnings.get(key);
