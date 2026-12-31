@@ -120,6 +120,48 @@ describe('the real-values view', () => {
   });
 });
 
+describe('the warning on a draft the site can send elsewhere', () => {
+  it('names the service, and the stand-in recipient when there is one', () => {
+    const card = document.createElement('div');
+    const view = createCardView({
+      host,
+      realText: () => 'Subject: Lunch\n\nHi Dana',
+      copy: () => Promise.resolve(),
+    });
+    view.place([
+      {
+        key: card,
+        rect: new DOMRect(10, 10, 300, 200),
+        viewable: true,
+        sendVia: 'Gmail',
+      },
+    ]);
+    const note = root().querySelector('[role="note"]');
+    expect(note?.getAttribute('aria-label')).toBe('Stand-ins in this draft');
+    expect(note?.textContent).toBe(
+      'Stand-ins in this draft. “Send via Gmail” opens Gmail with the stand-ins, not your real values. To send it, use Show real values, then Copy with real values.',
+    );
+    const open = root().querySelector<HTMLElement>('.card-open');
+    expect(open?.hidden).toBe(false);
+    expect(open?.getAttribute('aria-label')).toBe(
+      'Show this draft with real values (view only)',
+    );
+    view.place([
+      {
+        key: card,
+        rect: new DOMRect(10, 10, 300, 200),
+        viewable: true,
+        sendVia: 'Gmail',
+        recipient: 'kai.ross@example.net',
+      },
+    ]);
+    expect(root().querySelector('[role="note"]')?.textContent).toContain(
+      'opens Gmail with the stand-ins, addressed to kai.ross@example.net (a stand-in), not your real values',
+    );
+    view.dispose();
+  });
+});
+
 describe('the last-send summary', () => {
   it('lists types and stand-ins, never a real value, with the stopped count', () => {
     const summary = createSummary(host);

@@ -34,10 +34,14 @@ export function startRealValuesView(options: RealValuesOptions): void {
   const { adapter, source, signal } = options;
   let matcher: RestoreMatcher = createRestoreMatcher([]);
   let version = -1;
+  /** The site's drafts (adapter.draftCards): their text, read from fields. */
+  const draftOf = (card: Element): string | undefined =>
+    adapter.draftCards?.(doc).find((draft) => draft.element === card)?.text;
   const textOf = (card: Element): string =>
-    card instanceof HTMLElement && adapter.readCardText !== undefined
+    draftOf(card) ??
+    (card instanceof HTMLElement && adapter.readCardText !== undefined
       ? adapter.readCardText(card)
-      : card.textContent;
+      : card.textContent);
   const view = createCardView({
     host: options.host,
     doc,
@@ -62,6 +66,22 @@ export function startRealValuesView(options: RealValuesOptions): void {
         key: surface,
         rect: surface.getBoundingClientRect(),
         viewable: true,
+      });
+    }
+    // Drafts the site can hand to another service (claude.ai's "Send via
+    // Gmail"): plain fields, so the loop above skips them. The service gets
+    // what the fields hold, stand-ins included.
+    for (const draft of adapter.draftCards?.(doc) ?? []) {
+      if (matcher.countOccurrences(draft.text) === 0) continue;
+      const recipient = matcher
+        .find(draft.text)
+        .find((found) => found.standIn.includes('@'))?.standIn;
+      cards.push({
+        key: draft.element,
+        rect: draft.element.getBoundingClientRect(),
+        viewable: true,
+        ...(recipient === undefined ? {} : { recipient }),
+        ...(draft.sendVia === null ? {} : { sendVia: draft.sendVia }),
       });
     }
     // Email cards the site can send itself (ChatGPT, Connect email): their

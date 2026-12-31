@@ -236,6 +236,40 @@ describe('claude.ai messages', () => {
   });
 });
 
+describe('claude.ai email drafts (owner capture, 31 Dec 2026)', () => {
+  it('finds the draft by its send control and reads the subject and body fields', () => {
+    load('email-draft', 'composer');
+    const drafts = createClaudeAdapter().draftCards(document);
+    expect(drafts).toHaveLength(1);
+    const [draft] = drafts;
+    expect(draft?.sendVia).toBe('Gmail');
+    expect(draft?.element.querySelector('[data-cds="Tabs"]')).not.toBeNull();
+    expect(draft?.text).toBe(
+      'Subject: Lunch on Friday\n\nHi Robin,\n\nWould you like to join me for lunch on Friday at Harlow Freight? Reply to robin.e@example.org.\n\nBest, Sam',
+    );
+  });
+
+  it('reads what the fields hold now (an edited draft)', () => {
+    load('email-draft');
+    const body = document.querySelector<HTMLTextAreaElement>(
+      'textarea[data-copy-as-text="true"]',
+    );
+    if (body === null) throw new Error('no body field');
+    body.value = 'Hi Robin, see you Friday.';
+    expect(createClaudeAdapter().draftCards(document)[0]?.text).toBe(
+      'Subject: Lunch on Friday\n\nHi Robin, see you Friday.',
+    );
+  });
+
+  it('ignores a split button outside a reply and a reply without a draft', () => {
+    load('reply', 'composer');
+    const group = document.createElement('div');
+    group.setAttribute('data-cds', 'SplitDropdownButton');
+    document.body.append(group);
+    expect(createClaudeAdapter().draftCards(document)).toEqual([]);
+  });
+});
+
 describe('claude.ai request rules', () => {
   const url = (path: string, host = 'claude.ai') =>
     new URL(`https://${host}${path}`);

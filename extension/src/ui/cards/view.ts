@@ -49,6 +49,32 @@ export interface ShownCard {
   readonly rect: DOMRect;
   readonly viewable: boolean;
   readonly recipient?: string;
+  /** The service the card's own send control hands it to ("Gmail"). */
+  readonly sendVia?: string;
+}
+
+/** The warning's words for a card the site can send. */
+export function warningWords(card: ShownCard): {
+  mark: string;
+  words: string;
+} | null {
+  if (card.sendVia !== undefined) {
+    const to =
+      card.recipient === undefined
+        ? ''
+        : `, addressed to ${card.recipient} (a stand-in)`;
+    return {
+      mark: 'Stand-ins in this draft. ',
+      words: `“Send via ${card.sendVia}” opens ${card.sendVia} with the stand-ins${to}, not your real values. To send it, use Show real values, then Copy with real values.`,
+    };
+  }
+  if (card.recipient !== undefined) {
+    return {
+      mark: 'Stand-in recipient. ',
+      words: `This card is addressed to ${card.recipient}, a stand-in. If ChatGPT sends it for you (Connect email), it goes to that address, not your contact.`,
+    };
+  }
+  return null;
 }
 
 export interface CardView {
@@ -158,7 +184,9 @@ export function createCardView(options: CardViewOptions): CardView {
           made.textContent = 'Show real values';
           made.setAttribute(
             'aria-label',
-            'Show this card with real values (view only)',
+            cards.find((entry) => entry.key === key)?.sendVia === undefined
+              ? 'Show this card with real values (view only)'
+              : 'Show this draft with real values (view only)',
           );
           made.addEventListener('click', () => {
             open(key, made);
@@ -183,9 +211,9 @@ export function createCardView(options: CardViewOptions): CardView {
         const top = Math.max(4, rect.top + 4);
         button.style.top = `${top.toString()}px`;
         button.style.left = `${Math.max(4, rect.right - width - 4).toString()}px`;
-        const recipient = card?.recipient;
+        const text = card === undefined ? null : warningWords(card);
         let warning = warnings.get(key);
-        if (recipient === undefined) {
+        if (text === null) {
           warning?.remove();
           warnings.delete(key);
           continue;
@@ -194,18 +222,22 @@ export function createCardView(options: CardViewOptions): CardView {
           warning = doc.createElement('div');
           warning.className = 'card-warn';
           warning.setAttribute('role', 'note');
-          warning.setAttribute('aria-label', 'Stand-in recipient');
           const mark = doc.createElement('strong');
-          mark.textContent = 'Stand-in recipient. ';
           const words = doc.createElement('span');
           warning.append(mark, words);
           container.append(warning);
           warnings.set(key, warning);
         }
-        const words = warning.lastElementChild;
-        if (words !== null) {
-          words.textContent = `This card is addressed to ${recipient}, a stand-in. If ChatGPT sends it for you (Connect email), it goes to that address, not your contact.`;
-        }
+        warning.setAttribute(
+          'aria-label',
+          text.mark.trim().replace(/\.$/u, ''),
+        );
+        const [mark, words] = [
+          warning.firstElementChild,
+          warning.lastElementChild,
+        ];
+        if (mark !== null) mark.textContent = text.mark;
+        if (words !== null) words.textContent = text.words;
         warning.hidden = false;
         const warnWidth = Math.min(360, rect.width);
         warning.style.width = `${warnWidth.toString()}px`;

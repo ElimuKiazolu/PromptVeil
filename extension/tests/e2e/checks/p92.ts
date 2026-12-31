@@ -63,7 +63,7 @@ function control(
 }
 
 /** Every text in the accessibility tree under nodes with `role`. */
-async function axTexts(tab: Tab, role: string): Promise<string[]> {
+export async function axTexts(tab: Tab, role: string): Promise<string[]> {
   const tree = await tab.page.accessibility.snapshot({
     interestingOnly: false,
   });
@@ -82,7 +82,7 @@ async function axTexts(tab: Tab, role: string): Promise<string[]> {
 }
 
 /** The stand-in email in a received prompt. */
-function emailIn(text: string): string {
+export function emailIn(text: string): string {
   const match = /[\w.+-]+@[\w.-]+\.[a-z]{2,}/iu.exec(text);
   assert(match !== null, 'no email in the received prompt');
   return match[0];

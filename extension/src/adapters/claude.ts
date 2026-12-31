@@ -11,6 +11,7 @@ import {
 import { singleFieldRename } from './rename-shapes.ts';
 import type {
   Composer,
+  DraftCard,
   NetBackground,
   NetEndpoint,
   NetRename,
@@ -61,6 +62,14 @@ const SELECTORS = {
   // Recognised as a card editor (read only for PromptVeil; the request net
   // checks its saves).
   cardContainer: ['article[data-lfile-doc]'],
+  // An email draft in a reply (owner's capture, 31 Dec 2026): a Tabs block
+  // whose fields are textareas marked data-copy-as-text ("inline" for a
+  // labelled one-line field such as the subject, "true" for the body),
+  // each labelled by the <label> of its grid row, and next to it a split
+  // button whose first button reads "Send via Gmail" (a button, not a link).
+  draftSend: ['[data-cds="SplitDropdownButton"]'],
+  draftTabs: ['[data-cds="Tabs"]'],
+  draftField: ['textarea[data-copy-as-text]'],
   editableRoot: ['[contenteditable="true"]', '[contenteditable=""]'],
 } as const;
 
@@ -96,6 +105,59 @@ const COMPOSER_FORM = SELECTORS.composerForm.join(', ');
 const CARD_CONTAINER = SELECTORS.cardContainer.join(', ');
 const EDITABLE_ROOT = SELECTORS.editableRoot.join(', ');
 const MESSAGE_ACTIONS = SELECTORS.messageActions.join(', ');
+const DRAFT_SEND = SELECTORS.draftSend.join(', ');
+const DRAFT_TABS = SELECTORS.draftTabs.join(', ');
+const DRAFT_FIELD = SELECTORS.draftField.join(', ');
+/** How far above its send control a draft's block may start. */
+const DRAFT_DEPTH = 6;
+
+/** The service a draft's send control names ("Send via Gmail" → Gmail). */
+function sendViaOf(group: Element): string | null {
+  for (const button of group.querySelectorAll('button')) {
+    const name = /^Send via (\S.{0,30})$/u.exec(button.textContent.trim())?.[1];
+    if (name !== undefined) return name;
+  }
+  return null;
+}
+
+/** A draft field's text, with its row's label for a one-line field. */
+function draftFieldText(field: HTMLTextAreaElement): string {
+  if (field.getAttribute('data-copy-as-text') !== 'inline') return field.value;
+  const label = field.parentElement?.querySelector('label')?.textContent.trim();
+  return label === undefined || label === ''
+    ? field.value
+    : `${label.replace(/:$/u, '')}: ${field.value}`;
+}
+
+/** The email drafts in `root`'s replies (SiteAdapter.draftCards). */
+export function claudeDraftCards(root: ParentNode): DraftCard[] {
+  const out: DraftCard[] = [];
+  for (const group of root.querySelectorAll(DRAFT_SEND)) {
+    if (group.closest(ASSISTANT_MESSAGE) === null) continue;
+    let card: Element | null = group.parentElement;
+    for (let depth = 0; card !== null && depth < DRAFT_DEPTH; depth += 1) {
+      if (card.querySelector(DRAFT_TABS) !== null) break;
+      card = card.parentElement;
+    }
+    if (
+      !(card instanceof HTMLElement) ||
+      card.querySelector(DRAFT_TABS) === null ||
+      out.some((found) => found.element === card)
+    ) {
+      continue;
+    }
+    const fields = [
+      ...card.querySelectorAll<HTMLTextAreaElement>(DRAFT_FIELD),
+    ].filter((field) => field.closest(DRAFT_TABS) !== null);
+    if (fields.length === 0) continue;
+    out.push({
+      element: card,
+      text: fields.map(draftFieldText).join('\n\n'),
+      sendVia: sendViaOf(group),
+    });
+  }
+  return out;
+}
 
 /**
  * Conversation URLs: /chat/<uuid>, also under a project. A new chat (/new,
@@ -246,7 +308,10 @@ const isStopButton = (button: HTMLElement): boolean =>
 /** The claude.ai adapter: every optional SiteAdapter part is implemented. */
 export type ClaudeAdapter = SiteAdapter &
   Required<
-    Pick<SiteAdapter, 'cardEditorFor' | 'readCardText' | 'isReplyComplete'>
+    Pick<
+      SiteAdapter,
+      'cardEditorFor' | 'readCardText' | 'isReplyComplete' | 'draftCards'
+    >
   >;
 
 export function createClaudeAdapter(doc: Document = document): ClaudeAdapter {
@@ -368,6 +433,7 @@ export function createClaudeAdapter(doc: Document = document): ClaudeAdapter {
     },
 
     readCardText: cardText,
+    draftCards: claudeDraftCards,
     titleSurfaces: CLAUDE_TITLES,
   };
 }

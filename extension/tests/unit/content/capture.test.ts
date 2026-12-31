@@ -18,7 +18,15 @@ const CARD = `
 
 describe('the structure capture', () => {
   it('outlines a card around Send via Gmail without its text', () => {
-    document.body.innerHTML = `${CARD}<iframe src="https://frames.example.org/r/9f8e7d6c5b4a39281706f5e4d3c2b1a0?x=1"></iframe>`;
+    const parsed = new DOMParser().parseFromString(
+      `${CARD}<iframe src="https://frames.example.org/r/9f8e7d6c5b4a39281706f5e4d3c2b1a0?x=1"></iframe>`,
+      'text/html',
+    );
+    document.body.replaceChildren(
+      ...Array.from(parsed.body.childNodes, (node) =>
+        document.importNode(node, true),
+      ),
+    );
     const page = capturePage(document);
     expect(page.cards).toHaveLength(1);
     const json = JSON.stringify(page);

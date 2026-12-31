@@ -71,6 +71,13 @@ export interface SiteAdapter {
    */
   readonly emailCards?: string;
   /**
+   * Drafts in replies that the site can hand to another service itself
+   * (claude.ai's email drafts with "Send via Gmail"): plain form fields, so
+   * neither the restorer nor the card-editor view reaches them. Their text
+   * is read from the fields; nothing in them is changed.
+   */
+  draftCards?(root: ParentNode): DraftCard[];
+  /**
    * The site's chat-rename fields (selectors), whose save goes through a
    * masked rename (SiteNetRules.renames): only these are shown with the
    * real title. Absent until a live capture names them, which keeps the
@@ -233,4 +240,13 @@ export class AdapterError extends Error {
     this.name = 'AdapterError';
     this.code = code;
   }
+}
+
+/** A draft card of a reply (SiteAdapter.draftCards). */
+export interface DraftCard {
+  readonly element: HTMLElement;
+  /** The draft as it reads: labelled fields ("Subject: …"), then the body. */
+  readonly text: string;
+  /** The service its send control names ("Gmail"), or null. */
+  readonly sendVia: string | null;
 }

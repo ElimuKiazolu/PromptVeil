@@ -43,9 +43,17 @@ export interface Card {
   readonly text: string;
 }
 
+/** claude.ai's email draft in a reply (owner's capture, 31 Dec 2026). */
+export interface Draft {
+  readonly subject: string;
+  readonly body: string;
+}
+
 export interface Reply {
   readonly text: string;
   readonly card?: Card;
+  /** claude.ai: an email draft with Copy and "Send via Gmail". */
+  readonly draft?: Draft;
   /**
    * claude.ai: a memory line ("Updated memory <file>") shown in the reply,
    * as claude.ai's TurnStatus row (label and file name in sibling spans).
@@ -64,6 +72,7 @@ interface StoredMessage {
   readonly text: string;
   readonly card?: Card;
   readonly memory?: string;
+  readonly draft?: Draft;
 }
 
 /** A chat title the site stores (generated, or set by a rename). */
@@ -499,6 +508,7 @@ export async function startSite(): Promise<Site> {
               role: 'assistant',
               text: reply.text,
               ...(reply.memory === undefined ? {} : { memory: reply.memory }),
+              ...(reply.draft === undefined ? {} : { draft: reply.draft }),
             },
           );
           conversations.set(id, messages);

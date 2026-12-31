@@ -20,8 +20,9 @@ import {
   type Tab,
 } from '../support/browser.ts';
 import type { ReplyHandler } from '../support/site.ts';
-import { real } from '../support/values.ts';
+import { generated, real } from '../support/values.ts';
 import { assert, assertNoReal, withTabs, type Check } from './common.ts';
+import { axTexts, emailIn } from './p92.ts';
 import { storedTypes } from './site-names.ts';
 
 /**
@@ -146,7 +147,82 @@ const demoChecks = SITES.map(([id, profile]): Check => ({
     }),
 }));
 
+/** The stand-in name that replaced the person in a draft request. */
+const DRAFT_TO = /^Draft an email to (.+?) \(/u;
+
+const draftCheck: Check = {
+  id: 'gating-claude-email-draft',
+  title:
+    'claude.ai copy: an email draft holding stand-ins (subject and body fields, "Send via Gmail") offers Show real values with the real name and address, warns that Send via Gmail hands Gmail the stand-ins, and stays unchanged',
+  phase: 'P15',
+  run: (h) => {
+    h.site.replyWith((prompt) => {
+      const name = DRAFT_TO.exec(prompt)?.[1];
+      if (name === undefined) return null;
+      return {
+        text: 'Here is a draft you can send.',
+        draft: {
+          subject: 'Lunch on Friday',
+          body: `Hi ${name.split(' ')[0] ?? ''},\n\nWould you like to join me for lunch on Friday? Reply to ${emailIn(prompt)}.\n\nBest, Sam`,
+        },
+      };
+    });
+    return withTabs(async (track) => {
+      const person = real('Imogen Thackeray');
+      const email = real(generated.email('claude draft'));
+      const tab = track(await h.openTab(undefined, CLAUDE));
+      await sendAsUser(
+        h,
+        tab,
+        `Draft an email to ${person} (${email}) inviting them to lunch on Friday.`,
+      );
+      await tab.waitForText(['Here is a draft you can send.']);
+      const body = 'textarea[data-copy-as-text="true"]';
+      await tab.page.waitForSelector(body);
+      const before = await tab.page.$eval(body, (el) => el.value);
+      assert(
+        !before.includes('Imogen') && !before.includes(email),
+        'the draft does not hold stand-ins',
+      );
+      const warning = await tab.page.waitForSelector(
+        '::-p-aria([name="Stand-ins in this draft"][role="note"])',
+        { timeout: 10_000 },
+      );
+      assert(warning !== null, 'no warning on the draft');
+      const notes = await axTexts(tab, 'note');
+      assert(
+        notes.some((text) => text.includes('Send via Gmail')),
+        `the warning does not name Send via Gmail: ${notes.join(' | ')}`,
+      );
+      const open = await tab.page.waitForSelector(
+        '::-p-aria([name="Show this draft with real values (view only)"][role="button"])',
+        { timeout: 10_000 },
+      );
+      await open?.click();
+      // The body is labelled, so its text is read from the element itself.
+      const shown = await tab.page.waitForSelector(
+        '::-p-aria([name="The card with real values"])',
+        { timeout: 5_000 },
+      );
+      const view = (await shown?.evaluate((el) => el.textContent)) ?? '';
+      assert(view.includes('Hi Imogen,'), 'the view lacks the real first name');
+      assert(view.includes(email), 'the view lacks the real address');
+      assert(
+        view.includes('Subject: Lunch on Friday'),
+        'no subject in the view',
+      );
+      await tab.page.keyboard.press('Escape');
+      const after = await tab.page.$eval(body, (el) => el.value);
+      assert(after === before, 'the draft was changed');
+      return undefined;
+    }).finally(() => {
+      h.site.replyWith(null);
+    });
+  },
+};
+
 export const releaseGatingChecks: readonly Check[] = [
   ...nameChecks,
   ...demoChecks,
+  draftCheck,
 ];

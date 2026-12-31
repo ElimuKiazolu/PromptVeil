@@ -35,6 +35,7 @@ interface StoredMessage {
   readonly role: 'user' | 'assistant';
   readonly text: string;
   readonly memory?: string;
+  readonly draft?: { readonly subject: string; readonly body: string };
 }
 
 export function claudePageMain(): void {
@@ -255,6 +256,11 @@ export function claudePageMain(): void {
     if (message.memory !== undefined && reply) {
       reply.prepend(memoryLine(message.memory));
     }
+    if (message.draft !== undefined && reply) {
+      const heading = reply.querySelector('h3');
+      if (heading === null) reply.prepend(draftCard(message.draft));
+      else heading.after(draftCard(message.draft));
+    }
     thread.append(node);
     // Written while "streaming", then marked finished.
     setTimeout(() => {
@@ -294,6 +300,58 @@ export function claudePageMain(): void {
       a.dataset.conv = id;
       convs.append(a);
     }
+  };
+
+  /**
+   * An email draft as claude.ai shows it (owner's capture, 31 Dec 2026): a
+   * Tabs block whose subject and body are textareas marked
+   * data-copy-as-text, a Copy button, and a split button whose first
+   * button is "Send via Gmail" (it opens Gmail; here it only counts).
+   */
+  const draftCard = (draft: { subject: string; body: string }): HTMLElement => {
+    const el = (tag: string, attrs: Record<string, string> = {}) => {
+      const node = document.createElement(tag);
+      for (const [name, value] of Object.entries(attrs)) {
+        node.setAttribute(name, value);
+      }
+      return node;
+    };
+    const card = el('div', { class: 'relative isolate min-w-0 font-sans' });
+    const tabs = el('div', { 'data-cds': 'Tabs' });
+    const grid = el('div', { class: 'grid' });
+    const row = el('div', { class: 'cds-text-entry-floored grid' });
+    const label = el('label');
+    const caption = el('span', { class: 'text-caption' });
+    caption.textContent = 'Subject:';
+    label.append(caption);
+    const subject = el('textarea', { 'data-copy-as-text': 'inline' });
+    if (subject instanceof HTMLTextAreaElement) subject.value = draft.subject;
+    row.append(label, subject);
+    const panel = el('div', { role: 'tabpanel', class: 'cds-tab-panel' });
+    const body = el('textarea', { 'data-copy-as-text': 'true' });
+    if (body instanceof HTMLTextAreaElement) body.value = draft.body;
+    panel.append(body);
+    grid.append(row, panel);
+    tabs.append(grid);
+    const actions = el('div', { class: 'flex flex-wrap items-center gap-xs' });
+    const copy = el('button', { type: 'button', 'data-cds': 'Button' });
+    copy.textContent = 'Copy';
+    const split = el('div', {
+      role: 'group',
+      'data-cds': 'SplitDropdownButton',
+    });
+    const send = el('button', { type: 'button', 'data-cds': 'Button' });
+    send.textContent = 'Send via Gmail';
+    send.addEventListener('click', () => {
+      document.body.dataset.gmailClicks = String(
+        Number(document.body.dataset.gmailClicks ?? '0') + 1,
+      );
+    });
+    const more = el('button', { type: 'button', 'aria-label': 'More options' });
+    split.append(send, more);
+    actions.append(copy, split);
+    card.append(tabs, actions);
+    return card;
   };
 
   /**
