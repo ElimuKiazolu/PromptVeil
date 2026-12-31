@@ -89,7 +89,8 @@ def sha256(data: bytes) -> str:
 
 def venv(uv: Path, python: str, name: str) -> Path:
     folder = TMP / name
-    run([uv, "venv", "--python", python, folder])
+    # With pip: LLM Guard installs its spaCy model with pip on first use.
+    run([uv, "venv", "--seed", "--python", python, folder])
     return folder / "bin" / "python"
 
 
