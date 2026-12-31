@@ -1,0 +1,16 @@
+# Exact versions for build_inputs.py, score.py and figures.py (Python 3.14, Windows x64);
+# Faker and phonenumbers as eval/dataset pins them.
+# Install: .venv/Scripts/python -m pip install --only-binary=:all: -r requirements.txt
+contourpy==1.4.0
+cycler==0.12.1
+Faker==40.83.0
+fonttools==4.69.1
+kiwisolver==1.5.1
+matplotlib==3.11.2
+numpy==2.6.0
+packaging==26.4
+phonenumbers==9.0.46
+pillow==13.0.0
+pyparsing==3.3.4
+python-dateutil==4.0.0
+tzdata==2026.6
