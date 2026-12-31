@@ -111,10 +111,13 @@ const DRAFT_FIELD = SELECTORS.draftField.join(', ');
 /** How far above its send control a draft's block may start. */
 const DRAFT_DEPTH = 6;
 
+/** A draft's send control's words ("Send via Gmail" → Gmail). */
+const SEND_VIA = /^Send via (\S.{0,30})$/u;
+
 /** The service a draft's send control names ("Send via Gmail" → Gmail). */
-function sendViaOf(group: Element): string | null {
-  for (const button of group.querySelectorAll('button')) {
-    const name = /^Send via (\S.{0,30})$/u.exec(button.textContent.trim())?.[1];
+function sendViaOf(card: Element): string | null {
+  for (const button of card.querySelectorAll('button')) {
+    const name = SEND_VIA.exec(button.textContent.trim())?.[1];
     if (name !== undefined) return name;
   }
   return null;
@@ -129,31 +132,56 @@ function draftFieldText(field: HTMLTextAreaElement): string {
     : `${label.replace(/:$/u, '')}: ${field.value}`;
 }
 
-/** The email drafts in `root`'s replies (SiteAdapter.draftCards). */
+/**
+ * The send controls of drafts in replies: the split button, or (if
+ * claude.ai shows the draft without one) any reply button reading
+ * "Send via …".
+ */
+function draftSendControls(root: ParentNode): Element[] {
+  const controls = [...root.querySelectorAll(DRAFT_SEND)];
+  for (const button of root.querySelectorAll(
+    `:is(${ASSISTANT_MESSAGE}) button`,
+  )) {
+    if (button.closest(DRAFT_SEND) !== null) continue;
+    if (SEND_VIA.test(button.textContent.trim())) controls.push(button);
+  }
+  return controls;
+}
+
+/**
+ * The email drafts in `root`'s replies (SiteAdapter.draftCards): from each
+ * send control, the nearest block above it (within the reply) that holds
+ * draft fields. With or without a recipient field or tabs, in any chat:
+ * the page is read afresh on every call.
+ */
 export function claudeDraftCards(root: ParentNode): DraftCard[] {
   const out: DraftCard[] = [];
-  for (const group of root.querySelectorAll(DRAFT_SEND)) {
-    if (group.closest(ASSISTANT_MESSAGE) === null) continue;
-    let card: Element | null = group.parentElement;
+  for (const control of draftSendControls(root)) {
+    const message = control.closest(ASSISTANT_MESSAGE);
+    if (message === null) continue;
+    let card: Element | null = control.parentElement;
     for (let depth = 0; card !== null && depth < DRAFT_DEPTH; depth += 1) {
-      if (card.querySelector(DRAFT_TABS) !== null) break;
+      if (card === message || card.querySelector(DRAFT_FIELD) !== null) break;
       card = card.parentElement;
     }
     if (
       !(card instanceof HTMLElement) ||
-      card.querySelector(DRAFT_TABS) === null ||
+      card.querySelector(DRAFT_FIELD) === null ||
       out.some((found) => found.element === card)
     ) {
       continue;
     }
+    // Inside the tabs block when there is one (its hidden copies of the
+    // text are not fields).
+    const tabs = card.querySelector(DRAFT_TABS);
     const fields = [
-      ...card.querySelectorAll<HTMLTextAreaElement>(DRAFT_FIELD),
-    ].filter((field) => field.closest(DRAFT_TABS) !== null);
+      ...(tabs ?? card).querySelectorAll<HTMLTextAreaElement>(DRAFT_FIELD),
+    ];
     if (fields.length === 0) continue;
     out.push({
       element: card,
       text: fields.map(draftFieldText).join('\n\n'),
-      sendVia: sendViaOf(group),
+      sendVia: sendViaOf(card),
     });
   }
   return out;

@@ -202,13 +202,19 @@ export function pageMain(): void {
     const paragraph = document.createElement('p');
     paragraph.textContent = card.text;
     editor.append(paragraph);
-    // The card's "To" line, outside its editor (as ChatGPT shows it).
+    // The card's "To" line and Connect email, outside its editor, under
+    // the card's header (the owner saw the line apart from the text; its
+    // exact place on ChatGPT has no capture yet).
     const to = document.createElement('div');
     to.dataset.cardTo = '';
     to.textContent = `To: ${card.recipient}`;
-    (editor.closest('.writing-block-editor') ?? editor.parentElement)?.prepend(
-      to,
-    );
+    const header = node.querySelector('header');
+    if (header === null) throw new Error('card header');
+    header.after(to);
+    const connect = document.createElement('button');
+    connect.type = 'button';
+    connect.textContent = 'Connect email';
+    header.parentElement?.append(connect);
     let timer: ReturnType<typeof setTimeout> | undefined;
     editor.addEventListener('input', () => {
       clearTimeout(timer);

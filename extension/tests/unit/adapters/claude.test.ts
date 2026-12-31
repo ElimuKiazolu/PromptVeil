@@ -261,6 +261,47 @@ describe('claude.ai email drafts (owner capture, 31 Dec 2026)', () => {
     );
   });
 
+  it('finds a draft without tabs, a split button or a recipient field', () => {
+    load('email-draft');
+    // The same draft drawn plainly: the fields' block and a bare
+    // "Send via Gmail" button, no tabs wrapper and no subject row.
+    const tabs = document.querySelector('[data-cds="Tabs"]');
+    const body = document.querySelector('textarea[data-copy-as-text="true"]');
+    const split = document.querySelector('[data-cds="SplitDropdownButton"]');
+    const send = split?.querySelector('button');
+    if (!tabs || !body || !split || !send) throw new Error('fixture changed');
+    tabs.replaceWith(body);
+    split.replaceWith(send);
+    const drafts = createClaudeAdapter().draftCards(document);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]?.sendVia).toBe('Gmail');
+    expect(drafts[0]?.text).toBe(
+      'Hi Robin,\n\nWould you like to join me for lunch on Friday at Harlow Freight? Reply to robin.e@example.org.\n\nBest, Sam',
+    );
+  });
+
+  it('finds every draft, in any reply, each with its own block', () => {
+    load('email-draft');
+    const message = document.querySelector('[data-cds="AssistantMessage"]');
+    if (!message) throw new Error('fixture changed');
+    // A later reply in the same chat (an in-page move to a new chat draws
+    // its replies the same way).
+    const later = message.cloneNode(true);
+    if (!(later instanceof Element)) throw new Error('clone');
+    const field = later.querySelector<HTMLTextAreaElement>(
+      'textarea[data-copy-as-text="true"]',
+    );
+    if (!field) throw new Error('fixture changed');
+    field.value = 'Hi Robin, see you Friday.';
+    message.after(later);
+    const drafts = createClaudeAdapter().draftCards(document);
+    expect(drafts.map((draft) => draft.text)).toEqual([
+      expect.stringContaining('lunch on Friday at Harlow Freight'),
+      'Subject: Lunch on Friday\n\nHi Robin, see you Friday.',
+    ]);
+    expect(drafts[0]?.element).not.toBe(drafts[1]?.element);
+  });
+
   it('ignores a split button outside a reply and a reply without a draft', () => {
     load('reply', 'composer');
     const group = document.createElement('div');

@@ -95,8 +95,10 @@ function onlyType(counts: LogEntry['counts']): EntityType | null {
 
 /**
  * Adds a row. "Restored" rows are merged: one per chat, type and day
- * (device time), counting every restore of that type in the chat that day,
- * with its stand-ins (at most 50) and the latest time. A restore outside a
+ * (device time), counting the distinct values of that type restored in the
+ * chat that day (an entry of one type names them by its stand-ins; the
+ * same value restored again adds nothing), with its stand-ins (at most 50)
+ * and the latest time. A restore outside a
  * known chat is a row of its own. Past MAX_LOG_ROWS the oldest rows are
  * removed, in the same transaction.
  */
@@ -115,8 +117,10 @@ export async function addLog(
           (pair): pair is [EntityType, number] =>
             isEntityType(pair[0]) && typeof pair[1] === 'number',
         );
+        // Stand-ins name their values only for an entry of one type.
+        const distinct = byType.length === 1;
         for (const [type, count] of byType) {
-          await mergeRestored(store, entry, type, count);
+          await mergeRestored(store, entry, type, count, distinct);
         }
       } else {
         await requestResult(store.add(entry));
@@ -132,6 +136,7 @@ async function mergeRestored(
   entry: LogEntry,
   type: EntityType,
   count: number,
+  distinct: boolean,
 ): Promise<void> {
   // Set inside the cursor walk.
   const found = { merged: false };
@@ -153,15 +158,23 @@ async function mergeRestored(
       ) {
         return true;
       }
+      // The row counts distinct values: a stand-in it already holds (the
+      // same reply settling again, the value shown again) adds nothing.
+      // Once its list is full, a value not on it counts as new.
       const standIns = [...row.standIns];
+      const held = new Set(standIns.map((s) => s.toLowerCase()));
+      let added = distinct && entry.standIns.length > 0 ? 0 : count;
       for (const standIn of entry.standIns) {
-        if (standIns.length >= MAX_LOG_STAND_INS) break;
-        if (!standIns.includes(standIn)) standIns.push(standIn);
+        const key = standIn.toLowerCase();
+        if (held.has(key)) continue;
+        held.add(key);
+        if (distinct) added += 1;
+        if (standIns.length < MAX_LOG_STAND_INS) standIns.push(standIn);
       }
       cursor.update({
         ...row,
         timestamp: Math.max(row.timestamp, entry.timestamp),
-        counts: { [type]: (row.counts[type] ?? 0) + count },
+        counts: { [type]: (row.counts[type] ?? 0) + added },
         standIns,
       } satisfies LogEntry);
       found.merged = true;

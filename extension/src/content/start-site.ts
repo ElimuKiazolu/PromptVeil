@@ -61,7 +61,7 @@ import {
 } from '@/src/shared/conversation-id.ts';
 import type { MaskItem } from '@/src/shared/vault-protocol.ts';
 import type { VerifierResult } from '@/src/content/net-bridge.ts';
-import type { StandInMapping } from '@/src/core/restore/index.ts';
+import type { Replacement, StandInMapping } from '@/src/core/restore/index.ts';
 import {
   regionsFromLanguages,
   type CountryCode,
@@ -104,6 +104,7 @@ import {
 } from '@/src/shared/popup-protocol.ts';
 import { startInPageUi } from './in-page-ui.ts';
 import { isPausedFor, pauseEndsFor } from './settings.ts';
+import { restoredGroups } from './restore-log.ts';
 import { policyModeOf } from '@/src/shared/settings-store.ts';
 import type { TypePolicyMode } from '@/src/shared/settings.ts';
 import { assistHooks } from './assist-hooks.ts';
@@ -886,6 +887,19 @@ export function startSite(
     };
     void messenger.send('log.add', entry);
   };
+  /**
+   * A reply's restores: one entry per type, counting distinct values (the
+   * log merges them by chat, type and day).
+   */
+  const logRestores = (found: readonly Replacement[]): void => {
+    for (const group of restoredGroups(found)) {
+      logEvent(
+        'restored',
+        group.standIns.map(() => group.type),
+        group.standIns,
+      );
+    }
+  };
   /** Each value's type policy (FB-1), from the settings in force. */
   const modeOf = (found: Detection): TypePolicyMode =>
     policyModeOf({ typePolicies: current.policies }, found.type, found.subtype);
@@ -1214,25 +1228,10 @@ export function startSite(
     // Stand-ins of the site's other chats (the AI's memory), restore only.
     onReplySettled: (text) => {
       crossChat(text);
-      // The privacy log: the stand-ins this reply showed real.
+      // The privacy log: the values this reply showed real, by type.
       const found = createRestoreMatcher(session.source.mappings()).find(text);
       if (found.length === 0) return;
-      const types = new Map(
-        session.source.mappings().map((m) => [m.standIn, m.entity ?? 'CUSTOM']),
-      );
-      // One entry per type: the log merges restores by chat, type and day.
-      const byType = new Map<EntityType, typeof found>();
-      for (const restored of found) {
-        const type = types.get(restored.standIn) ?? 'CUSTOM';
-        byType.set(type, [...(byType.get(type) ?? []), restored]);
-      }
-      for (const [type, restores] of byType) {
-        logEvent(
-          'restored',
-          restores.map(() => type),
-          restores.map((r) => r.standIn),
-        );
-      }
+      logRestores(found);
     },
     titles: {
       lookup: (texts) => session.lookupTitles(texts),

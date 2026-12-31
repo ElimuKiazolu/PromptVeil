@@ -35,6 +35,9 @@ export interface VariantMatch {
   readonly start: number;
   readonly end: number;
   readonly real: string;
+  /** The stand-in as issued, and its value's type (see Replacement). */
+  readonly issued: string;
+  readonly entity: EntityType | null;
 }
 
 export interface VariantFinder {
@@ -129,6 +132,7 @@ function dateVariants(
 interface DateEntry {
   readonly order: DateOrder;
   readonly real: CalendarDate;
+  readonly mapping: StandInMapping;
 }
 
 /**
@@ -317,6 +321,7 @@ interface PhoneEntry {
   readonly callingCode: string;
   readonly trunk: string | null;
   readonly realNumber: string;
+  readonly mapping: StandInMapping;
 }
 
 /** True when `prefix` (digits) may precede the number as written. */
@@ -329,6 +334,21 @@ function prefixFits(entry: PhoneEntry, prefix: string, plus: boolean): boolean {
   return INTERNATIONAL_PREFIXES.some((idd) =>
     international.some((rest) => prefix === idd + rest),
   );
+}
+
+/** Where a match comes from: the stand-in as issued and its type. */
+export function originOf(mapping: StandInMapping): {
+  issued: string;
+  entity: EntityType | null;
+} {
+  // Name parts (and names derived from an email's local part) carry no
+  // type of their own: they are parts of a person's name.
+  const entity =
+    mapping.entity ??
+    (mapping.boundary === 'name' || mapping.boundary === 'derived'
+      ? 'PERSON'
+      : null);
+  return { issued: mapping.standIn, entity };
 }
 
 const NO_VARIANTS: VariantFinder = {
@@ -388,6 +408,7 @@ export function createVariantFinder(
         callingCode: variants.callingCode,
         trunk: nationalPrefix(variants.callingCode),
         realNumber: variants.realNumber,
+        mapping,
       };
       phones.set(key, [...(phones.get(key) ?? []), entry]);
     } else if (variants?.kind === 'date') {
@@ -396,7 +417,7 @@ export function createVariantFinder(
       const key = variants.standInDate;
       dates.set(key, [
         ...(dates.get(key) ?? []),
-        { order: variants.order, real },
+        { order: variants.order, real, mapping },
       ]);
     }
   }
@@ -423,7 +444,7 @@ export function createVariantFinder(
           const shown = text.slice(start, end);
           const real =
             transferLayout(shown, charsOf(mapping.real)) ?? mapping.real;
-          out.push({ start, end, real });
+          out.push({ start, end, real, ...originOf(mapping) });
           i = j;
           break;
         }
@@ -463,7 +484,7 @@ export function createVariantFinder(
                 text.slice(split, end),
                 Array.from(entry.realNumber),
               ) ?? entry.realNumber);
-            out.push({ start, end, real });
+            out.push({ start, end, real, ...originOf(entry.mapping) });
             floor = j + 1;
             break search;
           }
@@ -485,7 +506,12 @@ export function createVariantFinder(
       const real =
         writeAs(writing, found.order, found.entry.real) ??
         isoDate(found.entry.real);
-      out.push({ start: span.start, end: span.end, real });
+      out.push({
+        start: span.start,
+        end: span.end,
+        real,
+        ...originOf(found.entry.mapping),
+      });
     }
   };
 
@@ -540,8 +566,8 @@ export function createVariantFinder(
         const [card] = cards;
         const digits = card === undefined ? '' : card.real.replace(/\D/gu, '');
         const real = digits.slice(-4);
-        if (real.length === 4 && real !== match[0]) {
-          out.push({ start, end, real });
+        if (card !== undefined && real.length === 4 && real !== match[0]) {
+          out.push({ start, end, real, ...originOf(card) });
         }
       }
       return out;

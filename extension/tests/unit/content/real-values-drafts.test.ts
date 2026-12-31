@@ -127,4 +127,63 @@ describe('the real-values view on a claude.ai email draft', () => {
     expect(shadow().querySelector('.card-open')).toBeNull();
     expect(shadow().querySelector('[role="note"]')).toBeNull();
   });
+
+  it('offers the view for a draft naming someone by first name only', () => {
+    load();
+    const field = document.querySelector<HTMLTextAreaElement>(
+      'textarea[data-copy-as-text="true"]',
+    );
+    if (!field) throw new Error('fixture changed');
+    // Release finding (owner, 31 Dec): "Hi Amanda … Friday", no address.
+    field.value = 'Hi Robin,\n\nSee you on Friday.\n\nBest, Sam';
+    const first: StandInMapping[] = [
+      { standIn: 'Robin', real: 'Dana', boundary: 'name', netForms: [] },
+    ];
+    startRealValuesView({
+      adapter: createClaudeAdapter(),
+      host,
+      source: {
+        version: 1,
+        mappings: () => first,
+        subscribe: () => () => undefined,
+      },
+      signal: stop.signal,
+    });
+    const open = shadow().querySelector<HTMLButtonElement>('.card-open');
+    expect(open?.hidden).toBe(false);
+    expect(shadow().querySelector('[role="note"]')?.textContent).toContain(
+      'Send via Gmail',
+    );
+    open?.click();
+    expect(shadow().querySelector('[role="dialog"]')?.textContent).toContain(
+      'Hi Dana,\n\nSee you on Friday.',
+    );
+  });
+
+  it('finds drafts drawn after it started, in a new chat', () => {
+    startRealValuesView({
+      adapter: createClaudeAdapter(),
+      host,
+      source: {
+        version: 1,
+        mappings: () => MAPPINGS,
+        subscribe: () => () => undefined,
+      },
+      signal: stop.signal,
+    });
+    expect(shadow().querySelector('.card-open')).toBeNull();
+    // The site moves to another chat in the page and draws its reply.
+    load();
+    vi.advanceTimersByTime(1_000);
+    expect(
+      shadow().querySelector<HTMLButtonElement>('.card-open')?.hidden,
+    ).toBe(false);
+    // Leaving it removes the button; the next chat's draft gets its own.
+    document.body.replaceChildren();
+    vi.advanceTimersByTime(1_000);
+    expect(shadow().querySelector('.card-open')).toBeNull();
+    load();
+    vi.advanceTimersByTime(1_000);
+    expect(shadow().querySelectorAll('.card-open')).toHaveLength(1);
+  });
 });

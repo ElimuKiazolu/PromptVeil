@@ -112,7 +112,9 @@ describe('the real-values view', () => {
     ]);
     const note = root().querySelector('[role="note"]');
     expect(note?.getAttribute('aria-label')).toBe('Stand-in recipient');
-    expect(note?.textContent).toContain('kai.ross@example.net, a stand-in');
+    expect(note?.textContent).toContain(
+      'addressed to a stand-in, kai.ross@example.net.',
+    );
     expect(root().querySelector<HTMLElement>('.card-open')?.hidden).toBe(true);
     view.place([]);
     expect(root().querySelector('[role="note"]')).toBeNull();
@@ -138,7 +140,7 @@ describe('the warning on a draft the site can send elsewhere', () => {
     ]);
     const note = root().querySelector('[role="note"]');
     expect(note?.getAttribute('aria-label')).toBe('Stand-ins in this draft');
-    expect(note?.textContent).toBe(
+    expect(note?.querySelector('.card-warn-text')?.textContent).toBe(
       'Stand-ins in this draft. “Send via Gmail” opens Gmail with the stand-ins, not your real values. To send it, use Show real values, then Copy with real values.',
     );
     const open = root().querySelector<HTMLElement>('.card-open');
@@ -196,5 +198,86 @@ describe('the mark’s blocked texts', () => {
     expect(markText({ kind: 'blocked' }, 'Gemini')).toBe(
       "PromptVeil couldn't check this message. Nothing was sent.",
     );
+  });
+});
+
+describe('the note on a card the site can send', () => {
+  const VIEW_HEIGHT = 800;
+  beforeEach(() => {
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(VIEW_HEIGHT);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  const make = () =>
+    createCardView({
+      host,
+      realText: () => 'Hi Dana',
+      copy: () => Promise.resolve(),
+    });
+  const note = () => root().querySelector<HTMLElement>('[role="note"]');
+  const draft = (key: Element, rect: DOMRect, noteKey = 'draft\nGmail') => ({
+    key,
+    rect,
+    viewable: true,
+    sendVia: 'Gmail',
+    noteKey,
+  });
+
+  it('sits below the card, never over it, else above it', () => {
+    const view = make();
+    const card = document.createElement('div');
+    view.place([draft(card, new DOMRect(100, 50, 400, 300))]);
+    expect(note()?.style.top).toBe('356px');
+    expect(note()?.style.left).toBe('100px');
+    expect(note()?.style.width).toBe('400px');
+    // No room below: above the card.
+    view.place([draft(card, new DOMRect(100, 400, 400, 390))]);
+    expect(note()?.style.top).toBe(`${(400 - 28 - 6).toString()}px`);
+    // No room either side: hidden until the page scrolls.
+    view.place([draft(card, new DOMRect(100, 10, 400, 785))]);
+    expect(note()?.hidden).toBe(true);
+    view.dispose();
+  });
+
+  it('goes below the whole block of an email card', () => {
+    const view = make();
+    view.place([
+      {
+        key: document.createElement('div'),
+        rect: new DOMRect(100, 80, 400, 200),
+        viewable: true,
+        recipient: 'kai.ross@example.net',
+        recipientShownReal: true,
+        noteRect: new DOMRect(90, 40, 420, 300),
+      },
+    ]);
+    expect(note()?.style.top).toBe('346px');
+    expect(note()?.textContent).toContain(
+      'The recipient is shown with its real value; the card holds a stand-in, kai.ross@example.net.',
+    );
+    view.dispose();
+  });
+
+  it('closes with its button, and stays closed for that card', () => {
+    const view = make();
+    const card = document.createElement('div');
+    const rect = new DOMRect(100, 50, 400, 300);
+    view.place([draft(card, rect)]);
+    const shut = note()?.querySelector<HTMLButtonElement>('button');
+    expect(shut?.getAttribute('aria-label')).toBe('Close this note');
+    shut?.click();
+    expect(note()).toBeNull();
+    // The open button takes the focus back.
+    expect(root().activeElement?.className).toBe('card-open');
+    view.place([draft(card, rect)]);
+    expect(note()).toBeNull();
+    // The site draws the same draft again: still closed.
+    view.place([draft(document.createElement('div'), rect)]);
+    expect(note()).toBeNull();
+    // Another draft: its own note.
+    view.place([draft(document.createElement('div'), rect, 'draft\nother')]);
+    expect(note()).not.toBeNull();
+    view.dispose();
   });
 });

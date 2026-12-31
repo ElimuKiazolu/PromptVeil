@@ -5,6 +5,7 @@
  * removed nodes), and display-only attributes are rewritten in place.
  */
 import type { Replacement, RestoreMatcher } from '@/src/core/restore/index.ts';
+import type { EntityType } from '@/src/shared/entities.ts';
 
 /** Inserted between blocks so stand-ins never match across them. */
 export const SEPARATOR = '\n';
@@ -172,6 +173,8 @@ export interface RestoredSpan {
   readonly end: number;
   readonly standIn: string;
   readonly real: string;
+  /** The value's type (a part of a name is PERSON), when known. */
+  readonly entity?: EntityType | null;
 }
 
 export function applyReplacements(
@@ -199,6 +202,7 @@ export function applyReplacements(
           end: out.length + r.real.length,
           standIn: r.standIn,
           real: r.real,
+          ...(r.entity === undefined ? {} : { entity: r.entity }),
         });
         out += r.real;
       }

@@ -334,12 +334,19 @@ export class Tab {
   /** Clicks the sidebar link of a conversation (client-side navigation). */
   async openConversation(id: string): Promise<void> {
     await this.front();
+    // Found and clicked in one step: the sidebar is redrawn after sends and
+    // chat changes, which would leave a handle to a removed link.
     await waitFor(
-      () => this.page.$(`a[data-conv="${id}"]`),
+      () =>
+        this.page.evaluate((selector: string) => {
+          const link = document.querySelector(selector);
+          if (!(link instanceof HTMLElement)) return false;
+          link.click();
+          return true;
+        }, `a[data-conv="${id}"]`),
       5_000,
       'sidebar link',
     );
-    await this.page.click(`a[data-conv="${id}"]`);
     await waitFor(() => this.conversationId() === id, 5_000, 'conversation');
   }
 

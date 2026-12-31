@@ -5,7 +5,7 @@ import type {
   RestoreMatcher,
   StandInMapping,
 } from './types.ts';
-import { createVariantFinder } from './variants.ts';
+import { createVariantFinder, originOf } from './variants.ts';
 
 const WORD_CHAR = /[\p{L}\p{N}_]/u;
 const EMAIL_BEFORE = /[\p{L}\p{N}._%+-]/u;
@@ -229,6 +229,7 @@ function createExactMatcher(
             end,
             standIn: shown,
             real: realAsShown(shown, mapping),
+            ...originOf(mapping),
           });
           pattern.lastIndex = end;
         } else {

@@ -116,6 +116,28 @@ const COMPOSER_FORM = SELECTORS.composerForm.join(', ');
 const CARD_CONTAINER = SELECTORS.cardContainer.join(', ');
 const EDITABLE_ROOT = SELECTORS.editableRoot.join(', ');
 
+/** How far above its editor a writing card's block may start. */
+const CARD_BLOCK_DEPTH = 8;
+
+/**
+ * A writing card's whole block: the nearest ancestor of its editor that
+ * also holds the card's header (snapshot reply-writing-block.html: the
+ * header with Copy and Open editor sits beside the editor's wrapper), and
+ * with it the recipient line and Connect email, which are outside the
+ * editor. Never a block holding another card. The editor itself when no
+ * header is found.
+ */
+function writingCardBlock(card: Element): Element {
+  let block: Element | null = card.parentElement;
+  for (let depth = 0; block !== null && depth < CARD_BLOCK_DEPTH; depth += 1) {
+    if (block.querySelectorAll(CARD_CONTAINER).length > 1) break;
+    const header = block.querySelector(':scope header, :scope [role="banner"]');
+    if (header !== null && !card.contains(header)) return block;
+    block = block.parentElement;
+  }
+  return card;
+}
+
 const HOSTNAME = 'chatgpt.com';
 
 /**
@@ -436,5 +458,6 @@ export function createChatGptAdapter(doc: Document = document): ChatGptAdapter {
     readCardText: cardText,
     titleSurfaces: CHATGPT_TITLES,
     emailCards: CARD_CONTAINER,
+    emailCardBlock: writingCardBlock,
   };
 }

@@ -71,6 +71,13 @@ export interface SiteAdapter {
    */
   readonly emailCards?: string;
   /**
+   * The whole block of an email card (its header, recipient line and own
+   * controls such as Connect email, around the editor `emailCards`
+   * matches), where its recipient is looked for and below which its
+   * warning goes. Without it, the container itself.
+   */
+  emailCardBlock?(card: Element): Element;
+  /**
    * Drafts in replies that the site can hand to another service itself
    * (claude.ai's email drafts with "Send via Gmail"): plain form fields, so
    * neither the restorer nor the card-editor view reaches them. Their text

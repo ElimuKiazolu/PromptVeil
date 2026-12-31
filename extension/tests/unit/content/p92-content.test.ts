@@ -57,6 +57,7 @@ describe('restored spans (tooltips)', () => {
         end: 31,
         standIn: 'kai.ross@example.net',
         real: 'robin_hale@example.com',
+        entity: 'EMAIL',
       },
     ]);
   });

@@ -1,6 +1,6 @@
-# PromptVeil 1.0.0: store listing (Chrome Web Store and Microsoft Edge Add-ons)
+# PromptVeil 1.0.1: store listing (Chrome Web Store and Microsoft Edge Add-ons)
 
-Texts to paste into both stores. Version 1.0.0 runs on ChatGPT (chatgpt.com)
+Texts to paste into both stores. Version 1.0.1 runs on ChatGPT (chatgpt.com)
 and Claude (claude.ai). Gemini support exists but is not in this version:
 it is still being tested on the live site.
 

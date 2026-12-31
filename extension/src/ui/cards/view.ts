@@ -3,6 +3,11 @@
  * canvases), which keep stand-ins by design (D-017): a button at the
  * card's top-right corner opens a read-only dialog with the card's text
  * restored, clearly marked as a view. Nothing in the card is changed.
+ *
+ * A card the site can send (an email card, a draft with "Send via …") also
+ * gets a one-line note just below it (above it when there is no room
+ * below), never over its text or controls, with a close button. A closed
+ * note stays closed for that card while the page is open.
  */
 import type { UiHost } from '../layer/host.ts';
 
@@ -17,13 +22,20 @@ export function cardViewCss(): string {
 }
 .card-open[hidden], .card-warn[hidden] { display: none; }
 .card-warn {
-  position: fixed; pointer-events: auto; box-sizing: border-box; max-width: 360px;
-  padding: 6px 10px; border-radius: 6px; font: 400 12px/1.4 var(--pv-font);
+  position: fixed; pointer-events: auto; box-sizing: border-box;
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 3px 4px 3px 10px; border-radius: 6px; font: 400 12px/1.4 var(--pv-font);
   border: 1px solid color-mix(in srgb, var(--pv-warning) 60%, var(--pv-bg));
   background: var(--pv-bg); color: var(--pv-fg);
 }
+.card-warn-text { flex: 1 1 auto; min-width: 0; padding-top: 1px; }
 .card-warn strong { color: var(--pv-warning); font-weight: 500; }
-.card-open:focus-visible, .card-dialog button:focus-visible { outline: 2px solid var(--pv-focus); outline-offset: 2px; }
+.card-warn-close {
+  flex: 0 0 auto; font: 500 14px/1 var(--pv-font); color: var(--pv-muted);
+  background: transparent; border: 0; border-radius: 4px; padding: 3px 6px; cursor: pointer;
+}
+.card-warn-close:hover { color: var(--pv-fg); }
+.card-open:focus-visible, .card-dialog button:focus-visible, .card-warn-close:focus-visible { outline: 2px solid var(--pv-focus); outline-offset: 2px; }
 .card-dialog {
   position: fixed; inset: 10vh auto auto 50%; transform: translateX(-50%);
   box-sizing: border-box; width: min(720px, calc(100vw - 32px)); max-height: 76vh;
@@ -49,8 +61,17 @@ export interface ShownCard {
   readonly rect: DOMRect;
   readonly viewable: boolean;
   readonly recipient?: string;
+  /** The recipient line shows the real address (restored for display). */
+  readonly recipientShownReal?: boolean;
   /** The service the card's own send control hands it to ("Gmail"). */
   readonly sendVia?: string;
+  /** The card's whole block, below which the note goes (default `rect`). */
+  readonly noteRect?: DOMRect;
+  /**
+   * What the card is, for remembering a closed note across the site's
+   * re-renders (stand-ins only, never real values); default the element.
+   */
+  readonly noteKey?: string;
 }
 
 /** The warning's words for a card the site can send. */
@@ -69,9 +90,13 @@ export function warningWords(card: ShownCard): {
     };
   }
   if (card.recipient !== undefined) {
+    const shown =
+      card.recipientShownReal === true
+        ? 'The recipient is shown with its real value; the card holds a stand-in, '
+        : 'This card is addressed to a stand-in, ';
     return {
       mark: 'Stand-in recipient. ',
-      words: `This card is addressed to ${card.recipient}, a stand-in. If ChatGPT sends it for you (Connect email), it goes to that address, not your contact.`,
+      words: `${shown}${card.recipient}. If ChatGPT sends it for you (Connect email), it goes to that address, not your contact.`,
     };
   }
   return null;
@@ -97,6 +122,12 @@ export function createCardView(options: CardViewOptions): CardView {
   const container = options.host.part('cards', cardViewCss());
   const buttons = new Map<Element, HTMLButtonElement>();
   const warnings = new Map<Element, HTMLElement>();
+  /** Notes the user closed: by card element and by what the card is. */
+  const closedCards = new WeakSet<Element>();
+  const closedKeys = new Set<string>();
+  const isClosed = (card: ShownCard): boolean =>
+    closedCards.has(card.key) ||
+    (card.noteKey !== undefined && closedKeys.has(card.noteKey));
   let dialog: HTMLElement | null = null;
 
   const close = (back: HTMLElement | null): void => {
@@ -171,6 +202,60 @@ export function createCardView(options: CardViewOptions): CardView {
     done.focus();
   };
 
+  /** A note with its words and a close button (keyboard and readers). */
+  const makeWarning = (card: ShownCard): HTMLElement => {
+    const warning = doc.createElement('div');
+    warning.className = 'card-warn';
+    warning.setAttribute('role', 'note');
+    const words = doc.createElement('span');
+    words.className = 'card-warn-text';
+    const mark = doc.createElement('strong');
+    const rest = doc.createElement('span');
+    rest.className = 'card-warn-words';
+    words.append(mark, rest);
+    const shut = doc.createElement('button');
+    shut.type = 'button';
+    shut.className = 'card-warn-close';
+    shut.textContent = '×';
+    shut.setAttribute('aria-label', 'Close this note');
+    shut.title = 'Close this note';
+    shut.addEventListener('click', () => {
+      closedCards.add(card.key);
+      if (card.noteKey !== undefined) closedKeys.add(card.noteKey);
+      warning.remove();
+      warnings.delete(card.key);
+      const open = buttons.get(card.key);
+      if (open !== undefined && !open.hidden) open.focus();
+    });
+    warning.append(words, shut);
+    return warning;
+  };
+
+  /**
+   * Below the card's block when it fits on screen, else above it, else
+   * hidden until the page scrolls: never over the card.
+   */
+  const placeNote = (
+    warning: HTMLElement,
+    block: DOMRect,
+    viewHeight: number,
+  ): void => {
+    const width = Math.max(240, block.width);
+    warning.style.width = `${width.toString()}px`;
+    warning.style.left = `${Math.max(4, block.left).toString()}px`;
+    warning.hidden = false;
+    const height = warning.offsetHeight || 28;
+    const below = block.bottom + 6;
+    const above = block.top - height - 6;
+    if (below + height <= viewHeight - 4) {
+      warning.style.top = `${below.toString()}px`;
+    } else if (above >= 4) {
+      warning.style.top = `${above.toString()}px`;
+    } else {
+      warning.hidden = true;
+    }
+  };
+
   return {
     place(cards) {
       const seen = new Set<Element>();
@@ -213,18 +298,13 @@ export function createCardView(options: CardViewOptions): CardView {
         button.style.left = `${Math.max(4, rect.right - width - 4).toString()}px`;
         const text = card === undefined ? null : warningWords(card);
         let warning = warnings.get(key);
-        if (text === null) {
+        if (text === null || card === undefined || isClosed(card)) {
           warning?.remove();
           warnings.delete(key);
           continue;
         }
         if (warning === undefined) {
-          warning = doc.createElement('div');
-          warning.className = 'card-warn';
-          warning.setAttribute('role', 'note');
-          const mark = doc.createElement('strong');
-          const words = doc.createElement('span');
-          warning.append(mark, words);
+          warning = makeWarning(card);
           container.append(warning);
           warnings.set(key, warning);
         }
@@ -232,17 +312,11 @@ export function createCardView(options: CardViewOptions): CardView {
           'aria-label',
           text.mark.trim().replace(/\.$/u, ''),
         );
-        const [mark, words] = [
-          warning.firstElementChild,
-          warning.lastElementChild,
-        ];
+        const mark = warning.querySelector('strong');
+        const words = warning.querySelector('.card-warn-words');
         if (mark !== null) mark.textContent = text.mark;
         if (words !== null) words.textContent = text.words;
-        warning.hidden = false;
-        const warnWidth = Math.min(360, rect.width);
-        warning.style.width = `${warnWidth.toString()}px`;
-        warning.style.top = `${(card?.viewable === true ? top + 32 : top).toString()}px`;
-        warning.style.left = `${Math.max(4, rect.right - warnWidth - 4).toString()}px`;
+        placeNote(warning, card.noteRect ?? rect, view?.innerHeight ?? 0);
       }
       for (const [key, warning] of warnings) {
         if (seen.has(key)) continue;

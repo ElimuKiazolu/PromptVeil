@@ -108,8 +108,17 @@ export interface StandInSource {
 export interface Replacement {
   readonly start: number;
   readonly end: number;
+  /** The stand-in as written in the text. */
   readonly standIn: string;
   readonly real: string;
+  /**
+   * The stand-in as issued (a card's whole number for its last four, a
+   * phone in its stored layout), so one value written several ways counts
+   * once.
+   */
+  readonly issued?: string;
+  /** The value's type; a part of a person's name is PERSON. */
+  readonly entity?: EntityType | null;
 }
 
 export interface RestoreMatcher {

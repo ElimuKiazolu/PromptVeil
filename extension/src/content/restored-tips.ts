@@ -75,11 +75,11 @@ export function startRestoredTips(options: RestoredTipsOptions): void {
     return tip;
   };
 
-  const typeOf = (standIn: string): string => {
+  const typeOf = (span: RestoredSpan): string => {
     const mapping = options.source
       .mappings()
-      .find((entry) => entry.standIn === standIn);
-    return options.typeLabel(mapping?.entity ?? 'CUSTOM');
+      .find((entry) => entry.standIn === span.standIn);
+    return options.typeLabel(span.entity ?? mapping?.entity ?? 'CUSTOM');
   };
 
   const show = (hit: Hit, focus: boolean): void => {
@@ -87,7 +87,7 @@ export function startRestoredTips(options: RestoredTipsOptions): void {
     hideTimer = null;
     const rect = rangeOf(doc, hit).getBoundingClientRect();
     tipFor().show(
-      { type: typeOf(hit.span.standIn), standIn: hit.span.standIn },
+      { type: typeOf(hit.span), standIn: hit.span.standIn },
       rect,
       focus,
     );

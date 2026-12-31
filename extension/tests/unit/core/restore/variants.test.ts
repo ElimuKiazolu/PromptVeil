@@ -468,3 +468,51 @@ describe('phone prefix table', () => {
     expect(INTERNATIONAL_PREFIXES).not.toContain('0');
   });
 });
+
+describe('what a match comes from', () => {
+  const typed = (m: StandInMapping, entity: EntityType): StandInMapping => ({
+    ...m,
+    entity,
+  });
+  const origins = (mappings: StandInMapping[], text: string) =>
+    createRestoreMatcher(mappings)
+      .find(text)
+      .map((r) => [r.standIn, r.issued, r.entity]);
+
+  it('gives a card in another layout and its last four the issued card', () => {
+    const card = typed(CARD, 'CARD');
+    expect(
+      origins([card], 'Card 4242-4242-4242-4242, the card ending 4242.'),
+    ).toEqual([
+      ['4242-4242-4242-4242', '4242 4242 4242 4242', 'CARD'],
+      ['4242', '4242 4242 4242 4242', 'CARD'],
+    ]);
+  });
+
+  it('gives a phone in another layout the issued phone', () => {
+    const number = typed(
+      phone('+44 20 7946 0000', '+44 20 7946 0958'),
+      'PHONE',
+    );
+    expect(origins([number], 'Call 020 7946 0000.')).toEqual([
+      ['020 7946 0000', '+44 20 7946 0000', 'PHONE'],
+    ]);
+  });
+
+  it('counts a name part as a person', () => {
+    const part: StandInMapping = {
+      standIn: 'Amanda',
+      real: 'Priya',
+      boundary: 'name',
+    };
+    expect(origins([part], 'Hi Amanda, see you Friday.')).toEqual([
+      ['Amanda', 'Amanda', 'PERSON'],
+    ]);
+  });
+
+  it('leaves the type unknown when the mapping has none', () => {
+    expect(origins([CARD], 'Card 4242 4242 4242 4242.')).toEqual([
+      ['4242 4242 4242 4242', '4242 4242 4242 4242', null],
+    ]);
+  });
+});

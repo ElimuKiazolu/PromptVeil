@@ -136,6 +136,8 @@ describe('createRestoreMatcher', () => {
           end: 24,
           standIn: 'STANDIN.1@example.net',
           real: 'dana@example.com',
+          issued: DANA.standIn,
+          entity: DANA.entity ?? null,
         },
       ]);
     });

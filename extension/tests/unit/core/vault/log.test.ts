@@ -206,7 +206,13 @@ describe('privacy log size', () => {
   it('splits a restore of several types into one row per type', async () => {
     const context = await readyContext(new IDBFactory(), () => noon(5));
     await addLog(context, restored({ counts: { EMAIL: 2, PERSON: 1 } }));
-    await addLog(context, restored({ counts: { PERSON: 3 } }));
+    await addLog(
+      context,
+      restored({
+        counts: { PERSON: 2 },
+        standIns: ['Robin Example', 'Sam Keller'],
+      }),
+    );
     const rows = await listLogs(context);
     expect(
       rows
@@ -215,7 +221,25 @@ describe('privacy log size', () => {
           (a, b) =>
             Object.keys(a)[0]?.localeCompare(Object.keys(b)[0] ?? '') ?? 0,
         ),
-    ).toEqual([{ EMAIL: 2 }, { PERSON: 4 }]);
+    ).toEqual([{ EMAIL: 2 }, { PERSON: 3 }]);
+  });
+
+  it('counts distinct values, not how often a reply settles', async () => {
+    const context = await readyContext(new IDBFactory(), () => noon(5));
+    const names = (standIns: string[]): LogEntry =>
+      restored({ counts: { PERSON: standIns.length }, standIns });
+    // The same reply settling three times, then a reply with one new name
+    // and one already restored (in another case).
+    await addLog(context, names(['Amanda', 'Robin Example']));
+    await addLog(context, names(['Amanda', 'Robin Example']));
+    await addLog(context, names(['Amanda', 'Robin Example']));
+    await addLog(context, names(['robin example', 'Sam Keller']));
+    const rows = await listLogs(context);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      counts: { PERSON: 3 },
+      standIns: ['Amanda', 'Robin Example', 'Sam Keller'],
+    });
   });
 
   it('keeps at most MAX_LOG_ROWS rows, removing the oldest first', async () => {
