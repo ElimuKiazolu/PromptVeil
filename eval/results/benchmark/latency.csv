@@ -1,0 +1,13 @@
+Tool (machine),Set,Prompts,Median ms,p95 ms,Mean ms
+PromptVeil (Kaggle CPU),eval,1680,156.42,312.16,166.79
+PromptVeil (Kaggle CPU),probe,354,91.44,154.64,93.16
+PromptVeil (Kaggle CPU),conll,3453,79.0,173.46,87.78
+PromptVeil (Kaggle CPU),crypto,24,196.64,253.15,198.87
+Presidio (Kaggle CPU),eval,1680,10.44,14.58,10.59
+Presidio (Kaggle CPU),probe,354,7.91,10.16,8.06
+Presidio (Kaggle CPU),conll,3453,8.71,13.59,9.46
+Presidio (Kaggle CPU),crypto,24,9.0,10.48,9.18
+LLM Guard (Kaggle CPU),eval,1680,223.03,273.56,224.64
+LLM Guard (Kaggle CPU),probe,354,195.2,220.82,197.22
+LLM Guard (Kaggle CPU),conll,3453,190.39,243.31,198.04
+LLM Guard (Kaggle CPU),crypto,24,240.22,261.15,240.35

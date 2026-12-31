@@ -1,0 +1,14 @@
+Type,PromptVeil recall (overlap),Presidio recall (overlap),LLM Guard recall (overlap)
+Person,93.9,76.8,88.9
+Organisation,94.7,not detected,not detected
+Address / location,62.4,37.6,not detected
+Email,100.0,100.0,100.0
+Phone,96.9,96.4,95.4
+Card number,100.0,100.0,100.0
+IBAN / bank account,100.0,100.0,91.7
+IP address,100.0,100.0,100.0
+Crypto address,100.0,50.0,87.5
+Date of birth,100.0,100.0,not detected
+National ID,92.0,10.7,2.7
+Passport,—,—,not detected
+API key / secret,100.0,not detected,not detected

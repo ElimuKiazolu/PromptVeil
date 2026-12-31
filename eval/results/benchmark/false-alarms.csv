@@ -1,0 +1,7 @@
+Probe group,PromptVeil false alarms per 100 prompts,Presidio false alarms per 100 prompts,LLM Guard false alarms per 100 prompts
+all,4.5 (2.3–7.1); 15/144 name-free prompts,34.5 (28.8–40.1); 42/144 name-free prompts,9.6 (4.8–14.7); 16/144 name-free prompts
+mark,3.3 (0.0–10.0); 1/30 name-free prompts,76.7 (50.0–103.3); 18/30 name-free prompts,13.3 (3.3–26.7); 4/30 name-free prompts
+named,0.0 (0.0–0.0),34.3 (27.6–41.0),0.5 (0.0–1.4)
+native,18.3 (10.0–28.3); 11/60 name-free prompts,21.7 (10.0–35.0); 10/60 name-free prompts,41.7 (16.7–73.3); 9/60 name-free prompts
+signoff,18.2 (0.0–40.9); 3/22 name-free prompts,40.9 (22.7–59.2); 9/22 name-free prompts,0.0 (0.0–0.0); 0/22 name-free prompts
+word,0.0 (0.0–0.0); 0/32 name-free prompts,15.6 (3.1–28.1); 5/32 name-free prompts,12.5 (0.0–28.1); 3/32 name-free prompts

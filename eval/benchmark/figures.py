@@ -60,7 +60,7 @@ def save(fig, out: Path, name: str) -> None:
 def by_region(results: dict, mode: str, out: Path) -> None:
     tools = results["sets"]["eval"]["tools"]
     regions = [name.split(":", 1)[1] for name in tools["promptveil"]["groups"] if name.startswith("region:")]
-    fig, ax = plt.subplots(figsize=(7.2, 3.0))
+    fig, ax = plt.subplots(figsize=(8.0, 3.0))
     width = 0.26
     for k, tool in enumerate(TOOLS):
         if tool not in tools:
