@@ -5,7 +5,10 @@
  * softmax probability) per piece, with [CLS] and [SEP] added around them.
  *
  * Shared by the model worker (ner-worker.ts) and the calibration script
- * (scripts/calibrate-ner.ts), so both score spans the same way.
+ * (scripts/calibrate-ner.ts), so both score spans the same way; the label
+ * check and the per-piece step (`labelsFrom`, `predictionsFrom`) are also
+ * used by the detection benchmark (scripts/benchmark-promptveil.ts), which
+ * runs the model on the WASM runtime directly.
  */
 import {
   Tensor,
@@ -25,7 +28,11 @@ export class NerInferenceError extends Error {
 }
 
 function labelList(model: PreTrainedModel): string[] {
-  const id2label: unknown = Reflect.get(model.config, 'id2label');
+  return labelsFrom(Reflect.get(model.config, 'id2label'));
+}
+
+/** The label list of a model's config (`id2label`), checked. */
+export function labelsFrom(id2label: unknown): string[] {
   if (typeof id2label !== 'object' || id2label === null) {
     throw new NerLoadError('model has no labels');
   }
@@ -99,24 +106,7 @@ export function createNerModel(
     ) {
       throw new NerInferenceError('unexpected logits shape');
     }
-    const predictions: TokenPrediction[] = [];
-    // Rows 1 … n: the pieces (row 0 is [CLS], the last row [SEP]).
-    for (let row = 1; row <= pieces.length; row += 1) {
-      const offset = row * width;
-      let best = 0;
-      let max = -Infinity;
-      for (let c = 0; c < width; c += 1) {
-        const value = data[offset + c] ?? -Infinity;
-        if (value > max) {
-          max = value;
-          best = c;
-        }
-      }
-      let sum = 0;
-      for (let c = 0; c < width; c += 1)
-        sum += Math.exp((data[offset + c] ?? -Infinity) - max);
-      predictions.push({ label: best, score: 1 / sum });
-    }
+    const predictions = predictionsFrom(data, width, pieces.length);
     // The input tensors live in JS memory; the output's is released here.
     logits.dispose();
     return predictions;
@@ -127,4 +117,34 @@ export function createNerModel(
     tokenize: (text) => tokenizer.tokenize(text),
     classify,
   };
+}
+
+/**
+ * One prediction per piece from a [CLS] + pieces + [SEP] row of logits
+ * (`width` labels per row): the best label and its softmax probability.
+ */
+export function predictionsFrom(
+  data: Float32Array,
+  width: number,
+  pieces: number,
+): TokenPrediction[] {
+  const predictions: TokenPrediction[] = [];
+  // Rows 1 … n: the pieces (row 0 is [CLS], the last row [SEP]).
+  for (let row = 1; row <= pieces; row += 1) {
+    const offset = row * width;
+    let best = 0;
+    let max = -Infinity;
+    for (let c = 0; c < width; c += 1) {
+      const value = data[offset + c] ?? -Infinity;
+      if (value > max) {
+        max = value;
+        best = c;
+      }
+    }
+    let sum = 0;
+    for (let c = 0; c < width; c += 1)
+      sum += Math.exp((data[offset + c] ?? -Infinity) - max);
+    predictions.push({ label: best, score: 1 / sum });
+  }
+  return predictions;
 }

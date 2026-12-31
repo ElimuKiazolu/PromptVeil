@@ -14,7 +14,15 @@ import {
 } from '@huggingface/transformers';
 import { runNer, type NerModel } from '../src/core/detect/ner/run.ts';
 import { nerUnits } from '../src/core/detect/ner/units.ts';
-import { createNerModel } from '../src/offscreen/ner-model.ts';
+import {
+  createNerModel,
+  labelsFrom,
+  NerInferenceError,
+  NerLoadError,
+  predictionsFrom,
+} from '../src/offscreen/ner-model.ts';
+import { parseLabels } from '../src/core/detect/ner/labels.ts';
+import * as ort from 'onnxruntime-web';
 import { NER_MODEL_ID } from '../src/shared/ner-model.ts';
 
 const at = (path: string): string =>
@@ -58,6 +66,86 @@ export async function loadModel(id: string = NER_MODEL_ID): Promise<NerModel> {
     device: 'cpu',
   });
   return createNerModel(tokenizer, model);
+}
+
+/**
+ * The model as the extension runs it in the browser: the same int8 weights
+ * on ONNX Runtime's WASM backend (onnxruntime-web, the version the build
+ * ships), so its numbers do not depend on the CPU's instruction set (the
+ * native backend's int8 kernels differ between processors). Tokenizer and
+ * the per-piece step are the extension's (src/offscreen/ner-model.ts).
+ * One WASM thread.
+ */
+export async function loadWasmModel(
+  id: string = NER_MODEL_ID,
+): Promise<NerModel> {
+  env.allowRemoteModels = false;
+  env.allowLocalModels = true;
+  env.localModelPath = at('../public/models/');
+  const tokenizer = await AutoTokenizer.from_pretrained(id);
+  const config: unknown = JSON.parse(
+    readFileSync(at(`../public/models/${id}/config.json`), 'utf8'),
+  );
+  const labelNames = labelsFrom(
+    typeof config === 'object' && config !== null
+      ? Reflect.get(config, 'id2label')
+      : null,
+  );
+  const labels = parseLabels(labelNames);
+  ort.env.wasm.numThreads = 1;
+  const session = await ort.InferenceSession.create(
+    readFileSync(at(`../public/models/${id}/onnx/model_quantized.onnx`)),
+    { executionProviders: ['wasm'] },
+  );
+  const special = (token: string): number => {
+    const value: unknown = tokenizer.convert_tokens_to_ids(token);
+    if (typeof value !== 'number')
+      throw new NerLoadError('special token missing');
+    return value;
+  };
+  const cls = special('[CLS]');
+  const sep = special('[SEP]');
+  const ints = (values: readonly number[]): ort.Tensor =>
+    new ort.Tensor(
+      'int64',
+      BigInt64Array.from(values, (v) => BigInt(v)),
+      [1, values.length],
+    );
+  return {
+    labels,
+    tokenize: (text) => tokenizer.tokenize(text),
+    classify: async (pieces) => {
+      const ids: unknown = tokenizer.convert_tokens_to_ids([...pieces]);
+      if (
+        !Array.isArray(ids) ||
+        ids.length !== pieces.length ||
+        !ids.every((value) => typeof value === 'number')
+      ) {
+        throw new NerInferenceError('token ids missing');
+      }
+      const all = [cls, ...ids, sep];
+      const output = await session.run({
+        input_ids: ints(all),
+        attention_mask: ints(all.map(() => 1)),
+      });
+      const logits = output.logits;
+      const data = logits?.data;
+      if (logits === undefined || !(data instanceof Float32Array)) {
+        throw new NerInferenceError('no logits');
+      }
+      const [, length, width] = logits.dims;
+      if (
+        length !== all.length ||
+        width === undefined ||
+        width !== labels.length
+      ) {
+        throw new NerInferenceError('unexpected logits shape');
+      }
+      const predictions = predictionsFrom(data, width, pieces.length);
+      logits.dispose();
+      return predictions;
+    },
+  };
 }
 
 /** Spans in `text` as the extension finds them: sentence by sentence. */

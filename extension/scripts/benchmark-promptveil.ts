@@ -5,8 +5,7 @@
  *
  * Each prompt is detected as a Send in a fresh conversation with default
  * settings: the detection module (rules, every country pack, the shipped
- * NER model with its calibrated and per-script thresholds through
- * onnxruntime-node, name lists, public names, the merge) via
+ * NER model with its calibrated and per-script thresholds, name lists, public names, the merge) via
  * `runtime.analyse`, and the pipeline's own rule for what it masks
  * (`needsMasking`: confirmed values of a masked type; kept public names are
  * not masked). Every type is masked, as the defaults have it. "Possible"
@@ -16,6 +15,15 @@
  * Home regions (from the browser's locale in the extension): `--home region`
  * (default) uses the prompt's region when it is one of the country packs'
  * and none otherwise; `--home none` uses none for every prompt.
+ *
+ * Public names: `--public keep` (default, settings.keepPublicNames) leaves
+ * well-known public names as written; `--public mask` masks them (the
+ * setting switched off), a sensitivity run for news text such as CoNLL.
+ *
+ * Model runtime: `--backend wasm` (default) runs the int8 model on ONNX
+ * Runtime's WASM backend, as the extension does in the browser (the same
+ * numbers on every processor); `--backend native` on onnxruntime-node,
+ * whose int8 kernels differ between processors (a comparison only).
  *
  * Latency: wall time of analyse() per prompt, the model loaded and warmed
  * on the first prompts beforehand (not timed), results cache cleared before
@@ -28,7 +36,7 @@
  * Usage:
  *   node scripts/benchmark-promptveil.ts --inputs ../eval/benchmark/out/inputs
  *     [--out ../eval/benchmark/out/predictions] [--home region|none]
- *     [--sets eval,probe,conll,crypto] [--limit N]
+ *     [--public keep|mask] [--sets eval,probe,conll,crypto] [--limit N]
  */
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -52,7 +60,7 @@ import {
 } from '../src/shared/entities.ts';
 import { NER_MODEL_ID } from '../src/shared/ner-model.ts';
 import { DEFAULT_SETTINGS } from '../src/shared/settings.ts';
-import { argument, loadModel } from './ner-eval.ts';
+import { argument, loadModel, loadWasmModel } from './ner-eval.ts';
 
 const at = (path: string): string =>
   fileURLToPath(new URL(path, import.meta.url));
@@ -89,13 +97,26 @@ const unknownSet = sets.find((name) => !isSet(name));
 if (unknownSet !== undefined) throw new Error(`unknown set ${unknownSet}`);
 const limitArg = argument('--limit', '');
 const limit = limitArg === '' ? Infinity : Number(limitArg);
-const tool = home === 'region' ? 'promptveil' : 'promptveil-home-none';
+const publicNames = argument('--public', 'keep');
+if (publicNames !== 'keep' && publicNames !== 'mask') {
+  throw new Error('--public is keep or mask');
+}
+const tool =
+  publicNames === 'mask'
+    ? 'promptveil-public-masked'
+    : home === 'region'
+      ? 'promptveil'
+      : 'promptveil-home-none';
 const outDir = `${outRoot}/${tool}`;
 mkdirSync(outDir, { recursive: true });
 
 // ------------------------------------------------------------- detector
 
-const model = await loadModel();
+const backend = argument('--backend', 'wasm');
+if (backend !== 'wasm' && backend !== 'native') {
+  throw new Error('--backend is wasm or native');
+}
+const model = backend === 'wasm' ? await loadWasmModel() : await loadModel();
 const batch: NerBatch = async (texts) => {
   const out = [];
   for (const text of texts) out.push((await runNer(text, model)).spans);
@@ -134,7 +155,7 @@ function runtimeFor(region: string): DetectionRuntime {
     keepCity: DEFAULT_SETTINGS.keepCity,
     maskPrivateIps: DEFAULT_SETTINGS.maskPrivateIps,
     nerThreshold: DEFAULT_SETTINGS.nerThreshold,
-    keepPublicNames: DEFAULT_SETTINGS.keepPublicNames,
+    keepPublicNames: publicNames === 'keep',
   };
   const runtime = createDetection(config, immediate, wordLoader, nerAccess);
   runtimes.set(key, runtime);
@@ -254,6 +275,7 @@ const meta = {
   })),
   threshold: DEFAULT_SETTINGS.nerThreshold,
   home,
+  publicNames,
   inputs: Object.fromEntries(
     sets.map((name) => [name, sha256File(`${inputsDir}/${name}.jsonl`)]),
   ),
@@ -261,7 +283,10 @@ const meta = {
   runtime: {
     node: process.version,
     transformers: packageJson.dependencies['@huggingface/transformers'],
-    backend: 'onnxruntime-node (CPU), int8 weights',
+    backend:
+      backend === 'wasm'
+        ? 'onnxruntime-web (WASM, one thread), int8 weights, as the extension runs it'
+        : 'onnxruntime-node (native CPU), int8 weights',
   },
   machine: {
     platform: `${platform()} ${release()}`,

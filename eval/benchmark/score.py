@@ -38,7 +38,6 @@ PromptVeil also on this machine.
 from __future__ import annotations
 
 import argparse
-import ast
 import csv
 import json
 import sys
@@ -140,6 +139,7 @@ TOOL_NAMES = {
     "llmguard": "LLM Guard",
     "presidio@0.5": "Presidio (score ≥ 0.5)",
     "promptveil-home-none": "PromptVeil (no home region)",
+    "promptveil-public-masked": "PromptVeil (public names masked)",
 }
 
 
@@ -296,7 +296,7 @@ def supported_classes(tool: str, meta: dict) -> set[str]:
     if tool.startswith("presidio"):
         names = meta.get("supportedEntities", [])
     else:
-        names = ast.literal_eval(meta.get("defaults", {}).get("DEFAULT_ENTITY_TYPES", "[]"))
+        names = meta.get("defaults", {}).get("default_entity_types", [])
     return {cls for cls in (map_type(tool, name) for name in names) if cls is not None}
 
 
@@ -306,7 +306,7 @@ def supported_subtypes(tool: str, meta: dict) -> set[str]:
     if tool.startswith("presidio"):
         names = set(meta.get("supportedEntities", []))
     else:
-        names = {n[:-3] if n.endswith("_RE") else n for n in ast.literal_eval(meta.get("defaults", {}).get("DEFAULT_ENTITY_TYPES", "[]"))}
+        names = {n[:-3] if n.endswith("_RE") else n for n in meta.get("defaults", {}).get("default_entity_types", [])}
     return {subtype for subtype, entities in SUBTYPE_ENTITIES.items() if entities & names}
 
 
@@ -315,9 +315,10 @@ def score(inputs: Path, kaggle: Path, local: Path, with_public: bool) -> dict:
     tools = [*TOOLS, "presidio@0.5"]
     sources = {tool: kaggle for tool in tools}
     sources["promptveil"] = local
-    if (local / "promptveil-home-none").exists():
-        tools.append("promptveil-home-none")
-        sources["promptveil-home-none"] = local
+    for extra in ("promptveil-home-none", "promptveil-public-masked"):
+        if (local / extra).exists():
+            tools.append(extra)
+            sources[extra] = local
     metas = {}
     for tool in tools:
         meta_path = sources[tool] / tool.split("@")[0] / "meta.json"

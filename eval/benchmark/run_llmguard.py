@@ -97,11 +97,8 @@ def main(argv: list[str] | None = None) -> int:
 
     from llm_guard.input_scanners import anonymize as anonymize_module
 
-    defaults = {
-        key: repr(getattr(anonymize_module, key))
-        for key in ("DEFAULT_ENTITY_TYPES",)
-        if hasattr(anonymize_module, key)
-    }
+    # The scanner's default entity list (module constant in 0.3.10).
+    defaults = {"default_entity_types": list(anonymize_module.default_entity_types)}
     meta = {
         "tool": "llmguard",
         "packages": {p: version(p) for p in ("llm-guard", "presidio-analyzer", "presidio-anonymizer", "transformers", "torch")},
