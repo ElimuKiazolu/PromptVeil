@@ -177,6 +177,9 @@ def main() -> int:
     run(["npm", "ci", "--no-audit", "--no-fund"], cwd=extension, env=env)
     run(["npm", "run", "models:fetch", "--", "--model", "promptveil-ner-p12-3"], cwd=extension, env=env)
     run(["node", "scripts/benchmark-promptveil.ts", "--inputs", INPUTS, "--out", PRED], cwd=extension, env=env)
+    # Sensitivity runs: no home region; public names masked.
+    run(["node", "scripts/benchmark-promptveil.ts", "--inputs", INPUTS, "--out", PRED, "--home", "none"], cwd=extension, env=env)
+    run(["node", "scripts/benchmark-promptveil.ts", "--inputs", INPUTS, "--out", PRED, "--public", "mask"], cwd=extension, env=env)
     environment["promptveil"] = {"node": NODE_VERSION, "nodeSha256": want}
 
     environment["huggingface"] = hub_models()

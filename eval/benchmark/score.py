@@ -33,7 +33,7 @@ headline uses every result (its default, no score threshold); a 0.5 cut is
 reported as a sensitivity row (presidio@0.5).
 
 Latency: per prompt, on the Kaggle machine for all three tools, and for
-PromptVeil also on this machine.
+PromptVeil also on this machine when its local predictions exist.
 """
 from __future__ import annotations
 
@@ -314,11 +314,13 @@ def score(inputs: Path, kaggle: Path, local: Path, with_public: bool) -> dict:
     sets = {name: read_jsonl(inputs / f"{name}.jsonl") for name in SET_CLASSES}
     tools = [*TOOLS, "presidio@0.5"]
     sources = {tool: kaggle for tool in tools}
-    sources["promptveil"] = local
+    # PromptVeil's model runs on the WASM runtime, the same numbers on every
+    # machine: the Kaggle run is the headline, a local run (when present) is
+    # compared with it below.
     for extra in ("promptveil-home-none", "promptveil-public-masked"):
-        if (local / extra).exists():
+        if (kaggle / extra).exists():
             tools.append(extra)
-            sources[extra] = local
+            sources[extra] = kaggle
     metas = {}
     for tool in tools:
         meta_path = sources[tool] / tool.split("@")[0] / "meta.json"
