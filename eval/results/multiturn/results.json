@@ -1,0 +1,409 @@
+{
+  "seed": 1303,
+  "chatsPerSite": 10,
+  "sites": {
+    "chatgpt": {
+      "chats": 10,
+      "turns": 75,
+      "unalignedTurns": 0,
+      "afterReply": {
+        "mentions": 215,
+        "restored": 215,
+        "standInVisible": 0,
+        "other": 0
+      },
+      "afterReload": {
+        "mentions": 215,
+        "restored": 215,
+        "standInVisible": 0,
+        "other": 0
+      },
+      "bySlotForm": {
+        "name as-sent": {
+          "mentions": 9,
+          "restored": 9,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "email as-sent": {
+          "mentions": 52,
+          "restored": 52,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "phone as-sent": {
+          "mentions": 16,
+          "restored": 16,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "name possessive": {
+          "mentions": 20,
+          "restored": 20,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "id compact": {
+          "mentions": 8,
+          "restored": 8,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "id as-sent": {
+          "mentions": 9,
+          "restored": 9,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "phone dashed": {
+          "mentions": 16,
+          "restored": 16,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "card as-sent": {
+          "mentions": 15,
+          "restored": 15,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "name first-name": {
+          "mentions": 13,
+          "restored": 13,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "card last-four": {
+          "mentions": 9,
+          "restored": 9,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "phone compact": {
+          "mentions": 13,
+          "restored": 13,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "name last-name": {
+          "mentions": 10,
+          "restored": 10,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "iban as-sent": {
+          "mentions": 6,
+          "restored": 6,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "iban compact": {
+          "mentions": 5,
+          "restored": 5,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "dob iso-date": {
+          "mentions": 8,
+          "restored": 8,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "dob as-sent": {
+          "mentions": 6,
+          "restored": 6,
+          "standInVisible": 0,
+          "other": 0
+        }
+      },
+      "userMessages": {
+        "shown": 75,
+        "total": 75
+      },
+      "consistency": {
+        "same": 19,
+        "repeats": 19
+      },
+      "notMasked": {
+        "id": 1
+      }
+    },
+    "claude": {
+      "chats": 10,
+      "turns": 78,
+      "unalignedTurns": 0,
+      "afterReply": {
+        "mentions": 229,
+        "restored": 229,
+        "standInVisible": 0,
+        "other": 0
+      },
+      "afterReload": {
+        "mentions": 229,
+        "restored": 229,
+        "standInVisible": 0,
+        "other": 0
+      },
+      "bySlotForm": {
+        "name as-sent": {
+          "mentions": 15,
+          "restored": 15,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "phone as-sent": {
+          "mentions": 18,
+          "restored": 18,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "phone compact": {
+          "mentions": 16,
+          "restored": 16,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "email as-sent": {
+          "mentions": 54,
+          "restored": 54,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "name first-name": {
+          "mentions": 15,
+          "restored": 15,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "phone dashed": {
+          "mentions": 25,
+          "restored": 25,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "card last-four": {
+          "mentions": 10,
+          "restored": 10,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "name possessive": {
+          "mentions": 13,
+          "restored": 13,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "id as-sent": {
+          "mentions": 8,
+          "restored": 8,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "card as-sent": {
+          "mentions": 9,
+          "restored": 9,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "iban compact": {
+          "mentions": 14,
+          "restored": 14,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "iban as-sent": {
+          "mentions": 13,
+          "restored": 13,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "dob as-sent": {
+          "mentions": 6,
+          "restored": 6,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "dob iso-date": {
+          "mentions": 2,
+          "restored": 2,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "name last-name": {
+          "mentions": 8,
+          "restored": 8,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "id compact": {
+          "mentions": 3,
+          "restored": 3,
+          "standInVisible": 0,
+          "other": 0
+        }
+      },
+      "userMessages": {
+        "shown": 78,
+        "total": 78
+      },
+      "consistency": {
+        "same": 20,
+        "repeats": 20
+      },
+      "notMasked": {
+        "id": 1
+      }
+    },
+    "gemini": {
+      "chats": 10,
+      "turns": 73,
+      "unalignedTurns": 0,
+      "afterReply": {
+        "mentions": 214,
+        "restored": 214,
+        "standInVisible": 0,
+        "other": 0
+      },
+      "afterReload": {
+        "mentions": 214,
+        "restored": 214,
+        "standInVisible": 0,
+        "other": 0
+      },
+      "bySlotForm": {
+        "email as-sent": {
+          "mentions": 55,
+          "restored": 55,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "phone as-sent": {
+          "mentions": 24,
+          "restored": 24,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "name possessive": {
+          "mentions": 15,
+          "restored": 15,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "name as-sent": {
+          "mentions": 15,
+          "restored": 15,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "id as-sent": {
+          "mentions": 7,
+          "restored": 7,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "phone dashed": {
+          "mentions": 19,
+          "restored": 19,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "phone compact": {
+          "mentions": 15,
+          "restored": 15,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "id compact": {
+          "mentions": 9,
+          "restored": 9,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "name last-name": {
+          "mentions": 13,
+          "restored": 13,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "card as-sent": {
+          "mentions": 6,
+          "restored": 6,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "iban compact": {
+          "mentions": 5,
+          "restored": 5,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "name first-name": {
+          "mentions": 6,
+          "restored": 6,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "dob iso-date": {
+          "mentions": 7,
+          "restored": 7,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "dob as-sent": {
+          "mentions": 9,
+          "restored": 9,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "iban as-sent": {
+          "mentions": 7,
+          "restored": 7,
+          "standInVisible": 0,
+          "other": 0
+        },
+        "card last-four": {
+          "mentions": 2,
+          "restored": 2,
+          "standInVisible": 0,
+          "other": 0
+        }
+      },
+      "userMessages": {
+        "shown": 73,
+        "total": 73
+      },
+      "consistency": {
+        "same": 15,
+        "repeats": 15
+      },
+      "notMasked": {
+        "id": 1
+      }
+    }
+  },
+  "overall": {
+    "afterReply": {
+      "mentions": 658,
+      "restored": 658,
+      "standInVisible": 0,
+      "other": 0
+    },
+    "afterReload": {
+      "mentions": 658,
+      "restored": 658,
+      "standInVisible": 0,
+      "other": 0
+    }
+  },
+  "leaks": {
+    "requests": 1064,
+    "realValueHits": 3,
+    "inMessageText": 3,
+    "byHost": {
+      "chatgpt.com": 1,
+      "claude.ai": 1,
+      "geminiweb-pa.clients6.google.com": 1
+    },
+    "sentAsWrittenSlots": 3
+  }
+}

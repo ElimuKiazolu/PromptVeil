@@ -49,3 +49,16 @@ on a slow laptop (the timing checks make 45 sends).
 Published examples (with their sources in `support/values.ts`) and values
 generated in memory from fixed labels. Nothing personal is written to the
 repository.
+
+## Evaluation runs (P13)
+
+- `npm run eval:multiturn -- [--no-build] [--chats 10] [--sites chatgpt,claude,gemini]`:
+  scripted chats of 5 to 9 turns on the three copies; the copy's reply
+  handler writes the stand-ins back in the forms real replies use. Measures
+  restoration after each reply and after a reload, stand-ins left visible,
+  the user's messages shown with real values, the same stand-in on repeats,
+  and searches every request for every real value. Writes
+  `eval/results/multiturn/results.{md,json}` (counts only).
+- `npm run scan:har -- --har <file.har> --values <values.txt>`: the same
+  leak search on a HAR file exported from DevTools on a live site (outgoing
+  URLs, bodies and WebSocket frames only; headers and cookies are not read).

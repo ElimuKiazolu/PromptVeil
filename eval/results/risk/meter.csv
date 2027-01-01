@@ -1,0 +1,101 @@
+id,level,score,clues
+risk-000,low,0,
+risk-001,medium,3,EMPLOYER JOB
+risk-002,medium,4,EMPLOYER DIRECT
+risk-003,low,0,
+risk-004,low,1,JOB
+risk-005,low,0,
+risk-006,medium,3,AGE
+risk-007,low,0,
+risk-008,low,0,
+risk-009,medium,3,CONDITION FAMILY
+risk-010,medium,3,TOWN JOB
+risk-011,low,1,JOB
+risk-012,medium,5,TOWN JOB CONDITION
+risk-013,medium,3,TOWN DATE
+risk-014,low,1,JOB
+risk-015,low,0,
+risk-016,low,0,
+risk-017,medium,3,TOWN FAMILY
+risk-018,low,0,
+risk-019,low,2,DIRECT
+risk-020,high,7,AGE TOWN CONDITION
+risk-021,medium,3,DATE CONDITION
+risk-022,medium,5,EMPLOYER FAMILY DIRECT
+risk-023,high,8,TOWN EMPLOYER DATE FAMILY DIRECT
+risk-024,low,1,JOB
+risk-025,medium,5,TOWN CONDITION FAMILY
+risk-026,low,1,DATE
+risk-027,low,0,
+risk-028,low,2,DIRECT
+risk-029,medium,4,CONDITION DIRECT
+risk-030,low,2,DIRECT
+risk-031,low,1,JOB
+risk-032,medium,5,TOWN JOB CONDITION
+risk-033,low,1,GENDER
+risk-034,low,1,JOB
+risk-035,low,0,
+risk-036,low,0,
+risk-037,low,1,DATE
+risk-038,low,1,GENDER
+risk-039,low,0,
+risk-040,low,2,EMPLOYER
+risk-041,medium,3,TOWN FAMILY
+risk-042,medium,4,TOWN CONDITION
+risk-043,low,0,
+risk-044,low,1,JOB
+risk-045,low,0,
+risk-046,low,0,
+risk-047,low,0,
+risk-048,low,1,JOB
+risk-049,low,0,
+risk-050,low,0,
+risk-051,low,2,JOB DATE
+risk-052,medium,5,TOWN JOB DIRECT
+risk-053,low,2,CONDITION
+risk-054,medium,4,JOB DATE CONDITION
+risk-055,medium,4,TOWN CONDITION
+risk-056,low,0,
+risk-057,low,2,TOWN
+risk-058,low,0,
+risk-059,low,0,
+risk-060,medium,4,EMPLOYER CONDITION
+risk-061,low,2,JOB DATE
+risk-062,low,0,
+risk-063,low,2,TOWN
+risk-064,low,1,JOB
+risk-065,low,0,
+risk-066,low,0,
+risk-067,medium,5,JOB CONDITION DIRECT
+risk-068,medium,4,TOWN JOB FAMILY
+risk-069,low,1,JOB
+risk-070,medium,5,TOWN DATE DIRECT
+risk-071,medium,4,EMPLOYER JOB DATE
+risk-072,low,1,JOB
+risk-073,medium,3,EMPLOYER FAMILY
+risk-074,high,7,TOWN EMPLOYER JOB CONDITION
+risk-075,medium,4,JOB CONDITION FAMILY
+risk-076,high,6,EMPLOYER DATE FAMILY DIRECT
+risk-077,medium,3,TOWN JOB
+risk-078,low,0,
+risk-079,medium,3,AGE
+risk-080,low,0,
+risk-081,low,1,FAMILY
+risk-082,low,0,
+risk-083,medium,3,DATE CONDITION
+risk-084,medium,5,JOB GENDER CONDITION FAMILY
+risk-085,low,0,
+risk-086,medium,4,CONDITION DIRECT
+risk-087,low,1,FAMILY
+risk-088,low,0,
+risk-089,low,0,
+risk-090,low,2,EMPLOYER
+risk-091,medium,4,TOWN JOB DATE
+risk-092,medium,3,TOWN JOB
+risk-093,low,1,GENDER
+risk-094,low,1,JOB
+risk-095,low,0,
+risk-096,medium,5,GENDER CONDITION DIRECT
+risk-097,low,0,
+risk-098,medium,3,EMPLOYER GENDER
+risk-099,low,1,GENDER
