@@ -89,12 +89,17 @@ shipped in the package) run the on-device models.
 
 ## Data usage (Chrome "Privacy practices"; Edge "Privacy" questions)
 
-- Data collected: none. PromptVeil does not collect or transmit personally
-  identifiable information, health information, financial information,
-  authentication information, personal communications, location, web
-  history, user activity or website content. The message text it reads on
-  the chat sites is processed on the device only and is never sent to the
-  developer or any third party.
+- Data types to tick (Chrome's User Data FAQ asks for data handled even
+  when it is only processed or stored on the device): Personally
+  identifiable information, Health information, Financial and payment
+  information, Personal communications, Location, User activity, Website
+  content. Not ticked: Authentication information, Web history.
+- For each: processed only on the device and never transmitted to the
+  developer or any third party; values PromptVeil replaces are stored
+  encrypted (AES-GCM) on the device; message and page text is not stored;
+  the privacy log (user activity) holds types, counts and stand-ins, never
+  a real value. Deleted by auto-delete (30 days by default) or at once with
+  "Delete all data".
 - Certifications (tick all three): no sale or transfer of user data to
   third parties; no use or transfer for purposes unrelated to the single
   purpose; no use or transfer to determine creditworthiness or for lending.

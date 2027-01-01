@@ -37,10 +37,23 @@
   </head>
   <body>
     <h1>PromptVeil privacy policy</h1>
-    <p>Last updated: 31 December 2026. Applies to the PromptVeil browser extension, version 1.0.0 and later, for Google Chrome and Microsoft Edge.</p>
+    <p>Last updated: 1 January 2027. Applies to the PromptVeil browser extension, version 1.0.0 and later, for Google Chrome and Microsoft Edge.</p>
 
     <h2>In short</h2>
-    <p>PromptVeil collects nothing. It runs entirely on your device: what you type, the personal data it finds and the stand-ins it uses never leave your browser, and the extension makes no network requests of its own. There is no account, no analytics, no advertising and no server.</p>
+    <p>PromptVeil handles personal data only on your device and never transmits it. What you type, the personal data it finds and the stand-ins it uses never leave your browser for the developer or anyone else, and the extension makes no network requests of its own. There is no account, no analytics, no advertising and no server.</p>
+
+    <h2>Data categories PromptVeil handles</h2>
+    <p>To do its job, PromptVeil handles the categories below. Each is <strong>processed only on your device and never transmitted</strong> to the developer or to any third party. Where something is kept, it is kept on the device, and personal values are stored encrypted (AES-GCM, keys kept on the device).</p>
+    <ul>
+      <li><strong>Personally identifiable information</strong>: names, email addresses, phone numbers, ID and passport numbers, dates of birth and similar items in the messages you send. The values PromptVeil replaces are kept, encrypted, with their stand-ins so replies can be restored.</li>
+      <li><strong>Health information</strong>: health details you write in a message, or private topics you set up (for example a medical condition). Private topics are kept encrypted; health details in messages are read to be masked and are not stored unless replaced, in which case they are kept encrypted like other values.</li>
+      <li><strong>Financial and payment information</strong>: card numbers, bank account numbers (IBANs) and similar items in your messages. Replaced values are kept encrypted.</li>
+      <li><strong>Personal communications</strong>: the messages you are about to send on the supported chat sites and the replies you receive, read so that personal data can be replaced and restored. The message text itself is not stored.</li>
+      <li><strong>Location</strong>: street addresses, postcodes and place names in your messages. Replaced addresses are kept encrypted.</li>
+      <li><strong>User activity</strong>: the privacy log, which records what PromptVeil did (which kinds of data were replaced, blocked or restored, when, on which site, with the stand-ins used and the risk level). It never holds a real value; it stays on the device.</li>
+      <li><strong>Website content</strong>: the text of the chat pages (messages, replies, chat titles and the page's outgoing requests), read on chatgpt.com and claude.ai only, so real values can be shown in replies and masked values are not sent by another route. It is not stored.</li>
+    </ul>
+    <p>PromptVeil does not handle authentication information (passwords, sign-ins) or your web browsing history.</p>
 
     <h2>What PromptVeil does with your data</h2>
     <p>On the chat sites it supports (ChatGPT at chatgpt.com and Claude at claude.ai), PromptVeil reads the message you are about to send, finds personal data in it (for example names, email addresses, phone numbers and ID numbers) with format rules and small language models that run inside the extension, and replaces each item with a stand-in before the site receives the message. When the reply arrives, it shows your real values again on your screen. It also checks the page's other requests so that a value you masked is not sent by another route.</p>
@@ -62,8 +75,13 @@
     <h2>Feedback</h2>
     <p>The "Give feedback" button in the extension opens a Google Forms page in a new tab. PromptVeil sends nothing itself; what you write there is up to you and is handled under Google's terms.</p>
 
-    <h2>Removing your data</h2>
-    <p>Use "Delete all data" in PromptVeil's settings, or remove the extension: the browser then deletes its storage.</p>
+    <h2>Deleting your data</h2>
+    <ul>
+      <li><strong>Automatically</strong>: stored values, their stand-ins and privacy log rows are deleted after the auto-delete period you choose in the settings (30 days by default).</li>
+      <li><strong>At once</strong>: "Delete all data" in PromptVeil's settings deletes every stored value, stand-in, list and log row, and resets the settings.</li>
+      <li>The privacy log can also be cleared on its own at any time.</li>
+      <li>Removing the extension makes the browser delete all of its storage.</li>
+    </ul>
 
     <h2>Contact</h2>
     <p>Questions and reports: <a href="https://github.com/ElimuKiazolu/PromptVeil/issues">github.com/ElimuKiazolu/PromptVeil/issues</a>.</p>
