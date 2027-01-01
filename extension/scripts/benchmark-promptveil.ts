@@ -43,24 +43,14 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { cpus, platform, release, totalmem } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
-import {
-  createDetection,
-  type DetectionConfig,
-  type DetectionRuntime,
-} from '../src/core/detect/bundle.ts';
-import type { NerBatch } from '../src/core/detect/ner/cache.ts';
-import { runNer } from '../src/core/detect/ner/run.ts';
-import type { Yielder } from '../src/core/detect/schedule.ts';
+import type { DetectionRuntime } from '../src/core/detect/bundle.ts';
 import { needsMasking } from '../src/core/pipeline.ts';
 import { COUNTRY_CODES, type CountryCode } from '../src/shared/country.ts';
-import {
-  ENTITY_TYPES,
-  type Detection,
-  type EntityType,
-} from '../src/shared/entities.ts';
+import type { Detection, EntityType } from '../src/shared/entities.ts';
 import { NER_MODEL_ID } from '../src/shared/ner-model.ts';
 import { DEFAULT_SETTINGS } from '../src/shared/settings.ts';
-import { argument, loadModel, loadWasmModel } from './ner-eval.ts';
+import { argument } from './ner-eval.ts';
+import { createNodeDetection } from './node-detection.ts';
 
 const at = (path: string): string =>
   fileURLToPath(new URL(path, import.meta.url));
@@ -116,50 +106,20 @@ const backend = argument('--backend', 'wasm');
 if (backend !== 'wasm' && backend !== 'native') {
   throw new Error('--backend is wasm or native');
 }
-const model = backend === 'wasm' ? await loadWasmModel() : await loadModel();
-const batch: NerBatch = async (texts) => {
-  const out = [];
-  for (const text of texts) out.push((await runNer(text, model)).spans);
-  return out;
-};
-const immediate: Yielder = { now: () => 0, yieldNow: () => Promise.resolve() };
-const types = new Set<EntityType>(ENTITY_TYPES);
-const nerAccess = {
-  batch,
-  loadPublicNames: () =>
-    Promise.resolve(readJson('../public/lists/public-names.json')),
-  loadCommonWords: () =>
-    Promise.resolve(readJson('../public/lists/common-words.json')),
-  loadOrdinaryWords: () =>
-    Promise.resolve(readJson('../public/lists/ordinary-words.json')),
-};
-const wordLoader = (name: string): Promise<unknown> =>
-  Promise.resolve(readJson(`../public/data/${name}.json`));
+const detection = await createNodeDetection({
+  backend,
+  keepPublicNames: publicNames === 'keep',
+});
+const types = detection.types;
 
 const isCountry = (value: string): value is CountryCode =>
   (COUNTRY_CODES as readonly string[]).includes(value);
 
 /** One runtime per home region, as one browser profile would have. */
-const runtimes = new Map<string, DetectionRuntime>();
 function runtimeFor(region: string): DetectionRuntime {
-  const homeRegions: CountryCode[] =
-    home === 'region' && isCountry(region) ? [region] : [];
-  const key = homeRegions.join(',');
-  const existing = runtimes.get(key);
-  if (existing !== undefined) return existing;
-  const config: DetectionConfig = {
-    homeRegions,
-    preferredRegions: [],
-    entityTypes: types,
-    idPacks: DEFAULT_SETTINGS.idPacks,
-    keepCity: DEFAULT_SETTINGS.keepCity,
-    maskPrivateIps: DEFAULT_SETTINGS.maskPrivateIps,
-    nerThreshold: DEFAULT_SETTINGS.nerThreshold,
-    keepPublicNames: publicNames === 'keep',
-  };
-  const runtime = createDetection(config, immediate, wordLoader, nerAccess);
-  runtimes.set(key, runtime);
-  return runtime;
+  return detection.runtimeFor(
+    home === 'region' && isCountry(region) ? [region] : [],
+  );
 }
 
 /** UTF-16 offset → code-point offset, for one text. */
@@ -296,4 +256,4 @@ const meta = {
   },
 };
 writeFileSync(`${outDir}/meta.json`, JSON.stringify(meta, null, 2) + '\n');
-for (const runtime of runtimes.values()) runtime.dispose();
+detection.dispose();

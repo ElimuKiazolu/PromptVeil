@@ -65,8 +65,10 @@ limit of ner-p12-3).
   Kaggle runs gave identical spans on all 1,680 evaluation prompts. The
   native onnxruntime-node backend does not have that property: on the
   Xeon it changed the spans of 491 evaluation prompts, against 28 on the
-  development PC, through its int8 kernels. The comparison with a run on
-  the development PC is still to do (that run was stopped by low memory).
+  development PC, through its int8 kernels. A WASM run on a different
+  machine (Intel Core i7-13620H, Windows 11) gave spans identical to the
+  Kaggle run on all 5,511 prompts of the four sets (median 244 ms per
+  evaluation prompt there; latency is compared only on the one machine).
 - The home region (from the browser locale) changed no span on any set.
 - Presidio's DATE_TIME results are scored as dates of birth: it finds every
   date of birth (recall 100) but also every other date ("Friday"), hence
