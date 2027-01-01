@@ -191,8 +191,10 @@ function claudePage(): string {
     /<p data-bid="p1">[^<]*<\/p>/,
     '<p data-bid="p1" id="doc-text"></p>',
   );
+  // The conversation list scrolls in its own box, as claude.ai's sidebar
+  // does, so a long run's many chats never push the thread off screen.
   return `<!doctype html><html><head><meta charset="utf-8"><title>Claude</title></head><body>
-<nav id="sidebar"><a href="/new" id="new-chat">New chat</a><div id="rename"><input id="rename-input" aria-label="Chat name"><button id="rename-save" type="button">Rename</button></div><div id="convs"></div><ul id="rows" style="position:fixed;top:0;right:0;width:220px;max-height:96px;overflow:auto"></ul></nav>
+<nav id="sidebar"><a href="/new" id="new-chat">New chat</a><div id="rename"><input id="rename-input" aria-label="Chat name"><button id="rename-save" type="button">Rename</button></div><div id="convs" style="max-height:96px;overflow:auto"></div><ul id="rows" style="position:fixed;top:0;right:0;width:220px;max-height:96px;overflow:auto"></ul></nav>
 <div id="header" style="position:fixed;top:100px;right:0;width:220px"></div>
 <main id="thread"></main>
 <aside id="doc">${doc}</aside>
