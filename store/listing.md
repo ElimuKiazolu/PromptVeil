@@ -1,6 +1,6 @@
-# PromptVeil 1.0.1: store listing (Chrome Web Store and Microsoft Edge Add-ons)
+# PromptVeil 1.0.2: store listing (Chrome Web Store and Microsoft Edge Add-ons)
 
-Texts to paste into both stores. Version 1.0.1 runs on ChatGPT (chatgpt.com)
+Texts to paste into both stores. Version 1.0.2 runs on ChatGPT (chatgpt.com)
 and Claude (claude.ai). Gemini support exists but is not in this version:
 it is still being tested on the live site.
 
@@ -54,6 +54,11 @@ What you can do:
   value you masked.
 - A privacy log (on your device, stand-ins only), an encrypted backup of
   your settings, and pause buttons.
+- A web dashboard on the project website
+  (https://elimukiazolu.github.io/PromptVeil/dashboard.html) shows your
+  protection status, privacy-log counts and a settings overview, read from
+  the extension inside your browser. It receives counts only, never a real
+  value or a stand-in, and cannot change anything.
 
 Works on: ChatGPT (chatgpt.com) and Claude (claude.ai). Gemini support is
 being tested and will come in a later version.
@@ -81,6 +86,11 @@ the replies on the user's screen. All processing happens on the device.
 | `contextMenus` | Adds "Mask with PromptVeil" to the right-click menu for selected text on the chat sites. |
 | Host `https://chatgpt.com/*` | Runs PromptVeil's content scripts on ChatGPT: reads the message the user is about to send, replaces personal data with stand-ins, restores it in the replies, and checks the page's requests for masked values. |
 | Host `https://claude.ai/*` | The same on Claude. |
+
+Website messaging (`externally_connectable`, no permission prompt): only
+the dashboard page on https://elimukiazolu.github.io may ask the extension
+for read-only summaries (counts, type and site names, setting values); no
+other site or extension can message it.
 
 Remote code: none. Every script, model and word list is in the package;
 the extension makes no network requests of its own. `wasm-unsafe-eval` in

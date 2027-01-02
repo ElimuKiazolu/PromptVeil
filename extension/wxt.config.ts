@@ -14,6 +14,7 @@ import {
 } from './scripts/build-ner.ts';
 import { NER_OFFSCREEN_PAGE, selectNerModel } from './src/shared/ner-model.ts';
 import { EMBED_MODEL_ID } from './src/shared/embed-model.ts';
+import { DASHBOARD_MATCH } from './src/shared/dashboard-protocol.ts';
 
 /**
  * The detection module, loaded by the ChatGPT content script after the page
@@ -308,6 +309,20 @@ export default defineConfig({
             `production build contains the assisted live checks: ${assisted.join(', ')}`,
           );
         }
+        // Only the dashboard page's origin may message the extension
+        // (P16): no other match, no extension IDs, no TLS channel IDs.
+        const connectable: unknown = Reflect.get(
+          JSON.parse(manifest) as object,
+          'externally_connectable',
+        );
+        if (
+          JSON.stringify(connectable) !==
+          JSON.stringify({ matches: [DASHBOARD_MATCH] })
+        ) {
+          throw new Error(
+            `production build's externally_connectable must be exactly ${DASHBOARD_MATCH}`,
+          );
+        }
         // Not on Gemini until it passes live (owner, P8.3 fix).
         if (/gemini/i.test(manifest)) {
           throw new Error(
@@ -319,7 +334,7 @@ export default defineConfig({
   },
   manifest: ({ mode, command }) => ({
     name: 'PromptVeil',
-    version: '1.0.1',
+    version: '1.0.2',
     description:
       'Masks personal data in prompts to AI chatbots with realistic stand-ins and restores it in the replies. Runs entirely on your device.',
     // contextMenus: "Mask with PromptVeil" on selected text (U9).
@@ -335,6 +350,10 @@ export default defineConfig({
       ...(runsOnGemini(mode) ? [GEMINI_ORIGIN] : []),
       'https://claude.ai/*',
     ],
+    // The project website's dashboard page may ask for read-only summaries
+    // (src/background/dashboard-host.ts); no other site and no other
+    // extension can message the extension.
+    externally_connectable: { matches: [DASHBOARD_MATCH] },
     // Only the content scripts on the chat sites read them (the
     // detection module and the stand-in word lists), through URLs that
     // change per browser session, so pages cannot use them to detect the

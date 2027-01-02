@@ -21,7 +21,12 @@ import { devlog } from '@/src/shared/devlog.ts';
 import type { EntityType } from '@/src/shared/entities.ts';
 import type { SiteId } from '@/src/shared/settings.ts';
 import { redact } from '@/src/dev/live/redact.ts';
-import { SITE_ORIGINS } from '@/src/ui/pages/sites.ts';
+import {
+  SITE_LABELS,
+  SITE_ORIGINS,
+  shippedSites,
+} from '@/src/ui/pages/sites.ts';
+import { registerDashboardHandler } from '@/src/background/dashboard-host.ts';
 import { createMessenger, PROTOCOL } from '@/src/shared/messaging.ts';
 import type { NerErrorCode } from '@/src/shared/ner-protocol.ts';
 
@@ -84,6 +89,18 @@ export default defineBackground(() => {
     messenger,
     vault,
     origin: browser.runtime.getURL('/'),
+  });
+  // The project website's dashboard (P16): read-only summaries for that
+  // one page (externally_connectable in the manifest; sender checks there).
+  registerDashboardHandler({
+    onMessageExternal: browser.runtime.onMessageExternal,
+    version: browser.runtime.getManifest().version,
+    sites: () => shippedSites().map((id) => ({ id, name: SITE_LABELS[id] })),
+    readSettings: async () =>
+      parseSettings(await browser.storage.local.get(null)),
+    listLogs: (filter) => vault.listLogs(filter),
+    openOptions: () => browser.runtime.openOptionsPage(),
+    failed: reportFailure,
   });
   // Delete-all from the options page (extension pages only).
   messenger.handle('admin.deleteAll', async (_request, sender) => {

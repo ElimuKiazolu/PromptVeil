@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <title>PromptVeil dashboard</title>
+    <link rel="stylesheet" href="site.css" />
+    <link rel="icon" href="images/mark.svg" type="image/svg+xml" />
+    <script src="dashboard.js" defer></script>
+  </head>
+  <body>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="./"
+          ><img src="images/mark.svg" alt="" />PromptVeil</a
+        >
+        <nav class="links" aria-label="Site">
+          <a href="./">Home</a>
+          <a href="privacy.html">Privacy</a>
+          <a href="https://forms.gle/CPUmRJCjJdMHKvqR8">Feedback</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section>
+        <h1>Dashboard</h1>
+        <p class="lead">
+          A summary read from PromptVeil in this browser. It shows counts only:
+          no real value or stand-in ever reaches this page, and nothing here can
+          change a setting.
+        </p>
+        <div id="state" class="state" role="status" aria-live="polite">
+          Looking for PromptVeil in this browser…
+        </div>
+      </section>
+
+      <div id="content" hidden>
+        <section aria-labelledby="sites-title">
+          <div class="status-row">
+            <h2 id="sites-title">Protection</h2>
+            <span id="version" class="note"></span>
+          </div>
+          <div id="sites" class="grid"></div>
+        </section>
+
+        <section aria-labelledby="log-title">
+          <h2 id="log-title">Last 30 days</h2>
+          <p id="log-state" class="note" hidden></p>
+          <div id="log">
+            <div id="tiles" class="tiles"></div>
+            <h3>Values masked per day</h3>
+            <div id="daily" class="chart"></div>
+            <details>
+              <summary>Show as a table</summary>
+              <table id="daily-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Day</th>
+                    <th scope="col" class="n">Masked</th>
+                    <th scope="col" class="n">Restored</th>
+                    <th scope="col" class="n">Stopped</th>
+                    <th scope="col" class="n">Sent as written</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </details>
+            <div class="grid spaced">
+              <div>
+                <h3>Masked by kind</h3>
+                <div id="by-type" class="hbars"></div>
+              </div>
+              <div>
+                <h3>Masked by site</h3>
+                <div id="by-site" class="hbars"></div>
+                <h3 class="spaced">Risk meter on masked sends</h3>
+                <div id="risk" class="hbars"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section aria-labelledby="settings-title">
+          <div class="status-row">
+            <h2 id="settings-title">Settings</h2>
+            <button id="open-options" class="button quiet" type="button">
+              Open PromptVeil settings
+            </button>
+          </div>
+          <dl id="settings" class="settings"></dl>
+          <p class="note">
+            Settings are changed only in PromptVeil's own settings page, never
+            from this site.
+          </p>
+        </section>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <a href="privacy.html">Privacy policy</a>
+        <a href="https://github.com/ElimuKiazolu/PromptVeil">Source</a>
+        <span id="refreshed"></span>
+      </div>
+    </footer>
+  </body>
+</html>

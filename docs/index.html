@@ -3,28 +3,347 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'"
+    />
     <meta name="referrer" content="no-referrer" />
+    <meta
+      name="description"
+      content="PromptVeil keeps personal data out of AI chats: it swaps names, emails, phone and ID numbers for realistic stand-ins before sending and restores them in the reply, on your device."
+    />
     <title>PromptVeil</title>
-    <style>
-      body {
-        margin: 0 auto;
-        max-width: 42rem;
-        padding: 2rem 1.25rem;
-        font: 16px/1.6 system-ui, -apple-system, 'Segoe UI', sans-serif;
-        color: #3b3f45;
-        background: #f4f6f4;
-      }
-      h1 {
-        color: #17322b;
-      }
-      a {
-        color: #17322b;
-      }
-    </style>
+    <link rel="stylesheet" href="site.css" />
+    <link rel="icon" href="images/mark.svg" type="image/svg+xml" />
   </head>
   <body>
-    <h1>PromptVeil</h1>
-    <p>A browser extension that keeps your personal data out of AI chats: it replaces names, emails, phone and ID numbers and more with realistic stand-ins before a message is sent, and restores them in the reply, entirely on your device.</p>
-    <p><a href="privacy.html">Privacy policy</a> · <a href="https://github.com/ElimuKiazolu/PromptVeil">Source</a></p>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="./"
+          ><img src="images/mark.svg" alt="" />PromptVeil</a
+        >
+        <nav class="links" aria-label="Site">
+          <a href="#how">How it works</a>
+          <a href="#features">Features</a>
+          <a href="#privacy">Privacy</a>
+          <a href="#faq">FAQ</a>
+          <a href="#install">Install</a>
+          <a href="dashboard.html">Dashboard</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section>
+        <div class="wrap">
+          <h1>Use AI chats without handing over your personal data</h1>
+          <p class="lead">
+            PromptVeil is a browser extension for ChatGPT and Claude. Before a
+            message leaves your browser, it replaces names, email addresses,
+            phone and ID numbers, card and bank numbers and more with realistic
+            stand-ins. The AI answers as usual, and PromptVeil puts your real
+            details back into the reply on your screen. Everything happens on
+            your device.
+          </p>
+          <div class="actions">
+            <a class="button" href="#install">Install</a>
+            <a class="button quiet" href="#how">See how it works</a>
+          </div>
+        </div>
+      </section>
+
+      <section id="how">
+        <div class="wrap">
+          <h2>How it works</h2>
+          <div class="steps">
+            <div class="example">
+              <p class="label">1. What you type</p>
+              <p>
+                Write a short reference for
+                <mark class="real">Priya Venkataraman</mark> (<mark class="real"
+                  >priya.v@example.com</mark
+                >, <mark class="real">020 7946 0958</mark>), who has worked with
+                us since 2019.
+              </p>
+            </div>
+            <div class="example">
+              <p class="label">2. What the AI receives</p>
+              <p>
+                Write a short reference for
+                <mark class="standin">Simran Elliott</mark> (<mark
+                  class="standin"
+                  >simran.e@example.org</mark
+                >, <mark class="standin">048 4157 4431</mark>), who has worked
+                with us since 2019.
+              </p>
+            </div>
+            <div class="example">
+              <p class="label">3. What you read</p>
+              <p>
+                I'm pleased to recommend
+                <mark class="real">Priya Venkataraman</mark>, who has been with
+                us since 2019. You can reach Priya at
+                <mark class="real">priya.v@example.com</mark> or on
+                <mark class="real">020 7946 0958</mark>.
+              </p>
+            </div>
+          </div>
+          <p class="note">
+            Stand-ins have the same shape as the real thing (a name becomes
+            another name, a card number a published test card number), so the
+            AI's answer reads naturally, and PromptVeil can swap them back. The
+            same value always gets the same stand-in within a chat. The example
+            values are fictional.
+          </p>
+        </div>
+      </section>
+
+      <section id="features">
+        <div class="wrap">
+          <h2>Features</h2>
+          <div class="grid">
+            <div class="card">
+              <h3>Finds personal data as you type</h3>
+              <p>
+                Format rules for emails, phone, card, bank and ID numbers from
+                many countries, plus a small language model in the extension for
+                names, organisations and addresses.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Realistic stand-ins</h3>
+              <p>
+                Same-kind replacements that keep the AI's answer useful,
+                restored in the reply, in chat titles and when you copy text.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Review before sending</h3>
+              <p>
+                The mark by the send button shows what was found; the Review
+                panel lets you keep each item masked, send it as written, or
+                choose your own stand-in.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Your rules</h3>
+              <p>
+                Per-type policies, always-mask and never-mask lists, custom
+                terms such as project names, and work profiles per site.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Private topics</h3>
+              <p>
+                Describe a topic you want kept out (your health, a legal
+                matter), and PromptVeil finds sentences about it on your device,
+                then replaces them, asks first or stops the message.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Safety net</h3>
+              <p>
+                The page's other requests are checked too, so a value you masked
+                cannot leave by another route. If anything fails, the message is
+                not sent.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Re-identification risk meter</h3>
+              <p>
+                Warns when small clues (age, town, employer, dates) add up to
+                something that could identify you, even without a name.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Privacy log and dashboard</h3>
+              <p>
+                A log on your device of what was masked, restored or stopped
+                (stand-ins only), and a
+                <a href="dashboard.html">dashboard</a> with summaries.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="screenshots">
+        <div class="wrap">
+          <h2>Screenshots</h2>
+          <div class="grid">
+            <figure>
+              <img
+                src="images/1-review-panel.png"
+                width="1280"
+                height="800"
+                alt="The Review panel listing a name, an email address and a phone number, each with its stand-in and a Keep masked choice."
+                loading="lazy"
+              />
+              <figcaption>The Review panel before sending.</figcaption>
+            </figure>
+            <figure>
+              <img
+                src="images/2-restored-reply.png"
+                width="1280"
+                height="800"
+                alt="A chat where the reply shows the real name, email and phone number, underlined to show they were restored."
+                loading="lazy"
+              />
+              <figcaption>The reply with the real values restored.</figcaption>
+            </figure>
+            <figure>
+              <img
+                src="images/3-popup.png"
+                width="1280"
+                height="800"
+                alt="The toolbar popup with the on switch, the current site's state and pause buttons."
+                loading="lazy"
+              />
+              <figcaption>The popup: on or off, per site, pause.</figcaption>
+            </figure>
+            <figure>
+              <img
+                src="images/4-private-topics.png"
+                width="1280"
+                height="800"
+                alt="The settings page section for private topics, with a described topic and what to do when it is found."
+                loading="lazy"
+              />
+              <figcaption>Private topics in the settings.</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section id="privacy">
+        <div class="wrap">
+          <h2>The privacy promise</h2>
+          <ul class="promise">
+            <li>
+              <strong>On your device only.</strong> Detection, stand-ins and
+              restoring run inside the extension. Nothing you type is sent to
+              PromptVeil or anyone else.
+            </li>
+            <li>
+              <strong>No account, no analytics, no server.</strong> The
+              extension makes no network requests of its own; its models and
+              word lists ship in the package.
+            </li>
+            <li>
+              <strong>Encrypted where kept.</strong> Real values and their
+              stand-ins are stored encrypted (AES-GCM) in your browser so
+              replies can be restored, and deleted after 30 days by default or
+              at once with "Delete all data".
+            </li>
+            <li>
+              <strong>Fail closed.</strong> If PromptVeil cannot check a
+              message, the message is not sent.
+            </li>
+            <li>
+              <strong>Open source.</strong> The code is on
+              <a href="https://github.com/ElimuKiazolu/PromptVeil">GitHub</a>.
+            </li>
+          </ul>
+          <p><a href="privacy.html">Read the privacy policy</a></p>
+        </div>
+      </section>
+
+      <section id="faq">
+        <div class="wrap">
+          <h2>FAQ</h2>
+          <details>
+            <summary>Which sites does it work on?</summary>
+            <p>
+              ChatGPT (chatgpt.com) and Claude (claude.ai). Gemini support is
+              being tested on the live site and will come in a later version.
+            </p>
+          </details>
+          <details>
+            <summary>Does the AI's answer get worse?</summary>
+            <p>
+              Stand-ins look like real values, so the AI can write the email,
+              letter or summary you asked for as usual. Replacing values with
+              placeholders such as [NAME] or deleting them tends to give stiffer
+              or incomplete answers; realistic stand-ins avoid that.
+            </p>
+          </details>
+          <details>
+            <summary>Can PromptVeil see or send my data anywhere?</summary>
+            <p>
+              No. It reads the chat page on your device to replace and restore
+              values, and keeps what it needs encrypted in your browser. It has
+              no server and sends nothing.
+            </p>
+          </details>
+          <details>
+            <summary>Will it catch everything?</summary>
+            <p>
+              No tool catches everything. PromptVeil shows what it found before
+              you send, lets you mark anything it missed with "Mask with
+              PromptVeil" (right-click on selected text), and lets you add your
+              own terms.
+            </p>
+          </details>
+          <details>
+            <summary>What happens if I uninstall it or clear my data?</summary>
+            <p>
+              The stored values and stand-ins are deleted with the extension.
+              Older replies then show the stand-ins the AI saw.
+            </p>
+          </details>
+          <details>
+            <summary>What does the dashboard show?</summary>
+            <p>
+              Counts from your privacy log, your site status and a settings
+              overview, read from the extension on your device. It never
+              receives a real value or a stand-in, and it cannot change any
+              setting.
+            </p>
+          </details>
+          <details>
+            <summary>Does it cost anything?</summary>
+            <p>No. PromptVeil is a free research project.</p>
+          </details>
+        </div>
+      </section>
+
+      <section id="install">
+        <div class="wrap">
+          <h2>Install</h2>
+          <div class="grid">
+            <div class="card">
+              <h3>Google Chrome</h3>
+              <p>
+                Chrome Web Store: in review. The link will appear here once it
+                is approved.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Microsoft Edge</h3>
+              <p>
+                Edge Add-ons: in certification. The link will appear here once
+                it is approved.
+              </p>
+            </div>
+          </div>
+          <p class="note">
+            PromptVeil is a research project in active development. Tell us what
+            works and what doesn't:
+            <a href="https://forms.gle/CPUmRJCjJdMHKvqR8">give feedback</a> (a
+            Google Form; PromptVeil itself sends nothing).
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <a href="privacy.html">Privacy policy</a>
+        <a href="dashboard.html">Dashboard</a>
+        <a href="https://github.com/ElimuKiazolu/PromptVeil">Source</a>
+        <a href="https://forms.gle/CPUmRJCjJdMHKvqR8">Feedback</a>
+        <span>Font: Instrument Sans (SIL Open Font License).</span>
+      </div>
+    </footer>
   </body>
 </html>
