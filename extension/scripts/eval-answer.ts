@@ -255,22 +255,58 @@ async function judge(
   );
 }
 
+/** True when the task's five answers are all in hand (no request). */
+function answersReady(
+  task: Task,
+  standIns: ReadonlyMap<string, StandInRecord>,
+): boolean {
+  return (
+    standIns.has(task.id) &&
+    (['unmasked', 'unmasked2', 'tags', 'deletion'] as const).every(
+      (condition) =>
+        cachedGeneration(generations, {
+          model: ANSWER_MODEL,
+          prompt: promptOf(task, condition),
+          sample: condition === 'unmasked2' ? 1 : 0,
+        }) !== undefined,
+    )
+  );
+}
+
+/** The task's cached judgement, or null (no request). */
+function cachedJudgement(
+  task: Task,
+  finals: Finals,
+): Record<Condition, number> | null {
+  const order = judgeOrder(task);
+  const prompt = judgePrompt(
+    task,
+    order.map((condition) => finals.text[condition]),
+  );
+  const labels = LABELS.slice(0, order.length);
+  for (let sample = 0; sample < JUDGE_TRIES; sample += 1) {
+    const generation = cachedGeneration(judgements, {
+      model: JUDGE_MODEL,
+      prompt,
+      sample,
+    });
+    if (generation === undefined) return null;
+    const grades = parseGrades(generation.text, labels);
+    if (grades === null) continue;
+    const out = {} as Record<Condition, number>;
+    order.forEach((condition, i) => {
+      out[condition] = grades[labels[i] ?? ''] ?? NaN;
+    });
+    return out;
+  }
+  return null;
+}
+
 if (step === 'judge') {
   // Tasks whose five answers are all in hand; the others wait (their
   // answers may still be missing, e.g. after a daily quota).
   const standIns = readStandIns();
-  const ready = tasks.filter(
-    (task) =>
-      standIns.has(task.id) &&
-      (['unmasked', 'unmasked2', 'tags', 'deletion'] as const).every(
-        (condition) =>
-          cachedGeneration(generations, {
-            model: ANSWER_MODEL,
-            prompt: promptOf(task, condition),
-            sample: condition === 'unmasked2' ? 1 : 0,
-          }) !== undefined,
-      ),
-  );
+  const ready = tasks.filter((task) => answersReady(task, standIns));
   let n = 0;
   for (const task of ready) {
     await judge(task, await finalsOf(task, standIns));
@@ -320,10 +356,18 @@ const cosine = (a: readonly number[], b: readonly number[]): number => {
 
 const standIns = readStandIns();
 const embeddings = new JsonlCache<number[]>(PATHS.embeddings);
+/**
+ * --interim: only the tasks whose answers and judgement are already cached
+ * (no answer or judge request), written as results-interim.*.
+ */
+const interim = process.argv.includes('--interim');
 const rows: Row[] = [];
 for (const task of tasks) {
+  if (interim && !answersReady(task, standIns)) continue;
   const finals = await finalsOf(task, standIns);
-  const grades = await judge(task, finals);
+  const judged = interim ? cachedJudgement(task, finals) : null;
+  if (interim && judged === null) continue;
+  const grades = judged ?? (await judge(task, finals));
   const vectors = await embed(
     embeddings,
     EMBED_MODEL,
@@ -497,9 +541,10 @@ const summary = {
   tags: { placeholdersLeft: rows.reduce((s, r) => s + r.placeholdersLeft, 0) },
 };
 
+const suffix = interim ? '-interim' : '';
 mkdirSync(PATHS.results, { recursive: true });
 writeFileSync(
-  join(PATHS.results, 'results.json'),
+  join(PATHS.results, `results${suffix}.json`),
   JSON.stringify(summary, null, 2) + '\n',
 );
 const csv =
@@ -529,13 +574,15 @@ const csv =
       ].join(','),
     ),
   ].join('\n') + '\n';
-writeFileSync(join(PATHS.results, 'per-task.csv'), csv);
+writeFileSync(join(PATHS.results, `per-task${suffix}.csv`), csv);
 
 const r = summary.ratioToUnmasked.promptveil;
 const d1 = summary.differences.promptveilMinusTags;
 const d2 = summary.differences.promptveilMinusDeletion;
 const md = [
-  '# Answer quality (P13)',
+  interim
+    ? `# Answer quality (P13), interim: ${rows.length.toString()} of ${tasks.length.toString()} tasks`
+    : '# Answer quality (P13)',
   '',
   `${rows.length.toString()} tasks (7 kinds × 30), one answer per condition from ${ANSWER_MODEL} (default sampling, no system prompt; served as ${summary.modelVersions.join(', ')}), graded blind by ${JUDGE_MODEL} (1–10, five answers per task in a seeded random order), similarity with ${EMBED_MODEL}. 95% bootstrap intervals over tasks (${BOOTSTRAP.toString()} paired resamples).`,
   '',
@@ -568,5 +615,5 @@ const md = [
   `- Placeholders the tags condition could not restore: ${summary.tags.placeholdersLeft.toString()}.`,
   '',
 ].join('\n');
-writeFileSync(join(PATHS.results, 'results.md'), md);
+writeFileSync(join(PATHS.results, `results${suffix}.md`), md);
 console.log(md);

@@ -20,7 +20,12 @@
     <header class="top">
       <div class="wrap">
         <a class="brand" href="./"
-          ><img src="images/mark.svg" alt="" />PromptVeil</a
+          ><picture
+            ><source
+              srcset="images/mark-light.svg"
+              media="(prefers-color-scheme: dark)" />
+            <img src="images/mark.svg" alt="" width="32" height="32" /></picture
+          >PromptVeil</a
         >
         <nav class="links" aria-label="Site">
           <a href="#how">How it works</a>

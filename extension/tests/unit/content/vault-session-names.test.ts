@@ -150,6 +150,42 @@ describe('PERSON mappings in the session', () => {
     ).toEqual(['Ellis Hughes', 'Olivia Hughes']);
   });
 
+  it('restore an address written shorter or in another layout (P13 finding)', async () => {
+    const { open } = setUp();
+    const session = open();
+    await settle();
+    const address: MaskItem = {
+      type: 'ADDRESS',
+      subtype: null,
+      country: 'GB',
+      value: '60 Kestrel Lane, Sheffield S11 1AB',
+      normalised: '60 kestrel lane, sheffield s11 1ab',
+    };
+    await maskAs(session, [address], ['51 Wheatley Lane, Sheffield O05 9QE']);
+    const matcher = createRestoreMatcher(session.source.mappings());
+    const restore = (text: string) => {
+      let out = text;
+      for (const found of matcher.find(text).reverse()) {
+        out = out.slice(0, found.start) + found.real + out.slice(found.end);
+      }
+      return out;
+    };
+    expect(restore('Subject: broken boiler at 51 Wheatley Lane')).toBe(
+      'Subject: broken boiler at 60 Kestrel Lane',
+    );
+    expect(restore('51 Wheatley Lane,\nSheffield, O05 9QE')).toBe(
+      '60 Kestrel Lane,\nSheffield, S11 1AB',
+    );
+    expect(restore('the flat on Wheatley Lane')).toBe(
+      'the flat on Kestrel Lane',
+    );
+    expect(restore('51 Wheatley Lane, Sheffield O05 9QE')).toBe(
+      '60 Kestrel Lane, Sheffield S11 1AB',
+    );
+    // The kept city and a lone house number stay as written.
+    expect(restore('Sheffield, at number 51')).toBe('Sheffield, at number 51');
+  });
+
   it('restore a whole name joined into one word, never part by part (P8.3 fix)', async () => {
     const { open } = setUp();
     const session = open();

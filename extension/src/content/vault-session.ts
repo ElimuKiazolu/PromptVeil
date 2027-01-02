@@ -29,6 +29,7 @@ import {
 } from '@/src/core/names/email-parts.ts';
 import type { SiteAdapter } from '@/src/adapters/types.ts';
 import { nameParts } from '@/src/core/names/parts.ts';
+import { addressParts } from '@/src/core/restore/address-parts.ts';
 import { candidateKey } from '@/src/core/restore/candidates.ts';
 import {
   StaleStandInsError,
@@ -310,6 +311,50 @@ function partMappings(held: Iterable<Held>): StandInMapping[] {
   return out;
 }
 
+/**
+ * Mappings for the parts of ADDRESS stand-ins a reply writes on their own
+ * or reformats (core/restore/address-parts.ts): a street line, a postcode,
+ * the street without its number. A part that stands for more than one real
+ * part across the conversation, or is written like a real address's own
+ * line, is left out. Restore-only: the whole address is what the request
+ * safety net checks.
+ */
+function addressMappings(held: Iterable<Held>): StandInMapping[] {
+  const values = [...held].filter((value) => value.type === 'ADDRESS');
+  const realLines = new Set<string>();
+  for (const value of values) {
+    for (const line of value.real.split(/\s*(?:,|\r?\n)\s*/u)) {
+      realLines.add(line.trim().toLowerCase());
+    }
+  }
+  const reals = new Map<string, { standIn: string; reals: Set<string> }>();
+  for (const value of values) {
+    for (const part of addressParts(value.standIn, value.real)) {
+      const key = part.standIn.toLowerCase();
+      if (realLines.has(key)) continue;
+      const entry = reals.get(key) ?? {
+        standIn: part.standIn,
+        reals: new Set(),
+      };
+      entry.reals.add(part.real);
+      reals.set(key, entry);
+    }
+  }
+  const out: StandInMapping[] = [];
+  for (const { standIn, reals: forms } of reals.values()) {
+    const [real] = forms;
+    if (forms.size !== 1 || real === undefined) continue;
+    out.push({
+      standIn,
+      real,
+      boundary: 'word',
+      netForms: [],
+      entity: 'ADDRESS',
+    });
+  }
+  return out;
+}
+
 /** How a reply may join a name's parts into one word (file names, IDs). */
 const NAME_JOINERS = ['-', '_', ''] as const;
 
@@ -510,14 +555,24 @@ export function createVaultSession(options: VaultSessionOptions): VaultSession {
     const joinedKeys = new Set(
       joined.map((name) => name.standIn.toLowerCase()),
     );
+    const addressed = addressMappings(whole).filter(
+      (part) =>
+        !wholeKeys.has(part.standIn.toLowerCase()) &&
+        !joinedKeys.has(part.standIn.toLowerCase()),
+    );
+    const addressKeys = new Set(
+      addressed.map((part) => part.standIn.toLowerCase()),
+    );
     mappings = [
       ...whole.map((value) => value.mapping),
       ...joined,
+      ...addressed,
       // A part never shadows a whole stand-in written the same way.
       ...partMappings(whole).filter(
         (part) =>
           !wholeKeys.has(part.standIn.toLowerCase()) &&
-          !joinedKeys.has(part.standIn.toLowerCase()),
+          !joinedKeys.has(part.standIn.toLowerCase()) &&
+          !addressKeys.has(part.standIn.toLowerCase()),
       ),
     ];
     beforePublish(mappings);

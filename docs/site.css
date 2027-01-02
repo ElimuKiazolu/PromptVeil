@@ -225,7 +225,7 @@ mark.standin {
   background: var(--accent-tint);
   color: var(--accent-ink);
   border-radius: 0.25rem;
-  padding: 0 0.2rem;
+  padding: 0 0.1rem;
 }
 figure {
   margin: 0;

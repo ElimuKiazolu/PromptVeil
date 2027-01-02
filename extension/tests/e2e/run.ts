@@ -41,6 +41,7 @@ import { conceptChecks } from './checks/concepts.ts';
 import { p92Checks } from './checks/p92.ts';
 import { release101Checks } from './checks/release-101.ts';
 import { dashboardChecks } from './checks/dashboard.ts';
+import { addressRestoreChecks } from './checks/address-restore.ts';
 import { releaseGatingChecks } from './checks/release-gating.ts';
 import { reviewChecks } from './checks/review.ts';
 import { sessionChecks } from './checks/session.ts';
@@ -78,6 +79,7 @@ const CHECKS: readonly Check[] = [
   ...releaseGatingChecks,
   ...release101Checks,
   ...dashboardChecks,
+  ...addressRestoreChecks,
 ];
 
 /**
