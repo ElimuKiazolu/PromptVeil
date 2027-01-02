@@ -22,6 +22,7 @@ import {
   OTHER_HOST,
   GEMINI_LOG_HOST,
   DASHBOARD_HOST,
+  UPLOAD_HOST,
   GEMINI_STREAM_PATH,
   graphqlPrompt,
   isGraphqlSend,
@@ -534,6 +535,7 @@ export async function launch(
         GEMINI_API_HOST,
         GEMINI_LOG_HOST,
         DASHBOARD_HOST,
+        UPLOAD_HOST,
       ]
         .map((host) => `MAP ${host}:443 127.0.0.1:${site.port.toString()}`)
         .join(', ')}`,

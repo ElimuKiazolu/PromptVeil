@@ -647,6 +647,8 @@ describe('vault session in the page', () => {
       callback();
     },
     setVerifier: () => undefined,
+    setUploadJudge: () => undefined,
+    identify: () => ({ size: 0, hash: '0'.repeat(64) }),
     onVerdict: () => undefined,
     onReport: () => undefined,
     valueOfForm: () => null,

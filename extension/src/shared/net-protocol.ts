@@ -35,6 +35,11 @@ export type NetChannelMessage =
   | 'terms'
   | 'report'
   | 'verify'
+  /**
+   * An upload (upload guard, 1.0.2): the net asks whether the files it
+   * carries may go, by size and keyed hash; answered like 'verify'.
+   */
+  | 'upload'
   | 'verdict'
   | 'progress'
   /** The user paused PromptVeil for the site (settings), or resumed it. */
@@ -153,6 +158,42 @@ export interface NetVerifyRequest {
    * answer with it masked (NetVerdict.title).
    */
   rename?: string;
+}
+
+/** Files an upload request carries (size and keyed hash of the bytes). */
+export interface NetUploadRequest {
+  id: number;
+  files: { size: number; hash: string }[];
+}
+
+/** Most files one upload request may carry. */
+export const MAX_UPLOAD_FILES = 20;
+
+export function parseUploadRequest(detail: unknown): NetUploadRequest | null {
+  const record = parseObject(detail);
+  if (
+    record === null ||
+    !isWholeNumber(record.id, 0, Number.MAX_SAFE_INTEGER) ||
+    !Array.isArray(record.files) ||
+    record.files.length === 0 ||
+    record.files.length > MAX_UPLOAD_FILES
+  ) {
+    return null;
+  }
+  const files: NetUploadRequest['files'] = [];
+  for (const file of record.files as unknown[]) {
+    if (typeof file !== 'object' || file === null) return null;
+    const { size, hash } = file as Record<string, unknown>;
+    if (
+      !isWholeNumber(size, 0, Number.MAX_SAFE_INTEGER) ||
+      typeof hash !== 'string' ||
+      !HASH_KEY_PATTERN.test(hash)
+    ) {
+      return null;
+    }
+    files.push({ size: size as number, hash });
+  }
+  return { id: record.id as number, files };
 }
 
 /** The isolated side is still checking request `id`. */
@@ -481,7 +522,9 @@ export interface NetWriteReport {
  * - verified: the isolated side's full check said block (it knows why);
  * - unreadable: a first-party write whose text could not be read.
  */
-export type NetBlockCause = 'email' | 'masked' | 'verified' | 'unreadable';
+/** 'upload': an upload whose files the user did not confirm (1.0.2). */
+export type NetBlockCause =
+  'email' | 'masked' | 'verified' | 'unreadable' | 'upload';
 
 /** A blocked request; never its content. */
 export interface NetBlockedReport {
@@ -595,6 +638,11 @@ export type NetReport =
   | { event: 'net.added'; count: number }
   /** A write verified by the isolated side: added time, outcome. */
   | { event: 'net.verified'; ms: number; block: boolean }
+  /**
+   * An upload the upload guard decided (1.0.2): how many files, the time
+   * it waited for the user, and whether it went.
+   */
+  | { event: 'net.upload'; files: number; ms: number; allowed: boolean }
   | NetWriteReport
   /**
    * Development builds, assisted live checks: a request that went out
@@ -638,6 +686,7 @@ const BLOCK_CAUSES: readonly string[] = [
   'masked',
   'verified',
   'unreadable',
+  'upload',
 ];
 
 function isCategory(value: unknown): value is NetCategory {
@@ -731,6 +780,16 @@ export function parseReport(detail: unknown): NetReport | null {
       ms >= 0 &&
       typeof block === 'boolean'
       ? { event: 'net.verified', ms, block }
+      : null;
+  }
+  if (r.event === 'net.upload') {
+    const { files, ms, allowed } = r;
+    return isWholeNumber(files, 0, MAX_UPLOAD_FILES) &&
+      typeof ms === 'number' &&
+      Number.isFinite(ms) &&
+      ms >= 0 &&
+      typeof allowed === 'boolean'
+      ? { event: 'net.upload', files: files as number, ms, allowed }
       : null;
   }
   // Development builds only: production nets never send it.

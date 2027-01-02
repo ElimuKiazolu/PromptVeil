@@ -108,6 +108,8 @@ import { restoredGroups } from './restore-log.ts';
 import { policyModeOf } from '@/src/shared/settings-store.ts';
 import type { TypePolicyMode } from '@/src/shared/settings.ts';
 import { assistHooks } from './assist-hooks.ts';
+import { countItems, startUploadGuard } from './upload-guard.ts';
+import { platformInflate } from './inflate.ts';
 import { installAssist } from './assist.ts';
 
 /** Longest wait for an idle period before loading detection anyway. */
@@ -779,6 +781,23 @@ export function startSite(
       texts,
       await writeCheck(category === 'message' ? 'message' : 'write'),
     );
+    // An upload's details (the file's name, sent before the file): when
+    // every blocking value is in the name of a file just added, the
+    // user's choice in its warning decides (upload guard, 1.0.2).
+    if (result.block && category !== 'message') {
+      const covered = uploads.namesCover(
+        result.values.map((value) => value.value),
+      );
+      if (covered !== null && (await covered)) {
+        devlog('write-check.file-name', { category });
+        return {
+          block: false,
+          possible: result.possible,
+          items: [],
+          hashes: [],
+        };
+      }
+    }
     if (result.block) {
       // Which kinds stopped it (codes only), e.g. to tell a false
       // positive on a machine value from typed personal data.
@@ -953,6 +972,35 @@ export function startSite(
       return { errors, warnings: result.warnings };
     },
   });
+  // Files the user adds to the chat (upload guard, 1.0.2): read and
+  // checked on the device, with a warning; the net lets an upload go only
+  // for files confirmed here.
+  const uploads = startUploadGuard({
+    doc: document,
+    signal: ctx.signal,
+    identify: (bytes) => net.identify(bytes),
+    inflate: platformInflate,
+    scan: async (text) => {
+      const check = await writeCheck('write');
+      return countItems((await check.scan(text)).filter(check.needsMasking));
+    },
+    warn: (text) => ui.uploadWarning(text),
+    log: (found) => {
+      logEvent(
+        'uploaded',
+        found.flatMap((item) =>
+          Array.from({ length: item.count }, () => item.type),
+        ),
+        [],
+      );
+    },
+    conversation: () => session.conversationId(),
+    now: () => Date.now(),
+    setTimer: (handler, ms) => {
+      setTimeout(handler, ms);
+    },
+  });
+  net.setUploadJudge((files) => uploads.judge(files));
   /** True while the user paused PromptVeil for this site. */
   let pausedNow = false;
   let pauseTimer: ReturnType<typeof setTimeout> | null = null;

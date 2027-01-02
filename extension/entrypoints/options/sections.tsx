@@ -19,7 +19,7 @@ import {
   checkOwnStandIn,
   type StandInProblem,
 } from '@/src/core/surrogate/own.ts';
-import { logCsv, type LogRow } from '@/src/core/vault/log.ts';
+import { logCsv, type LogAction, type LogRow } from '@/src/core/vault/log.ts';
 import type { EntityType } from '@/src/shared/entities.ts';
 import { createMessenger, PROTOCOL } from '@/src/shared/messaging.ts';
 import type { PolicySaveRequest } from '@/src/shared/policy-protocol.ts';
@@ -41,6 +41,16 @@ import {
 import { problemText } from '@/src/ui/review/model.ts';
 
 const messenger = createMessenger(PROTOCOL, browser.runtime);
+
+/** The privacy log's actions as the log table names them. */
+const ACTION_NAMES: Readonly<Record<LogAction, string>> = {
+  masked: 'Masked',
+  released: 'Sent as written',
+  blocked: 'Stopped',
+  restored: 'Restored',
+  cancelled: 'Cancelled',
+  uploaded: 'File uploaded after a warning',
+};
 
 const SITE_NAMES: Readonly<Record<SiteId, string>> = {
   chatgpt: 'ChatGPT',
@@ -689,6 +699,7 @@ export function PrivacyLog() {
                     'blocked',
                     'restored',
                     'cancelled',
+                    'uploaded',
                   ] as const
                 ).find((a) => a === action) ?? 'masked',
             }),
@@ -760,6 +771,7 @@ export function PrivacyLog() {
             <option value="blocked">Stopped</option>
             <option value="restored">Restored</option>
             <option value="cancelled">Cancelled</option>
+            <option value="uploaded">File uploaded after a warning</option>
           </select>
         </label>
         <Button
@@ -818,7 +830,7 @@ export function PrivacyLog() {
             >
               <td>{new Date(row.timestamp).toLocaleString()}</td>
               <td>{SITE_NAMES[row.site as SiteId]}</td>
-              <td>{row.action}</td>
+              <td>{ACTION_NAMES[row.action]}</td>
               <td>
                 {Object.entries(row.counts)
                   .map(

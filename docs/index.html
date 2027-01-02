@@ -12,7 +12,7 @@
       name="description"
       content="PromptVeil keeps personal data out of AI chats: it swaps names, emails, phone and ID numbers for realistic stand-ins before sending and restores them in the reply, on your device."
     />
-    <title>PromptVeil</title>
+    <title>PromptVeil – Realistic Stand-ins for AI Chats</title>
     <link rel="stylesheet" href="site.css" />
     <link rel="icon" href="images/mark.svg" type="image/svg+xml" />
   </head>
@@ -41,6 +41,7 @@
     <main>
       <section>
         <div class="wrap">
+          <p class="eyebrow">PromptVeil – Realistic Stand-ins for AI Chats</p>
           <h1>Use AI chats without handing over your personal data</h1>
           <p class="lead">
             PromptVeil is a browser extension for ChatGPT and Claude. Before a
@@ -144,6 +145,10 @@
                 matter), and PromptVeil finds sentences about it on your device,
                 then replaces them, asks first or stops the message.
               </p>
+            </div>
+            <div class="card">
+              <h3>Files with a warning</h3>
+              <p>Attach a file and PromptVeil checks it on your device first: it tells you what personal data it found, and the file goes only if you choose to upload it anyway.</p>
             </div>
             <div class="card">
               <h3>Safety net</h3>
@@ -295,6 +300,10 @@
               The stored values and stand-ins are deleted with the extension.
               Older replies then show the stand-ins the AI saw.
             </p>
+          </details>
+          <details>
+            <summary>What about files I attach?</summary>
+            <p>PromptVeil can't replace data inside files. When you add a file, it reads it on your device and tells you what it found (for text files, Word documents and PDFs with text), or that it doesn't check that kind of file (images, scans). The file is uploaded only after you choose "Upload anyway"; "Remove file" stops the upload. The file itself is never changed, stored or sent anywhere by PromptVeil.</p>
           </details>
           <details>
             <summary>What does the dashboard show?</summary>

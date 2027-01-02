@@ -333,7 +333,9 @@ export default defineConfig({
     },
   },
   manifest: ({ mode, command }) => ({
-    name: 'PromptVeil',
+    // The store title (owner, 2 Jan 2027); short_name where space is tight.
+    name: 'PromptVeil – Realistic Stand-ins for AI Chats',
+    short_name: 'PromptVeil',
     version: '1.0.2',
     description:
       'Masks personal data in prompts to AI chatbots with realistic stand-ins and restores it in the replies. Runs entirely on your device.',

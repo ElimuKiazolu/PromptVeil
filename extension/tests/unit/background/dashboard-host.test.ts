@@ -122,6 +122,7 @@ describe('summariseLog', () => {
         row({ action: 'blocked', counts: { EMAIL: 1 } }),
         row({ action: 'released', counts: { PHONE: 1 } }),
         row({ action: 'cancelled', counts: {} }),
+        row({ action: 'uploaded', counts: { EMAIL: 2 } }),
         row({ timestamp: NOW - 2 * DAY, counts: { EMAIL: 4 } }),
         row({ timestamp: NOW - 40 * DAY, counts: { EMAIL: 9 } }),
       ],
@@ -135,6 +136,7 @@ describe('summariseLog', () => {
       blocked: 1,
       released: 1,
       cancelled: 1,
+      uploaded: 1,
     });
     expect(summary.days.at(-3)?.masked).toBe(4);
     expect(summary.maskedByType).toEqual({ EMAIL: 5, PERSON: 2, PHONE: 1 });

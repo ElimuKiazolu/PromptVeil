@@ -84,6 +84,8 @@ export interface LogDay {
   readonly released: number;
   /** Sends the user cancelled in the Review panel. */
   readonly cancelled: number;
+  /** Files uploaded after their warning (1.0.2). */
+  readonly uploaded: number;
 }
 
 export interface LogSummary {

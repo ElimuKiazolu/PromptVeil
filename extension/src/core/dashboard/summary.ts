@@ -63,6 +63,7 @@ export function summariseLog(
       blocked: 0,
       released: 0,
       cancelled: 0,
+      uploaded: 0,
     });
   }
   const maskedByType: Partial<Record<EntityType, number>> = {};
@@ -99,6 +100,9 @@ export function summariseLog(
         break;
       case 'cancelled':
         day.cancelled += 1;
+        break;
+      case 'uploaded':
+        day.uploaded += 1;
         break;
     }
   }

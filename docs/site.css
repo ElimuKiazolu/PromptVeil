@@ -434,3 +434,10 @@ dl.settings dd {
 .spaced {
   margin-top: 1.4rem;
 }
+.eyebrow {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--accent-ink);
+}

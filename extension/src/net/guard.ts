@@ -5,11 +5,16 @@ import {
   type FormMatcher,
   type NetKnowledge,
 } from '@/src/core/net/checks.ts';
-import { createFormHasher, normaliseValue } from '@/src/core/net/hash.ts';
+import {
+  createFormHasher,
+  fileDigest,
+  normaliseValue,
+} from '@/src/core/net/hash.ts';
 import { promptKey } from '@/src/core/net/prompt-field.ts';
 import { createRollingHash, rollingBase } from '@/src/core/net/rolling.ts';
 import { isSpikeStandIn } from '@/src/core/spike-standin.ts';
 import {
+  MAX_UPLOAD_FILES,
   RELEASE_MS,
   type NetBlockCause,
   type NetCategory,
@@ -18,7 +23,12 @@ import {
   type NetWriteCheck,
   type NetWriteResult,
 } from '@/src/shared/net-protocol.ts';
-import { captureCodecs, type BodyContent, type CodecGlobals } from './body.ts';
+import {
+  captureCodecs,
+  type BodyContent,
+  type CodecGlobals,
+  type UploadPart,
+} from './body.ts';
 import { startMainChannel } from './channel.ts';
 import {
   loggedPath,
@@ -55,6 +65,14 @@ export const VERIFY_TIMEOUT_MS = 10_000;
  * the target laptop) are slow, but a request held longer is blocked.
  */
 export const VERIFY_MAX_MS = 120_000;
+
+/**
+ * Upload guard (1.0.2): how long an upload waits for the user's choice in
+ * the file's warning (the isolated side's heartbeat keeps it waiting), and
+ * the largest upload the net reads to identify (larger ones are blocked).
+ */
+export const UPLOAD_MAX_MS = 5 * 60_000;
+export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 
 /** The body as the dev log describes it: json, gzip-json, binary, none, … */
 function bodyKind(body: BodyContent, write: WriteDescription): string {
@@ -158,6 +176,8 @@ export function installNetGuard(
   /** The field path that held the text the tab sent last. */
   let learnedPromptPath: string | null = null;
   let matcher: FormMatcher | null = null;
+  /** The channel key, for the files' keyed hashes (upload guard). */
+  let fileKey: string | null = null;
   const setTimer = originalFunction(win, 'setTimeout');
   const now = originalFunction(win.performance, 'now');
   const codecs = captureCodecs(win);
@@ -179,6 +199,7 @@ export function installNetGuard(
 
   const channel = startMainChannel(doc, {
     onKey(key) {
+      fileKey = key;
       matcher = {
         rolling: createRollingHash(rollingBase(key)),
         hash: createFormHasher(key),
@@ -469,13 +490,12 @@ export function installNetGuard(
     return out;
   };
 
-  const decide = (
+  const check = (
     request: DescribedRequest,
     transport: NetTransport,
+    /** Its files are ones the user confirmed (upload guard). */
+    confirmedUpload = false,
   ): AllowAnswer | Promise<AllowAnswer> => {
-    // The user paused PromptVeil for this site (settings): nothing is
-    // checked until they resume.
-    if (paused) return true;
     let category: NetCategory = 'other';
     try {
       const texts = requestTexts(request, rules, promptKnowledge());
@@ -532,7 +552,12 @@ export function installNetGuard(
         logWrite(request, write, transport, checked, 'block');
         return blocked(1, category, transport, 'unreadable');
       }
-      if (write !== null && !write.skipped && skipped !== null) {
+      if (
+        write !== null &&
+        !write.skipped &&
+        skipped !== null &&
+        !confirmedUpload
+      ) {
         if (UNREADABLE.has(skipped)) {
           logWrite(request, write, transport, checked, 'block');
           return blocked(1, category, transport, 'unreadable');
@@ -601,6 +626,123 @@ export function installNetGuard(
       channel.report({ event: 'net.failed', category, transport });
       return false;
     }
+  };
+
+  /**
+   * The parts of an upload the user must have confirmed: every part of a
+   * request to one of the site's pinned upload endpoints, and the File
+   * parts of any other first-party write; null for any other request.
+   */
+  const uploadOf = (request: DescribedRequest): UploadPart[] | null => {
+    const { url } = request;
+    if (url === null) return null;
+    const parts = request.parts ?? [];
+    const pinned = (rules.uploads ?? []).some(
+      (upload) =>
+        upload.method === request.method &&
+        upload.host.test(url.hostname) &&
+        upload.path.test(url.pathname),
+    );
+    if (pinned) return [...parts];
+    const files = parts.filter((part) => part.file);
+    return files.length > 0 && rules.isFirstPartyWrite(url, request.method)
+      ? files
+      : null;
+  };
+
+  /** The bytes of an upload part (read in full; size-checked first). */
+  const bytesOfPart = async (part: UploadPart): Promise<Uint8Array> => {
+    if (part.data instanceof Uint8Array) return part.data;
+    if (part.data instanceof Blob) return codecs.blobBytes(part.data);
+    return codecs.requestBytes(part.data);
+  };
+
+  /**
+   * An upload goes only when the isolated side says every file in it is
+   * one the user confirmed in its warning (size and keyed hash; nothing
+   * is rewritten). Transports that cannot wait, an upload without a file
+   * body, one too large to read and any failure block it. A confirmed
+   * upload then gets the usual checks of its other text.
+   */
+  const uploadDecision = async (
+    request: DescribedRequest,
+    transport: NetTransport,
+    parts: readonly UploadPart[],
+  ): Promise<AllowAnswer> => {
+    const started = now.call(win.performance);
+    const refuse = (): false => {
+      channel.report({
+        event: 'net.upload',
+        files: Math.min(parts.length, MAX_UPLOAD_FILES),
+        ms: now.call(win.performance) - started,
+        allowed: false,
+      });
+      return blocked(1, 'write', transport, 'upload');
+    };
+    const key = fileKey;
+    if (key === null || parts.length === 0 || parts.length > MAX_UPLOAD_FILES) {
+      return refuse();
+    }
+    const files: { size: number; hash: string }[] = [];
+    try {
+      for (const part of parts) {
+        const size =
+          part.data instanceof Uint8Array
+            ? part.data.byteLength
+            : part.data instanceof Blob
+              ? part.data.size
+              : null;
+        if (size !== null && size > MAX_UPLOAD_BYTES) return refuse();
+        const bytes = await bytesOfPart(part);
+        if (bytes.byteLength > MAX_UPLOAD_BYTES) return refuse();
+        files.push({ size: bytes.byteLength, hash: fileDigest(key, [bytes]) });
+      }
+    } catch {
+      return refuse();
+    }
+    const allowed = await channel.upload(files, {
+      stallMs: VERIFY_TIMEOUT_MS,
+      maxMs: UPLOAD_MAX_MS,
+    });
+    if (!allowed) return refuse();
+    channel.report({
+      event: 'net.upload',
+      files: files.length,
+      ms: now.call(win.performance) - started,
+      allowed: true,
+    });
+    return check(request, transport, true);
+  };
+
+  const decide = (
+    request: DescribedRequest,
+    transport: NetTransport,
+  ): AllowAnswer | Promise<AllowAnswer> => {
+    // The user paused PromptVeil for this site (settings): nothing is
+    // checked until they resume.
+    if (paused) return true;
+    let parts: UploadPart[] | null;
+    try {
+      parts = uploadOf(request);
+    } catch {
+      channel.report({ event: 'net.failed', category: 'write', transport });
+      return false;
+    }
+    if (parts === null) return check(request, transport);
+    // Only fetch and asynchronous XHR can wait for the user's choice.
+    if (
+      transport !== 'fetch' &&
+      !(transport === 'xhr' && request.synchronous !== true)
+    ) {
+      channel.report({
+        event: 'net.upload',
+        files: Math.min(parts.length, MAX_UPLOAD_FILES),
+        ms: 0,
+        allowed: false,
+      });
+      return blocked(1, 'write', transport, 'upload');
+    }
+    return uploadDecision(request, transport, parts);
   };
 
   const properties = wrapNetwork(

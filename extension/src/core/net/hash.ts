@@ -46,3 +46,30 @@ export function randomHashKey(
 ): string {
   return bytesToHex(fillRandom(new Uint8Array(32)));
 }
+
+/** A file (or any upload body) as the upload guard identifies it. */
+export interface FileIdentity {
+  /** Bytes. */
+  readonly size: number;
+  /** Keyed hash of the bytes (see fileDigest). */
+  readonly hash: string;
+}
+
+/**
+ * Keyed hash of a file's bytes, computed alike on both sides of the
+ * channel (the isolated side over the file the user added, the net over an
+ * upload's body), so the page never learns which files were confirmed.
+ * The bytes may come in parts (read in slices).
+ */
+export function fileDigest(
+  keyHex: string,
+  parts: Iterable<Uint8Array>,
+): string {
+  if (!HASH_KEY_PATTERN.test(keyHex)) {
+    throw new RangeError('hash key must be 32 bytes of lowercase hex');
+  }
+  const mac = hmac.create(sha256, hexToBytes(keyHex));
+  mac.update(utf8ToBytes('file\u0000'));
+  for (const part of parts) mac.update(part);
+  return bytesToHex(mac.digest());
+}

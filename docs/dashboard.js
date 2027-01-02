@@ -274,6 +274,7 @@
       tile(sum("restored"), "values restored in replies"),
       tile(sum("blocked"), "sends or saves stopped"),
       tile(sum("released"), "values sent as written"),
+      tile(sum("uploaded"), "files uploaded after a warning"),
     );
     dailyChart(summary.days);
     const body = $("daily-table").tBodies[0];
@@ -286,6 +287,7 @@
         el("td", "n", number(day.restored)),
         el("td", "n", number(day.blocked)),
         el("td", "n", number(day.released)),
+        el("td", "n", number(day.uploaded ?? 0)),
       );
       body.append(row);
     }

@@ -478,6 +478,62 @@ export function pageMain(): void {
     api.pageshows.push(event.persisted);
   });
   setInterval(() => void sync(), 1000);
+  // File uploads as ChatGPT makes them (live capture, 2 Jan 2027): the
+  // file's details, its bytes by XHR to a signed storage URL, then the
+  // processing request. The line shown says how it went.
+  const uploadLine = (text: string): void => {
+    const line = document.createElement('div');
+    line.textContent = text;
+    document.getElementById('uploads')?.append(line);
+  };
+  const putFile = (url: string, file: File): Promise<void> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('PUT', url);
+      xhr.addEventListener('load', () => {
+        if (xhr.status < 300) resolve();
+        else reject(new Error(`status ${xhr.status.toString()}`));
+      });
+      xhr.addEventListener('error', () => {
+        reject(new Error('network'));
+      });
+      xhr.send(file);
+    });
+  const uploadFile = async (file: File): Promise<void> => {
+    const meta = await fetch('/backend-api/files', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        file_name: file.name,
+        file_size: file.size,
+        use_case: 'my_files',
+      }),
+    });
+    const { file_id: id, upload_url: url } = (await meta.json()) as {
+      file_id: string;
+      upload_url: string;
+    };
+    await putFile(url, file);
+    await fetch('/backend-api/files/process_upload_stream', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ file_id: id, file_name: file.name }),
+    });
+  };
+  document.addEventListener('change', (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement) || target.id !== 'upload') return;
+    for (const file of target.files ?? []) {
+      uploadFile(file).then(
+        () => {
+          uploadLine('Uploaded');
+        },
+        () => {
+          uploadLine('Upload failed because of a network issue');
+        },
+      );
+    }
+  });
   const initialEditor = document.querySelector(editorSel);
   if (initialEditor) initialEditor.textContent = '';
   show();

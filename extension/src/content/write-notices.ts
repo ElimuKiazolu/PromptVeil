@@ -305,6 +305,9 @@ export function startWriteNotices(options: WriteNoticesOptions): void {
       case 'unreadable':
         blocked(report.category, 'unchecked', [], []);
         return;
+      case 'upload':
+        // The upload guard's own note explains it (the file's warning).
+        return;
     }
   });
 

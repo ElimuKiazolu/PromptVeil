@@ -204,6 +204,20 @@ export interface SiteNetRules {
   readonly background: readonly NetBackground[];
   /** Chat renames whose title is masked instead of blocked (P8.4). */
   readonly renames?: readonly NetRename[];
+  /**
+   * The site's file uploads (upload guard, 1.0.2), pinned from live
+   * captures: a request matching one goes only when every file it carries
+   * is one the user confirmed. First-party writes carrying a File (form
+   * data, a File body) are treated the same way without an entry here.
+   */
+  readonly uploads?: readonly NetUpload[];
+}
+
+/** A pinned upload request: method, host and path. */
+export interface NetUpload {
+  readonly method: string;
+  readonly host: RegExp;
+  readonly path: RegExp;
 }
 
 /**

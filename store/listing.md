@@ -6,7 +6,9 @@ it is still being tested on the live site.
 
 ## Name
 
-PromptVeil
+PromptVeil – Realistic Stand-ins for AI Chats
+
+(The manifest's name, so the store shows it; `short_name` is PromptVeil.)
 
 ## Short description (Chrome "Summary", at most 132 characters; Edge "Short description")
 
@@ -52,6 +54,11 @@ What you can do:
 - Work profiles: different rules for different work, switched per site.
 - A request safety net stops the site's other requests from carrying a real
   value you masked.
+- Files with a warning: when you attach a file, PromptVeil reads it on
+  your device and tells you what personal data it holds (text files, Word
+  documents, PDFs with text) or that it doesn't check that kind of file;
+  the file is uploaded only if you choose "Upload anyway". PromptVeil can't
+  replace data inside files and never changes them.
 - A privacy log (on your device, stand-ins only), an encrypted backup of
   your settings, and pause buttons.
 - A web dashboard on the project website

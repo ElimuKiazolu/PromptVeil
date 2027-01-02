@@ -1,8 +1,10 @@
 import { compactForm, MIN_FORM_LENGTH } from '@/src/core/net/compact.ts';
 import {
   createFormHasher,
+  fileDigest,
   normaliseValue,
   randomHashKey,
+  type FileIdentity,
 } from '@/src/core/net/hash.ts';
 import { createRollingHash, rollingBase } from '@/src/core/net/rolling.ts';
 import { promptKey } from '@/src/core/net/prompt-field.ts';
@@ -17,6 +19,7 @@ import {
   netChannelEvent,
   parseCopy,
   parseReport,
+  parseUploadRequest,
   parseVerifyRequest,
   type NetAddition,
   type NetCategory,
@@ -90,6 +93,8 @@ function reportDetails(report: NetReport): DevDetails {
       return { count: report.count };
     case 'net.verified':
       return { ms: report.ms, block: report.block };
+    case 'net.upload':
+      return { count: report.files, ms: report.ms, block: !report.allowed };
     case 'net.blocked':
       return {
         tier: report.tier,
@@ -198,6 +203,16 @@ export interface NetBridge {
   valueOfForm(hash: string): FormOwner | null;
   /** The keyed hash of a compact form, as the net computes it. */
   hashForm(form: string): string;
+  /** A file's identity as the net computes it over an upload's body. */
+  identify(bytes: Uint8Array): FileIdentity;
+  /**
+   * Answers the net's upload requests (upload guard): true lets the
+   * upload go. Until a judge is set, every upload is blocked. While the
+   * judge waits (the user deciding), the net is told to keep waiting.
+   */
+  setUploadJudge(
+    judge: (files: readonly FileIdentity[]) => Promise<boolean>,
+  ): void;
   /**
    * The user's never-mask values as their rules say now (replacing the
    * last list): the net lets these forms through on every request; forms
@@ -246,6 +261,8 @@ export function startNetBridge(doc: Document = document): NetBridge {
   const rolling = createRollingHash(rollingBase(key));
   let ready = false;
   let verifier: MessageVerifier | null = null;
+  let uploadJudge:
+    ((files: readonly FileIdentity[]) => Promise<boolean>) | null = null;
   let copier:
     ((plain: string | null, html: string | null) => Promise<boolean>) | null =
     null;
@@ -453,6 +470,13 @@ export function startNetBridge(doc: Document = document): NetBridge {
     setVerifier(next) {
       verifier = next;
     },
+    setUploadJudge(next) {
+      uploadJudge = next;
+    },
+    identify: (bytes) => ({
+      size: bytes.byteLength,
+      hash: fileDigest(key, [bytes]),
+    }),
     setCopier(next) {
       copier = next;
     },
@@ -548,6 +572,7 @@ export function startNetBridge(doc: Document = document): NetBridge {
     items: [],
     hashes: [],
   };
+  const PASS: VerifierResult = { ...BLOCK, block: false };
 
   if (!isHandshakeWindowOpen(doc)) {
     devlog('net.missing');
@@ -630,6 +655,37 @@ export function startNetBridge(doc: Document = document): NetBridge {
           devlog('net.failed', { error });
           answer(request.id, BLOCK);
           tell(request.category, null);
+        },
+      )
+      .finally(() => {
+        clearInterval(heartbeat);
+      });
+  });
+  doc.addEventListener(netChannelEvent(key, 'upload'), (event) => {
+    if (!(event instanceof CustomEvent)) return;
+    const request = parseUploadRequest(event.detail);
+    if (!request) return;
+    const judge = uploadJudge;
+    if (judge === null) {
+      answer(request.id, BLOCK);
+      return;
+    }
+    // Kept waiting while the user decides in the file's warning.
+    const heartbeat = setInterval(() => {
+      doc.dispatchEvent(
+        new CustomEvent(netChannelEvent(key, 'progress'), {
+          detail: JSON.stringify({ id: request.id }),
+        }),
+      );
+    }, VERIFY_HEARTBEAT_MS);
+    judge(request.files)
+      .then(
+        (allowed) => {
+          answer(request.id, allowed ? PASS : BLOCK);
+        },
+        (error: unknown) => {
+          devlog('net.failed', { error });
+          answer(request.id, BLOCK);
         },
       )
       .finally(() => {

@@ -580,6 +580,29 @@ export function claudePageMain(): void {
   addEventListener('pageshow', (event) => {
     api.pageshows.push(event.persisted);
   });
+  // File uploads (provisional shape until claude.ai's is captured live):
+  // the file as form data in one first-party request.
+  document.addEventListener('change', (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement) || target.id !== 'upload') return;
+    for (const file of target.files ?? []) {
+      const form = new FormData();
+      form.append('file', file);
+      const line = (text: string): void => {
+        const item = document.createElement('div');
+        item.textContent = text;
+        document.getElementById('uploads')?.append(item);
+      };
+      fetch(`${ORG}/upload`, { method: 'POST', body: form }).then(
+        (response) => {
+          line(response.ok ? 'Uploaded' : 'Upload failed');
+        },
+        () => {
+          line('Upload failed');
+        },
+      );
+    }
+  });
   setInterval(() => void sync(), 1000);
   clearEditor();
   show();

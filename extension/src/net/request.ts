@@ -24,7 +24,7 @@ import {
   isTokenShaped,
   keyNames,
 } from '@/src/core/net/user-text.ts';
-import type { BodyContent } from './body.ts';
+import type { BodyContent, UploadPart } from './body.ts';
 
 /** An outgoing request as the net sees it. */
 export interface DescribedRequest {
@@ -38,6 +38,8 @@ export interface DescribedRequest {
    * check. False for every other request.
    */
   synchronous?: boolean;
+  /** The body's parts that could carry a file (upload guard). */
+  parts?: readonly UploadPart[];
 }
 
 /** A write to the site itself and the text in it the user may have typed. */

@@ -1,5 +1,10 @@
 import type { GuardedName, NetTransport } from '@/src/shared/net-protocol.ts';
-import { readBodySync, readFetchBody, type BodyCodecs } from './body.ts';
+import {
+  readBodySync,
+  readFetchBody,
+  uploadParts,
+  type BodyCodecs,
+} from './body.ts';
 import { parseRequestUrl, type DescribedRequest } from './request.ts';
 
 /** The page globals the net wraps. */
@@ -187,6 +192,10 @@ export function wrapNetwork(
             init?.method ?? (input instanceof Request ? input.method : 'GET')
           ).toUpperCase(),
           body: await readFetchBody(input, init, codecs),
+          parts: uploadParts(
+            init?.body,
+            input instanceof Request ? input : null,
+          ),
         };
         const answer = await allow(request, 'fetch');
         if (answer === false) throw new TypeError('Failed to fetch');
@@ -318,6 +327,7 @@ export function wrapNetwork(
           method: target?.method ?? 'GET',
           body: readBodySync(body, codecs),
           synchronous: target?.synchronous ?? false,
+          parts: uploadParts(body),
         };
         const decision = allow(request, 'xhr');
         if (decision === true) {
@@ -371,6 +381,7 @@ export function wrapNetwork(
           url: parseRequestUrl(this.url, base()),
           method: 'SEND',
           body: readBodySync(data, codecs),
+          parts: uploadParts(data),
         };
         // A blocked message is dropped; closing the socket could make the page
         // reconnect and resend it.
@@ -392,6 +403,7 @@ export function wrapNetwork(
           url: parseRequestUrl(url instanceof URL ? url.href : url, base()),
           method: 'POST',
           body: readBodySync(data, codecs),
+          parts: uploadParts(data),
         };
         if (allow(request, 'beacon') !== true) return false;
         return Reflect.apply(impl, this ?? win.navigator, [url, data]) === true;

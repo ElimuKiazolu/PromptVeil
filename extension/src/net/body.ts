@@ -339,3 +339,43 @@ export async function readFetchBody(
   }
   return EMPTY;
 }
+
+/**
+ * A part of a request body the upload guard identifies: a file the page
+ * added (a File, or a form-data file entry), other bytes (a Blob, a byte
+ * array) or a Request's body.
+ */
+export interface UploadPart {
+  readonly data: Blob | Uint8Array | Request;
+  /** A File object (what a file input, a drop or a paste gives the page). */
+  readonly file: boolean;
+}
+
+/**
+ * The parts of a body that could carry a file, found without reading them:
+ * a Blob or File body, the file entries of form data, a byte body, or the
+ * body of a Request. Strings and URL parameters carry none.
+ */
+export function uploadParts(
+  body: unknown,
+  request: Request | null = null,
+): UploadPart[] {
+  if (body === null || body === undefined) {
+    return request !== null && request.body !== null
+      ? [{ data: request, file: false }]
+      : [];
+  }
+  if (body instanceof FormData) {
+    const parts: UploadPart[] = [];
+    for (const [, value] of body.entries()) {
+      if (typeof value !== 'string') parts.push({ data: value, file: true });
+    }
+    return parts;
+  }
+  if (typeof File !== 'undefined' && body instanceof File) {
+    return [{ data: body, file: true }];
+  }
+  if (body instanceof Blob) return [{ data: body, file: false }];
+  const bytes = bytesOf(body);
+  return bytes === null ? [] : [{ data: bytes, file: false }];
+}

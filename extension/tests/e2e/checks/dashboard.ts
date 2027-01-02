@@ -22,14 +22,18 @@ import { setStored, stored } from './p10.ts';
 
 const DASHBOARD = `https://${DASHBOARD_HOST}/PromptVeil/dashboard.html`;
 
-async function openDashboard(h: Harness, query: string): Promise<Page> {
+export async function openDashboard(h: Harness, query: string): Promise<Page> {
   const page = await h.browser.newPage();
   await page.goto(`${DASHBOARD}${query}`, { waitUntil: 'load' });
   return page;
 }
 
 /** What the page's own script would get for a request (as sent). */
-function askFrom(page: Page, id: string, message: unknown): Promise<unknown> {
+export function askFrom(
+  page: Page,
+  id: string,
+  message: unknown,
+): Promise<unknown> {
   return page.evaluate(
     (extensionId, body) =>
       new Promise((resolve) => {
@@ -107,7 +111,7 @@ export const dashboardChecks: readonly Check[] = [
         const page = track(await openDashboard(h, `?id=${h.extensionId()}`));
         await waitFor(() => shown(page), 10_000, 'the dashboard content');
         await waitFor(
-          async () => (await page.$$('#tiles .tile')).length === 4,
+          async () => (await page.$$('#tiles .tile')).length === 5,
           10_000,
           'the log tiles',
         );

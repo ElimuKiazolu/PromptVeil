@@ -17,6 +17,11 @@ import type { PolicySaveRequest } from '@/src/shared/policy-protocol.ts';
 import type { SiteId } from '@/src/shared/settings.ts';
 import { loadLayerFont, randomFamilyName } from '@/src/ui/layer/font.ts';
 import { uiHost, type UiHost } from '@/src/ui/layer/host.ts';
+import type { WarningText } from '@/src/core/files/warning.ts';
+import {
+  openUploadWarning,
+  type UploadWarning,
+} from '@/src/ui/upload/warning.ts';
 import {
   createStatusMark,
   type BlockCause,
@@ -81,6 +86,8 @@ export interface InPageUi {
   requestBlocked(): void;
   /** After "Mask selected text": offers "Always mask this". */
   offerAlways(standIn: string, always: () => Promise<void>): void;
+  /** The upload guard's warning for files the user added (1.0.2). */
+  uploadWarning(text: WarningText): UploadWarning;
   /** What the popup shows of this tab (types and stand-ins only). */
   state(): {
     lastSend: readonly MaskedEntry[] | null;
@@ -284,6 +291,12 @@ export function startInPageUi(options: InPageUiOptions): InPageUi {
   );
 
   return {
+    uploadWarning(text) {
+      return openUploadWarning(text, {
+        host,
+        anchor: () => composerAnchor(adapter),
+      });
+    },
     async review(request) {
       // The mark rests while the user decides.
       rest();

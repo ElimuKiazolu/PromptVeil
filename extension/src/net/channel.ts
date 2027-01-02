@@ -52,6 +52,16 @@ export interface MainChannel {
    * page's own write should go ahead.
    */
   copy(plain: string | null, html: string | null, ms: number): Promise<boolean>;
+  /**
+   * Asks the isolated side whether an upload's files may go (size and
+   * keyed hash of each); false before the handshake, when the heartbeat
+   * stops for `stallMs` (the user is still deciding while it comes), or
+   * after `maxMs`.
+   */
+  upload(
+    files: readonly { size: number; hash: string }[],
+    limits: { stallMs: number; maxMs: number },
+  ): Promise<boolean>;
 }
 
 export interface MainChannelHandlers {
@@ -203,7 +213,51 @@ export function startMainChannel(
     dispatch.call(doc, new CustomEventCtor(NET_MAIN_HELLO));
   }
 
+  /** Sends `detail` as `message` and waits for its verdict (see verify). */
+  const ask = (
+    message: 'verify' | 'upload',
+    detail: (id: number) => unknown,
+    stallMs: number,
+    maxMs: number,
+  ): Promise<VerifyOutcome> => {
+    if (key === null) return Promise.resolve(NO_ANSWER);
+    const id = nextId;
+    nextId += 1;
+    const started = handlers.now();
+    const answer = new Promise<VerifyOutcome>((resolve) => {
+      const waiting: Waiting = { settle: resolve, last: started };
+      pending.set(id, waiting);
+      const check = (): void => {
+        if (pending.get(id) !== waiting) return;
+        const now = handlers.now();
+        const stalled = now - waiting.last >= stallMs;
+        if (stalled || now - started >= maxMs) {
+          pending.delete(id);
+          resolve(NO_ANSWER);
+          return;
+        }
+        handlers.setTimer(
+          check,
+          Math.min(stallMs - (now - waiting.last), maxMs - (now - started)),
+        );
+      };
+      handlers.setTimer(check, Math.min(stallMs, maxMs));
+    });
+    dispatch.call(
+      doc,
+      new CustomEventCtor(netChannelEvent(key, message), {
+        detail: JSON.stringify(detail(id)),
+      }),
+    );
+    return answer;
+  };
+
   return {
+    upload(files, { stallMs, maxMs }) {
+      return ask('upload', (id) => ({ id, files }), stallMs, maxMs).then(
+        (outcome) => !outcome.block,
+      );
+    },
     copy(plain, html, ms) {
       if (key === null) return Promise.resolve(false);
       const id = nextId;
@@ -234,40 +288,15 @@ export function startMainChannel(
       );
     },
     verify(texts, category, { stallMs, maxMs }, rename) {
-      if (key === null) return Promise.resolve(NO_ANSWER);
-      const id = nextId;
-      nextId += 1;
-      const started = handlers.now();
-      const answer = new Promise<VerifyOutcome>((resolve) => {
-        const waiting: Waiting = { settle: resolve, last: started };
-        pending.set(id, waiting);
-        const check = (): void => {
-          if (pending.get(id) !== waiting) return;
-          const now = handlers.now();
-          const stalled = now - waiting.last >= stallMs;
-          if (stalled || now - started >= maxMs) {
-            pending.delete(id);
-            resolve(NO_ANSWER);
-            return;
-          }
-          handlers.setTimer(
-            check,
-            Math.min(stallMs - (now - waiting.last), maxMs - (now - started)),
-          );
-        };
-        handlers.setTimer(check, Math.min(stallMs, maxMs));
-      });
-      dispatch.call(
-        doc,
-        new CustomEventCtor(netChannelEvent(key, 'verify'), {
-          detail: JSON.stringify(
-            rename === undefined
-              ? { id, texts, category }
-              : { id, texts, category, rename },
-          ),
-        }),
+      return ask(
+        'verify',
+        (id) =>
+          rename === undefined
+            ? { id, texts, category }
+            : { id, texts, category, rename },
+        stallMs,
+        maxMs,
       );
-      return answer;
     },
   };
 }

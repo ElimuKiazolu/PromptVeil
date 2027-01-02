@@ -57,6 +57,15 @@ export type DevEvent =
   | 'net.draft'
   | 'net.added'
   | 'net.verified'
+  /** An upload the upload guard decided (files, wait, outcome). */
+  | 'net.upload'
+  /** Upload guard: files checked with nothing to warn of, confirmed or removed after the warning, or failed to check. */
+  | 'upload.checked'
+  | 'upload.confirmed'
+  | 'upload.removed'
+  | 'upload.failed'
+  /** A write whose blocking values were all in a confirmed file's name. */
+  | 'write-check.file-name'
   | 'net.write'
   | 'net.redefined'
   | 'net.prompt-field'

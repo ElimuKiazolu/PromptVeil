@@ -199,6 +199,8 @@ describe('a Send before detection is ready', () => {
     },
     sync: () => undefined,
     setVerifier: () => undefined,
+    setUploadJudge: () => undefined,
+    identify: () => ({ size: 0, hash: '0'.repeat(64) }),
     onVerdict: () => undefined,
     onReport: () => undefined,
     valueOfForm: () => null,

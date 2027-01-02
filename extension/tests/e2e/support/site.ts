@@ -91,8 +91,17 @@ function defaultTitle(prompt: string): string {
   return prompt.split(/\s+/u).slice(0, 7).join(' ');
 }
 
+/** A file upload the copies received (size only; the bytes are not kept). */
+export interface StoredUpload {
+  readonly host: string;
+  readonly path: string;
+  readonly size: number;
+}
+
 export interface Site {
   readonly port: number;
+  /** File uploads received (the ChatGPT storage PUT, claude.ai's form). */
+  readonly uploads: readonly StoredUpload[];
   readonly requests: readonly RecordedRequest[];
   /** The check running now; each request is filed under it. */
   currentCheck: string;
@@ -148,6 +157,7 @@ function chatPage(): string {
   return `<!doctype html><html><head><meta charset="utf-8"><title>ChatGPT</title></head><body>
 <nav id="sidebar"><a href="/" id="new-chat">New chat</a><button type="button" id="new-chat-app">New chat (in app)</button><div id="rename"><input id="rename-input" aria-label="Chat name"><button id="rename-save" type="button">Rename</button></div><div id="convs"></div><div id="rows" role="list" style="position:fixed;top:0;right:0;width:220px;max-height:96px;overflow:auto"></div></nav>
 <div id="header" style="position:fixed;top:100px;right:0;width:220px"></div>
+<div id="attach" style="position:fixed;top:160px;right:0;width:220px"><input type="file" id="upload" multiple aria-label="Attach files"><div id="uploads" role="status"></div></div>
 <main id="thread"></main>
 <template id="tpl-user">${user}</template>
 <template id="tpl-reply">${reply}</template>
@@ -201,6 +211,7 @@ function claudePage(): string {
   return `<!doctype html><html><head><meta charset="utf-8"><title>Claude</title></head><body>
 <nav id="sidebar"><a href="/new" id="new-chat">New chat</a><div id="rename"><input id="rename-input" aria-label="Chat name"><button id="rename-save" type="button">Rename</button></div><div id="convs" style="max-height:96px;overflow:auto"></div><ul id="rows" style="position:fixed;top:0;right:0;width:220px;max-height:96px;overflow:auto"></ul></nav>
 <div id="header" style="position:fixed;top:100px;right:0;width:220px"></div>
+<div id="attach" style="position:fixed;top:160px;right:0;width:220px"><input type="file" id="upload" multiple aria-label="Attach files"><div id="uploads" role="status"></div></div>
 <main id="thread"></main>
 <aside id="doc">${doc}</aside>
 <template id="tpl-user">${user}</template>
@@ -250,6 +261,8 @@ export const GEMINI_QUERY_PATH =
 export const GEMINI_LOG_HOST = 'play.google.com';
 /** The project website (GitHub Pages): the real docs/ files, served locally. */
 export const DASHBOARD_HOST = 'elimukiazolu.github.io';
+/** ChatGPT's file storage host (signed upload URLs), served locally. */
+export const UPLOAD_HOST = 'files.oaiusercontent.com';
 const DOCS = new URL('../../../../docs/', import.meta.url);
 const DOC_TYPES: Readonly<Record<string, string>> = {
   html: 'text/html; charset=utf-8',
@@ -355,9 +368,11 @@ export async function startSite(): Promise<Site> {
     GEMINI_API_HOST,
     GEMINI_LOG_HOST,
     DASHBOARD_HOST,
+    UPLOAD_HOST,
   ]);
   const conversations = new Map<string, StoredMessage[]>();
   const requests: RecordedRequest[] = [];
+  const uploads: StoredUpload[] = [];
   /** The check the next requests are filed under. */
   const filed = { check: '' };
   const prompts: string[] = [];
@@ -423,7 +438,8 @@ export async function startSite(): Promise<Site> {
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
     const respond = async (): Promise<void> => {
       const host = (req.headers.host ?? '').replace(/:\d+$/, '');
-      const body = Buffer.concat(chunks).toString('utf8');
+      const raw = Buffer.concat(chunks);
+      const body = raw.toString('utf8');
       const method = req.method ?? 'GET';
       const path = req.url ?? '/';
       requests.push({
@@ -540,8 +556,40 @@ export async function startSite(): Promise<Site> {
         res.end(redefines(path) ? redefiningGemini : gemini);
         return;
       }
+      if (host === UPLOAD_HOST) {
+        // ChatGPT's signed storage URLs: CORS from the page, the PUT of
+        // the file's bytes.
+        const cors = {
+          'access-control-allow-origin': `https://${SITE_HOST}`,
+          'access-control-allow-methods': 'PUT',
+          'access-control-allow-headers': '*',
+        };
+        const pathname = new URL(path, `https://${UPLOAD_HOST}`).pathname;
+        if (method === 'OPTIONS') {
+          res.writeHead(204, cors);
+          res.end();
+          return;
+        }
+        if (method === 'PUT' && /^\/files\/[^/]+\/raw$/.test(pathname)) {
+          uploads.push({ host, path: pathname, size: raw.length });
+          res.writeHead(201, cors);
+          res.end();
+          return;
+        }
+        res.writeHead(404, cors);
+        res.end();
+        return;
+      }
       if (host === CLAUDE_HOST) {
         const url = new URL(path, `https://${CLAUDE_HOST}`);
+        if (
+          method === 'POST' &&
+          /\/api\/organizations\/[^/]+\/upload$/.test(url.pathname)
+        ) {
+          uploads.push({ host, path: url.pathname, size: raw.length });
+          json({ file_uuid: randomUUID() });
+          return;
+        }
         if (url.pathname === '/api/e2e/list') {
           json([...conversations.keys()]);
           return;
@@ -610,6 +658,21 @@ export async function startSite(): Promise<Site> {
         json(conversations.get(conv[1]) ?? []);
         return;
       }
+      if (method === 'POST' && url.pathname === '/backend-api/files') {
+        const id = randomUUID();
+        json({
+          file_id: id,
+          upload_url: `https://${UPLOAD_HOST}/files/${id}/raw?sig=e2e`,
+        });
+        return;
+      }
+      if (
+        method === 'POST' &&
+        url.pathname === '/backend-api/files/process_upload_stream'
+      ) {
+        json({ status: 'success' });
+        return;
+      }
       if (method === 'POST' && url.pathname === '/backend-api/f/conversation') {
         const request = JSON.parse(body) as {
           conversation_id: string | null;
@@ -671,6 +734,7 @@ export async function startSite(): Promise<Site> {
       filed.check = check;
     },
     prompts,
+    uploads,
     replyWith(next) {
       handler = next;
     },

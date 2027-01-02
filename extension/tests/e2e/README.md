@@ -37,6 +37,11 @@ on a slow laptop (the timing checks make 45 sends).
   elimukiazolu.github.io/PromptVeil/ for the dashboard checks
   (`checks/dashboard.ts`), and a probe page on the same origin outside it.
   A reply handler may answer asynchronously (the request waits for it).
+  The ChatGPT and claude.ai copies have a file input (#upload) and upload
+  as the sites do (ChatGPT: file details, the bytes by XHR PUT to a signed
+  storage URL on files.oaiusercontent.com, then processing; claude.ai: the
+  file as form data, a provisional shape until captured live); the upload
+  guard's checks are in `checks/uploads.ts`.
 - `support/page.ts` is the copy's page script (served from the function's
   source).
 - `support/browser.ts` starts Chrome with the extension, collects every
@@ -69,6 +74,11 @@ repository.
   copy, whose reply handler asks the answer model (Gemini API, cached) with
   exactly the prompt the copy received; the restored reply is read from the
   page. Needs GEMINI_API_KEY; continues after the tasks already recorded.
+- `node tests/live/capture-upload.ts [--site chatgpt] [--set basic|names]`:
+  development discovery of a live site's file uploads (dedicated profile,
+  devlogs build): fictional files attached through the page's own input,
+  every request summarised by structure only (method, host, path with IDs
+  replaced, body kind and size, JSON key names) with the net's log lines.
 - `npm run live:leak`: the live HAR leak test on ChatGPT through the live
   harness (dedicated profile, devlogs build): the procedure's fictional
   prompts, a rename and a reload, a sanitised HAR of what the browser sent

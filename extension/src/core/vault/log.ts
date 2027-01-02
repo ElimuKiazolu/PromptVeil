@@ -1,7 +1,7 @@
 /**
  * The privacy log (U13, F17; 05 §2.4): what PromptVeil did, by site, type,
  * time and count: masked, released by the user, blocked, restored,
- * cancelled. Rows hold types, counts, stand-ins (what the AI saw, not
+ * cancelled, files uploaded after their warning. Rows hold types, counts, stand-ins (what the AI saw, not
  * secret) and the risk's level and category names; never a real value. A
  * row's real values are read only through `revealLog`, from the encrypted
  * mappings of its conversation, when the user asks on the options page.
@@ -12,8 +12,12 @@ import { forEachCursor, requestResult, withTransaction } from './db.ts';
 import { loadConversation, type VaultContext } from './mappings.ts';
 import { INDEX, STORE } from './schema.ts';
 
+/**
+ * 'uploaded': a file the user let go after its warning (upload guard,
+ * 1.0.2): the types found in it, counted; never its name or content.
+ */
 export type LogAction =
-  'masked' | 'released' | 'blocked' | 'restored' | 'cancelled';
+  'masked' | 'released' | 'blocked' | 'restored' | 'cancelled' | 'uploaded';
 
 export const LOG_ACTIONS: readonly LogAction[] = [
   'masked',
@@ -21,6 +25,7 @@ export const LOG_ACTIONS: readonly LogAction[] = [
   'blocked',
   'restored',
   'cancelled',
+  'uploaded',
 ];
 
 /** A row as written (05 §2.4 fields plus stand-ins). */

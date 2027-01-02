@@ -14,6 +14,7 @@ import {
   type NetEndpoint,
   type NetBackground,
   type NetRename,
+  type NetUpload,
   type NetSkip,
   type SiteAdapter,
   type SiteNetRules,
@@ -288,6 +289,21 @@ export const CHATGPT_TITLES: TitleSurfaces = {
   ],
 };
 
+/**
+ * File uploads (live capture, 2 Jan 2027, fictional TXT, PDF and PNG):
+ * POST /backend-api/files (JSON: file name, size, type) answers with a
+ * signed URL, the page PUTs the file's bytes there by XHR, then POST
+ * /backend-api/files/process_upload_stream (JSON). The PUT carries the
+ * file itself; the two JSON writes are checked like any other write.
+ */
+const UPLOADS: readonly NetUpload[] = [
+  {
+    method: 'PUT',
+    host: /^[a-z0-9-]+\.oaiusercontent\.com$/u,
+    path: /^\/files\/[^/]+\/raw$/u,
+  },
+];
+
 const isChatGptHost = (hostname: string): boolean =>
   hostname === NET.hostname || hostname.endsWith(`.${NET.hostname}`);
 
@@ -302,6 +318,7 @@ export const chatgptNetRules: SiteNetRules = {
   skip: SKIP,
   background: BACKGROUND,
   renames: RENAMES,
+  uploads: UPLOADS,
 };
 
 /** The ChatGPT adapter: every optional SiteAdapter part is implemented. */
