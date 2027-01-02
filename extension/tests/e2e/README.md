@@ -33,6 +33,10 @@ on a slow laptop (the timing checks make 45 sends).
   "Draft an email to …" carry an editable writing card that saves like
   ChatGPT does (POST …/writing-blocks, `\@` escapes, `&#x20;` between
   digits). Every request is recorded.
+  It also serves the project website (the real `docs/` files) on
+  elimukiazolu.github.io/PromptVeil/ for the dashboard checks
+  (`checks/dashboard.ts`), and a probe page on the same origin outside it.
+  A reply handler may answer asynchronously (the request waits for it).
 - `support/page.ts` is the copy's page script (served from the function's
   source).
 - `support/browser.ts` starts Chrome with the extension, collects every
@@ -59,6 +63,17 @@ repository.
   the user's messages shown with real values, the same stand-in on repeats,
   and searches every request for every real value. Writes
   `eval/results/multiturn/results.{md,json}` (counts only).
+- `npm run eval:answer:standins -- [--no-build] [--limit N]`: the
+  PromptVeil condition of the answer-quality evaluation
+  (`eval/answer/README.md`): each task typed into a new chat on the ChatGPT
+  copy, whose reply handler asks the answer model (Gemini API, cached) with
+  exactly the prompt the copy received; the restored reply is read from the
+  page. Needs GEMINI_API_KEY; continues after the tasks already recorded.
+- `npm run live:leak`: the live HAR leak test on ChatGPT through the live
+  harness (dedicated profile, devlogs build): the procedure's fictional
+  prompts, a rename and a reload, a sanitised HAR of what the browser sent
+  (no headers, cookies or responses), the harness audit and the HAR
+  scanner; the HAR is deleted after the scan unless `--keep`.
 - `npm run scan:har -- --har <file.har> --values <values.txt>`: the same
   leak search on a HAR file exported from DevTools on a live site (outgoing
   URLs, bodies and WebSocket frames only; headers and cookies are not read).

@@ -1,0 +1,2 @@
+# Embedding vectors: large, rebuilt from the API when missing.
+cache/embeddings.jsonl

@@ -61,8 +61,13 @@ export interface Reply {
   readonly memory?: string;
 }
 
-/** Builds the assistant's reply to a received prompt; null = default. */
-export type ReplyHandler = (prompt: string) => Reply | null;
+/**
+ * Builds the assistant's reply to a received prompt; null = default. The
+ * request is answered when the reply is ready.
+ */
+export type ReplyHandler = (
+  prompt: string,
+) => Reply | null | Promise<Reply | null>;
 
 /** Builds a new chat's title from its first prompt; null = default. */
 export type TitleHandler = (prompt: string) => string | null;
@@ -243,6 +248,39 @@ export const GEMINI_QUERY_PATH =
   '/_/BardChatUi/graphql/schemas/GEMINI_WEB_GRAPHQL/executeQuery';
 /** The copy's logging host (a Gemini background write). */
 export const GEMINI_LOG_HOST = 'play.google.com';
+/** The project website (GitHub Pages): the real docs/ files, served locally. */
+export const DASHBOARD_HOST = 'elimukiazolu.github.io';
+const DOCS = new URL('../../../../docs/', import.meta.url);
+const DOC_TYPES: Readonly<Record<string, string>> = {
+  html: 'text/html; charset=utf-8',
+  js: 'text/javascript; charset=utf-8',
+  css: 'text/css; charset=utf-8',
+  svg: 'image/svg+xml',
+  png: 'image/png',
+  woff2: 'font/woff2',
+  txt: 'text/plain; charset=utf-8',
+};
+/** Another page on the website's origin, outside the dashboard's path. */
+export const DASHBOARD_PROBE_PATH = '/Other/probe.html';
+const PROBE_PAGE =
+  '<!doctype html><html><head><meta charset="utf-8"><title>Probe</title></head><body><p>Same origin, another page.</p></body></html>';
+
+/** A docs/ file for a /PromptVeil/ path, or null (no such file). */
+function docFile(path: string): { type: string; body: Buffer } | null {
+  const name = new URL(path, `https://${DASHBOARD_HOST}`).pathname.replace(
+    /^\/PromptVeil\//,
+    '',
+  );
+  if (!/^(?:[\w-]+\/)?[\w.-]+$/.test(name) || name.includes('..')) return null;
+  const type = DOC_TYPES[name.split('.').pop() ?? ''];
+  if (type === undefined) return null;
+  try {
+    return { type, body: readFileSync(new URL(name, DOCS)) };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
 
 /** The send requests of a channel form: each message's variablesJson request. */
 function graphqlRequests(body: string): Record<string, unknown>[] {
@@ -316,6 +354,7 @@ export async function startSite(): Promise<Site> {
     GEMINI_HOST,
     GEMINI_API_HOST,
     GEMINI_LOG_HOST,
+    DASHBOARD_HOST,
   ]);
   const conversations = new Map<string, StoredMessage[]>();
   const requests: RecordedRequest[] = [];
@@ -382,7 +421,7 @@ export async function startSite(): Promise<Site> {
   const server: Server = createServer({ key, cert }, (req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
-    req.on('end', () => {
+    const respond = async (): Promise<void> => {
       const host = (req.headers.host ?? '').replace(/:\d+$/, '');
       const body = Buffer.concat(chunks).toString('utf8');
       const method = req.method ?? 'GET';
@@ -399,6 +438,24 @@ export async function startSite(): Promise<Site> {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify(value));
       };
+      if (host === DASHBOARD_HOST) {
+        if (path === DASHBOARD_PROBE_PATH) {
+          res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+          res.end(PROBE_PAGE);
+          return;
+        }
+        const file = docFile(
+          path === '/PromptVeil/' ? '/PromptVeil/index.html' : path,
+        );
+        if (file === null) {
+          res.writeHead(404, { 'content-type': 'text/plain' });
+          res.end('not found');
+          return;
+        }
+        res.writeHead(200, { 'content-type': file.type });
+        res.end(file.body);
+        return;
+      }
       if (host === OTHER_HOST) {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         res.end(OTHER_PAGE);
@@ -436,7 +493,7 @@ export async function startSite(): Promise<Site> {
           const id =
             graphqlConversation(body) || randomBytes(8).toString('hex');
           const messages = conversations.get(id) ?? [];
-          const reply = handler?.(prompt) ?? defaultReply(prompt);
+          const reply = (await handler?.(prompt)) ?? defaultReply(prompt);
           messages.push(
             { role: 'user', text: prompt },
             { role: 'assistant', text: reply.text },
@@ -503,7 +560,7 @@ export async function startSite(): Promise<Site> {
           prompts.push(prompt);
           const id = completion[1];
           const messages = conversations.get(id) ?? [];
-          const reply = handler?.(prompt) ?? defaultReply(prompt);
+          const reply = (await handler?.(prompt)) ?? defaultReply(prompt);
           messages.push(
             { role: 'user', text: prompt },
             {
@@ -562,7 +619,7 @@ export async function startSite(): Promise<Site> {
         prompts.push(text);
         const id = request.conversation_id ?? randomUUID();
         const messages = conversations.get(id) ?? [];
-        const reply = handler?.(text) ?? defaultReply(text);
+        const reply = (await handler?.(text)) ?? defaultReply(text);
         messages.push({ role: 'user', text }, { role: 'assistant', ...reply });
         conversations.set(id, messages);
         entitle(SITE_HOST, id, text);
@@ -593,6 +650,10 @@ export async function startSite(): Promise<Site> {
         'content-security-policy': `script-src 'nonce-${NONCE}' 'strict-dynamic'; object-src 'none'; base-uri 'none'`,
       });
       res.end(redefines(path) ? redefiningPage : page);
+    };
+    req.on('end', () => {
+      // A handler's rejection stops the run, as a thrown error did.
+      void respond();
     });
   });
 
